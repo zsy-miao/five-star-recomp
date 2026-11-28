@@ -60,6 +60,44 @@ public sealed class GroupLdsBarrierTests
         Assert.NotEqual(Barrier, lines[lines.FindIndex(line => line.StartsWith("v5 = g_lds", StringComparison.Ordinal)) - 1]);
     }
 
+    private const string ReadBarrier = "GroupMemoryBarrierWithGroupSync();   // LDS the other hardware wave reads";
+
+    private const string WriteAfterRead = """
+        groupshared uint g_lds[64];
+        [WaveSize(64)]
+        [numthreads(64, 1, 1)]
+        void main(uint3 in_tid : SV_GroupThreadID) {
+          bool active = true;
+          if (active) v0 = g_lds[(in_tid.x + 1u) & 63u];
+          if (active) v1 = g_lds[(in_tid.x + 2u) & 63u];
+          if (active) g_lds[in_tid.x] = v0;
+          if (active) g_lds[in_tid.x + 1u] = v1;
+          uint _a = 0; if (active) InterlockedAdd(g_lds[0], 1u, _a);
+          uint _b = 0; if (active) InterlockedAdd(g_lds[1], 1u, _b);
+          if (active) v2 = g_lds[3];
+          uint _c = 0; if (active) InterlockedAdd(g_lds[2], 1u, _c);
+        }
+        """;
+
+    [Fact]
+    public void Writes_after_reads_of_the_other_hardware_wave_get_a_barrier()
+    {
+        var lines = HlslTranslator.GroupWaveVariant(WriteAfterRead).Split('\n').Select(line => line.Trim()).ToList();
+
+        string Before(string start) => lines[lines.FindIndex(line => line.StartsWith(start, StringComparison.Ordinal)) - 1];
+
+        // Reads after reads need none; the first store after them does (not the second).
+        Assert.NotEqual(ReadBarrier, Before("if (active) v1"));
+        Assert.Equal(ReadBarrier, Before("if (active) g_lds[in_tid.x] ="));
+        Assert.NotEqual(ReadBarrier, Before("if (active) g_lds[in_tid.x + 1u] ="));
+
+        // An atomic after a store is ordered as before, the next atomic not; the read after them, the atomic after it.
+        Assert.Equal(Barrier, Before("uint _a"));
+        Assert.NotEqual(Barrier, Before("uint _b"));
+        Assert.Equal(Barrier, Before("if (active) v2"));
+        Assert.Equal(ReadBarrier, Before("uint _c"));
+    }
+
     [Fact]
     public void A_group_of_one_hardware_wave_needs_none()
     {

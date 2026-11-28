@@ -13,11 +13,17 @@ namespace FiveStar.Shaders.Translation.Waves;
 /// flow is group-uniform (its branch conditions are wave operations, lane conditions are statements on <c>active</c>),
 /// so a barrier may go at any statement outside a lane-conditioned block. A wave operation is a barrier already. A read
 /// after a branch is ordered when either path wrote; a loop whose body writes orders the reads of its body from the
-/// first iteration. An atomic needs ordering only after a plain store: atomics on LDS are atomic between waves.
+/// first iteration. An atomic needs ordering only after a plain store or read: atomics on LDS are atomic between
+/// waves. A write needs one after reads too: the console wave has read every lane before its next instruction writes,
+/// while the other hardware wave may not have read yet (a reduction step reads its partner's slot and then writes its
+/// own). Writes after writes keep their order only per wave (not ordered here).
 /// </summary>
 internal static partial class GroupLdsBarriers
 {
     public const string Barrier = "  GroupMemoryBarrierWithGroupSync();   // LDS written by the other hardware wave";
+
+    /// <summary>The barrier before a write to LDS the other hardware wave may not have read yet.</summary>
+    public const string ReadBarrier = "  GroupMemoryBarrierWithGroupSync();   // LDS the other hardware wave reads";
 
     private static readonly string[] WaveOperations = ["GroupMemoryBarrierWithGroupSync", "vw_group_", "vw_read(", "vw_read_fill(", "vw_read_live(", "vw_read_fill_live(", "vw_ballot(", "vw_any(", "vw_count("];
 
@@ -33,7 +39,7 @@ internal static partial class GroupLdsBarriers
         }
 
         var frames = new Stack<Frame>();
-        var inserts = new SortedSet<int>();
+        var inserts = new SortedDictionary<int, string>();
         var pending = Pending.None;
 
         for (int index = main + 1; index < lines.Count; index++)
@@ -49,11 +55,11 @@ internal static partial class GroupLdsBarriers
 
             if (Needs(access, pending))
             {
-                inserts.Add(BarrierLine(frames, index));
+                inserts.TryAdd(BarrierLine(frames, index), BarrierFor(access, pending));
                 pending = Pending.None;
             }
 
-            pending |= access.Writes;
+            pending |= Left(access);
 
             if (WaveOperations.Any(operation => line.Contains(operation, StringComparison.Ordinal)))
             {
@@ -67,23 +73,52 @@ internal static partial class GroupLdsBarriers
 
                 if (loop)
                 {
-                    pending |= BodyWrites(lines, index);
+                    pending |= BodyAccesses(lines, index);
                 }
             }
         }
 
-        foreach (int at in inserts.Reverse())
+        foreach (var (at, barrier) in inserts.Reverse())
         {
-            lines.Insert(at, Barrier);
+            lines.Insert(at, barrier);
         }
 
         return string.Join('\n', lines);
     }
 
-    /// <summary>Whether a line's accesses need a barrier first: a plain read after any write, an atomic after a plain store.</summary>
+    /// <summary>
+    /// Whether a line's accesses need a barrier first: a plain read after any write, an atomic after a plain store or a
+    /// read, a plain store after a read or an atomic.
+    /// </summary>
     private static bool Needs((bool PlainRead, bool Atomic, Pending Writes) access, Pending pending)
     {
-        return (access.PlainRead && pending != Pending.None) || (access.Atomic && (pending & Pending.Plain) != 0);
+        bool store = (access.Writes & Pending.Plain) != 0;
+
+        return (access.PlainRead && (pending & (Pending.Plain | Pending.Atomic)) != 0)
+            || (access.Atomic && (pending & (Pending.Plain | Pending.Read)) != 0)
+            || (store && (pending & (Pending.Read | Pending.Atomic)) != 0);
+    }
+
+    /// <summary>The barrier's comment: what the other hardware wave did that this access must follow.</summary>
+    private static string BarrierFor((bool PlainRead, bool Atomic, Pending Writes) access, Pending pending)
+    {
+        if ((pending & (Pending.Plain | Pending.Atomic)) != 0 && (access.PlainRead || access.Atomic))
+        {
+            return Barrier;
+        }
+
+        return ReadBarrier;
+    }
+
+    /// <summary>What a line's accesses leave pending: its writes, and <see cref="Pending.Read"/> when it reads.</summary>
+    private static Pending Left((bool PlainRead, bool Atomic, Pending Writes) access)
+    {
+        if (access.PlainRead)
+        {
+            return access.Writes | Pending.Read;
+        }
+
+        return access.Writes;
     }
 
     /// <summary>
@@ -140,8 +175,8 @@ internal static partial class GroupLdsBarriers
         return open[outermost].Opener;
     }
 
-    /// <summary>The writes of the block opened at <paramref name="opener"/>.</summary>
-    private static Pending BodyWrites(List<string> lines, int opener)
+    /// <summary>The accesses of the block opened at <paramref name="opener"/>: its writes, and <see cref="Pending.Read"/> when it reads.</summary>
+    private static Pending BodyAccesses(List<string> lines, int opener)
     {
         int depth = 0;
         var writes = Pending.None;
@@ -152,7 +187,7 @@ internal static partial class GroupLdsBarriers
 
             if (index > opener)
             {
-                writes |= Access(line.Trim()).Writes;
+                writes |= Left(Access(line.Trim()));
             }
 
             depth += line.Count(character => character == '{') - line.Count(character => character == '}');
@@ -197,13 +232,14 @@ internal static partial class GroupLdsBarriers
     [GeneratedRegex(@"Interlocked\w*\(g_lds\[")]
     private static partial Regex AtomicPattern();
 
-    /// <summary>Kinds of LDS writes not yet ordered by a barrier.</summary>
+    /// <summary>Kinds of LDS accesses not yet ordered by a barrier.</summary>
     [Flags]
     private enum Pending
     {
         None = 0,
         Plain = 1,
         Atomic = 2,
+        Read = 4,
     }
 
     /// <summary>An open block: the writes pending before it, its line, whether a lane condition opens it.</summary>

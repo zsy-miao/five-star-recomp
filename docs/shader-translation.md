@@ -632,8 +632,12 @@ on RDNA. The result's reason says `wave32 variant ok` or why there is none. A gr
 two 32-lane hardware waves, where an LDS read can race a store of the other wave that the console's one wave ordered
 in lockstep: the variant puts a group barrier before such a read (`GroupLdsBarriers`: after a plain store or a
 store-like atomic not yet ordered by a barrier or wave operation, on either path of a branch or anywhere in a loop that
-writes; before the lane-conditioned block a read sits in; an atomic needs one only after a plain store). shadPS4 does
-the same for one-wave groups (facts only). 6 of 14 such programs in a 400-program sample get 1 to 3.
+writes; before the lane-conditioned block a read sits in; an atomic needs one only after a plain store). A write
+races the other way too: the console wave has read every lane before its next instruction overwrites a slot, while
+the other hardware wave may not have read it yet (a reduction step reads its partner's slot and then writes its own),
+so a plain store or an atomic after a read not yet ordered gets a barrier as well (`// LDS the other hardware wave
+reads`; `cs_lds_write_after_read_w64`). Stores after stores are not ordered. shadPS4 does the same for one-wave groups
+(facts only). 6 of 14 such programs in a 400-program sample get 1 to 3.
 
 **Variant selection** (`FiveStar.Graphics.Programs.VariantSelector`). `fivestar shader translate` writes
 `<out>/variants.json` (`ShaderManifest`): per compiled program its stage, native DXIL, console wave, floor, pinned

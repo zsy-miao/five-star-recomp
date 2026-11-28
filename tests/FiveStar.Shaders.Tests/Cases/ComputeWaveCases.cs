@@ -122,6 +122,7 @@ public static class ComputeWaveCases
             .Append(VccHighBranchCase())
             .Append(VccLoopExitCase())
             .Append(ExecLowHalfCase())
+            .Append(LdsWriteAfterReadCase())
             .Append(MaskHighHalfPathCase())
             .Append(MoveLowHalfAfterMaskCase())
             .Append(LowDwordOperationsOnMaskCase())
@@ -364,6 +365,49 @@ public static class ComputeWaveCases
     }
 
     // Wave64 s_mov_b32 exec_lo with a constant writes only the low half of EXEC: lanes 0-15 are off, 16-63 stay on.
+    // Wave64, one 64-thread group: each lane reads its neighbour's LDS slot, then overwrites its own slot and reads the
+    // slot two lanes on. The console wave finishes the first read on every lane before the write, so no s_barrier is
+    // compiled; split over narrower hardware waves a wave that runs ahead overwrote a slot another had not read yet.
+    // Reads of lanes outside the PC wave are don't-care in the native form (lockstep holds only within a PC wave).
+    private static ComputeCase LdsWriteAfterReadCase()
+    {
+        const string Program = """
+            v_lshlrev_b32_e32 v2, 2, v0
+            v_add_nc_u32_e32 v3, 0x100, v41
+            ds_write_b32 v2, v3
+            s_waitcnt lgkmcnt(0)
+            v_add_nc_u32_e32 v4, 4, v2
+            v_and_b32_e32 v4, 0xfc, v4
+            ds_read_b32 v20, v4
+            s_waitcnt lgkmcnt(0)
+            v_add_nc_u32_e32 v5, 0x200, v41
+            ds_write_b32 v2, v5
+            s_waitcnt lgkmcnt(0)
+            v_add_nc_u32_e32 v6, 8, v2
+            v_and_b32_e32 v6, 0xfc, v6
+            ds_read_b32 v21, v6
+            s_waitcnt lgkmcnt(0)
+            """;
+
+        static Expected Slot(ComputeThread thread, int ahead, uint value)
+        {
+            var id = (thread.Id - thread.GroupIndex) + ((thread.GroupIndex + ahead) & 63);
+
+            if (thread.WaveThreads.Contains(id))
+            {
+                return Expected.Exact(value + (uint)id);
+            }
+
+            return Expected.Any;
+        }
+
+        return new ComputeCase("cs_lds_write_after_read_w64", Program, 2, thread => [Slot(thread, 1, 0x100), Slot(thread, 2, 0x200)])
+        {
+            Wave = 64,
+            LdsBytes = 256,
+        };
+    }
+
     private static ComputeCase ExecLowHalfCase()
     {
         const string Program = """
