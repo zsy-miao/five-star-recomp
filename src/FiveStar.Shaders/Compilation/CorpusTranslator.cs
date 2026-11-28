@@ -391,8 +391,16 @@ public sealed partial class CorpusTranslator
         try
         {
             var hlsl = HlslTranslator.Translate(program, translation).Hlsl;
+            var groupWave = GroupWave(program, hlsl, translation);
 
-            return new TranslatedProgram(loaded.Name, loaded.Stage, hlsl, null, null, count) { GroupWave = GroupWave(program, hlsl, translation) };
+            // A pin only the wave-count rule gave, with no variant to run on 32-lane GPUs: unpinned, as before the rule.
+            if (groupWave is not null && groupWave.Hlsl is null && HlslTranslator.PinnedForWaveCounts(hlsl, program))
+            {
+                hlsl = HlslTranslator.Unpin(hlsl);
+                groupWave = null;
+            }
+
+            return new TranslatedProgram(loaded.Name, loaded.Stage, hlsl, null, null, count) { GroupWave = groupWave };
         }
         catch (UnsupportedProgramException exception)
         {

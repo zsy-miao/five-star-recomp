@@ -82,6 +82,45 @@ public sealed class WavePinTests : IClassFixture<WarpFixture>
         }
     }
 
+    /// <summary>
+    /// A wave64 program whose group holds several console waves, shares groupshared memory and counts or ranks a wave's
+    /// lanes (CS_WriteRasterClassificationResults: each wave's count in LDS under thread / 64, each lane's slot its rank)
+    /// is pinned to 64 lanes, so 32-lane hardware runs its superstep form; without LDS, or with LDS but no count or rank,
+    /// it stays unpinned.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "s0 = vw_count(m_s0);", "[WaveSize(64)]")]
+    [InlineData(true, "v37 = countbits(s0 & (vw_lane() < 32 ? ((1u << vw_lane()) - 1u) : 0xffffffffu)) + 0x0u;", "[WaveSize(64)]")]
+    [InlineData(false, "s0 = vw_count(m_s0);", null)]
+    [InlineData(true, "if (vw_any(active)) { v1 = 0u; }", null)]
+    public void A_wave64_program_counting_waves_into_lds_is_pinned_to_64_lanes(bool lds, string aggregate, string? pin)
+    {
+        string groupshared = lds ? "groupshared uint g_lds[825];\n" : string.Empty;
+        string hlsl = $"{groupshared}[numthreads(1024, 1, 1)]\nvoid main(uint in_gi : SV_GroupIndex) {{\n  {aggregate}\n  g_lds[in_gi >> 6] = s0;\n}}\n";
+
+        string pinned = HlslTranslator.PinWaveSize(hlsl, 64, 1024);
+
+        if (pin is null)
+        {
+            Assert.Equal(hlsl, pinned);
+        }
+        else
+        {
+            Assert.Contains($"{pin}\n[numthreads(", pinned, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>The wave-count pin is the only one such a program has: unpinned, it is not pinned again without that rule.</summary>
+    [Fact]
+    public void A_wave_count_pin_comes_off_as_the_only_pin()
+    {
+        string hlsl = "groupshared uint g_lds[825];\n[numthreads(1024, 1, 1)]\nvoid main(uint in_gi : SV_GroupIndex) {\n  s0 = vw_count(m_s0);\n  g_lds[in_gi >> 6] = s0;\n}\n";
+
+        string pinned = HlslTranslator.PinWaveSize(hlsl, 64, 1024);
+
+        Assert.Equal(hlsl, HlslTranslator.Unpin(pinned));
+    }
+
     private string Translate(string name, string code, int wave, int threads)
     {
         var assembled = _fixture.Workbench.Assemble(name, $"s_mov_b32 s3, exec_lo\n{code}\ns_endpgm", wave);

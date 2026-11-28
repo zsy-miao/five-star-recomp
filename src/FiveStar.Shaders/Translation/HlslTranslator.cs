@@ -126,9 +126,47 @@ public static partial class HlslTranslator
     /// runs the group as one wave, whose LDS stores and reads need no s_barrier, while unpinned 32-lane hardware runs two
     /// waves that race (CS_MaterialTiles zeroes, ORs and reads its tile mask so: the other wave's class bits were lost
     /// and the tiled lighting culled nearly every tile). Without 64-lane waves the pinned program runs as its group-wave
-    /// variant, with the barriers <see cref="Waves.GroupLdsBarriers"/> adds.
+    /// variant, with the barriers <see cref="Waves.GroupLdsBarriers"/> adds. A wave64 program whose group holds several
+    /// console waves is pinned to 64 when it shares groupshared memory and counts or ranks a wave's lanes
+    /// (<see cref="WaveAggregatePattern"/>): such a program keeps each wave's count in LDS under a wave number it takes
+    /// from the thread index (thread / 64), so on 32-lane hardware both halves of a console wave count from lane 0 and
+    /// store to the same slot. cascadeshadows_classify~CS_WriteRasterClassificationResults so lost about half the tiles
+    /// of its lists and left slots of an earlier frame (w457: 824 of 1,643 valid tiles in no list, 61 stale entries),
+    /// and those tiles kept the clear's shadow: blocky bands of sunlight in the cell and the yard. Without 64-lane waves
+    /// the pinned program runs as its superstep form.
     /// </summary>
     internal static string PinWaveSize(string hlsl, int? waveSize, int groupThreads)
+    {
+        return Pin(hlsl, waveSize, groupThreads, countsWaves: true);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="hlsl"/> holds the wave64 pin only because it counts or ranks a wave's lanes into LDS
+    /// (<see cref="PinWaveSize"/>): without a wave32 variant such a program stays unpinned, as before that rule, since a
+    /// GPU without 64-lane waves refuses a pinned program and its work would be lost (vfx_triangleClip's
+    /// CS_CollectTriangles has no superstep form).
+    /// </summary>
+    internal static bool PinnedForWaveCounts(string hlsl, ShaderProgram program)
+    {
+        const string Pin64 = "[WaveSize(64)]\n";
+
+        if (program.Stage != ShaderStage.Compute || !hlsl.Contains(Pin64, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var unpinned = Unpin(hlsl);
+
+        return Pin(unpinned, program.Config.WaveSize, GroupThreads(program), countsWaves: false) == unpinned;
+    }
+
+    /// <summary>The program without its wave64 pin.</summary>
+    internal static string Unpin(string hlsl)
+    {
+        return hlsl.Replace("[WaveSize(64)]\n", string.Empty, StringComparison.Ordinal);
+    }
+
+    private static string Pin(string hlsl, int? waveSize, int groupThreads, bool countsWaves)
     {
         const string EntryAttribute = "[numthreads(";
 
@@ -147,9 +185,11 @@ public static partial class HlslTranslator
         }
 
         var dependence = WaveUsageAnalyzer.Dependence(hlsl);
-        bool sharesLds = pin == Wave64 && groupThreads is > Wave32 and <= Wave64 && hlsl.Contains(GroupsharedLds, StringComparison.Ordinal);
+        bool lds = pin == Wave64 && hlsl.Contains(GroupsharedLds, StringComparison.Ordinal);
+        bool sharesLds = lds && groupThreads is > Wave32 and <= Wave64;
+        bool aggregatesWaves = countsWaves && lds && groupThreads > Wave64 && WaveAggregatePattern().IsMatch(hlsl, entry);
 
-        if (!sharesLds && dependence != WaveDependence.LaneIndexed && (dependence == WaveDependence.Agnostic || pin != Wave32))
+        if (!sharesLds && !aggregatesWaves && dependence != WaveDependence.LaneIndexed && (dependence == WaveDependence.Agnostic || pin != Wave32))
         {
             return hlsl;
         }
@@ -188,6 +228,10 @@ public static partial class HlslTranslator
 
     [GeneratedRegex(@"\[numthreads\((\d+), (\d+), (\d+)\)\]")]
     private static partial Regex NumThreadsPattern();
+
+    /// <summary>A count of a wave's lanes (s_bcnt1 of a lane mask) or a lane's rank in a mask (v_mbcnt).</summary>
+    [GeneratedRegex(@"\bvw_count\(|\bvw_lane\(\) < 32 \?")]
+    private static partial Regex WaveAggregatePattern();
 
     [GeneratedRegex(@"\b(vw_read|vw_ballot|vw_any|vw_count|readfirstlane)\(")]
     private static partial Regex GroupWaveCallPattern();

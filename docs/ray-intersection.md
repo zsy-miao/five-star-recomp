@@ -105,8 +105,10 @@ variants (Cascades and Misc, each plain, CB, Alpha, PPPC; Misc also Hair), each 
 dark bands some runs show on the sunlit ground (w372, w377 at present 3400; not w370, w376, w378) come from the cascade
 path, not from tiles handed to ray tracing. Reading the R8 screen shadow back after each pass (w386, with the skinned
 casters back) shows only `CS_ShadowRenderTiledCascades`, `..CascadesCB` and `..CascadesAlpha` adding lit pixels there;
-the Misc, Hair and PPPC passes add none. Not known yet: whether those tiles are in no list (the clear's 0) or a
-variant writes them dark. Two `--shader-overrides` tests of `CS_ShadowTileClassify` changed no band: clearing bits 1
+the Misc, Hair and PPPC passes add none. Those tiles were in no list: `CS_WriteRasterClassificationResults`, a
+wave64 program that keeps each wave's count in LDS under thread / 64, ran unpinned in 32-lane waves and lost about half
+its tiles (w457: 824 of 1,643 valid tiles in no list), which kept the clear's 0. Pinned to 64 lanes it runs as its
+superstep form and lists every valid tile (w459; [shader-translation.md](shader-translation.md)). Two `--shader-overrides` tests of `CS_ShadowTileClassify` changed no band: clearing bits 1
 and 6 of its tile words (w373), and making every tile word valid so every tile joins a cascade list (w378, whose yard
 showed no sun in any tile, as w376 without it).
 

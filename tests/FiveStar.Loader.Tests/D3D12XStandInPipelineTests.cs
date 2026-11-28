@@ -315,6 +315,28 @@ public sealed unsafe class D3D12XStandInPipelineTests
         }
     }
 
+    /// <summary>
+    /// A bake or a runtime BC compression runs once (w454: a decoration bake first used unbuilt; w452: 10 BC7
+    /// compressions skipped), so its first use waits even with --no-lighting-waits; a G-buffer draw does not.
+    /// </summary>
+    [Fact]
+    public void One_shot_passes_wait_at_first_use_even_without_lighting_waits()
+    {
+        const string Bake = "sgd1_06dccb2c_t32_PS_BakeDecorations_0000_b1e4d949_Wrapped + sgd1_0187ad53_t41_MSNC_VS_BakeDecorations_b1e4d949_Wrapped";
+        const string Compress = "sgd1_0f39635a_t3c_texturecompression~CS_CompressBC7Mip0_fe9b3daf_Wrapped";
+        const string GBuffer = "sgd1_06e95600_t32_PS_DeferredTextured_942fcba4_Wrapped + sgd1_018ec975_t41_MS_VS_TransformD_c5fd36bb_Wrapped";
+        EssentialPipelines.Lighting = false;
+
+        try
+        {
+            Assert.Equal((true, true, false), (EssentialPipelines.WaitsLong(Bake), EssentialPipelines.WaitsLong(Compress), EssentialPipelines.WaitsLong(GBuffer)));
+        }
+        finally
+        {
+            EssentialPipelines.Lighting = true;
+        }
+    }
+
     private static StandInPipelines StandIns(TimeSpan budget, PipelineWaits? waits = null)
     {
         var builds = new PipelineBuildQueue(1, PipelineBuildQueue.AnyTime);
