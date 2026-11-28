@@ -13,6 +13,7 @@ public static class PixelPackedCases
         return
         [
             PackedHalfMath(),
+            PackedInlineConstants(),
             FmaMix(),
             FmaMixStrandDecode(),
             Sdwa(),
@@ -45,6 +46,25 @@ public static class PixelPackedCases
              PackedHalf.Operate(PackedOperation.Fma, sources, negateLow: [0, 0, 1]), PackedHalf.Operate(PackedOperation.Add, two),
              PackedHalf.Operate(PackedOperation.Multiply, two, [0, 0], [0, 0]), PackedHalf.Operate(PackedOperation.Fma, sources, [0, 0, 1], [1, 1, 0])],
             sources);
+    }
+
+    // An inline float constant of a packed f16 operation is its f16 value in the low half; the compiler splats it with
+    // op_sel_hi 0 (x * 0.5 + 1.0 as the console compiler writes it). Read as the f32 pattern, 0.5 was 0.0
+    // in the low half and the whole result 0.
+    private static PixelCase PackedInlineConstants()
+    {
+        const string Program = """
+            v_mov_b32 v10, s0
+            v_pk_fma_f16 v20, v10, 0.5, 1.0 op_sel_hi:[1,0,0]
+            v_pk_mul_f16 v21, v10, -2.0 op_sel_hi:[1,0]
+            """;
+        uint[] source = [FloatBits.Pack(H(3.0), H(-4.0))];
+
+        return PixelCase.Uniform(
+            "pk_f16_inline_constants",
+            Program,
+            [FloatBits.Pack(H(2.5), H(-1.0)), FloatBits.Pack(H(-6.0), H(8.0))],
+            source);
     }
 
     // v_fma_mixlo / mixhi write one half and preserve the other.

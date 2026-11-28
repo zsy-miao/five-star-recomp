@@ -25,12 +25,15 @@ internal sealed partial class OperandAccess
         _inputs = inputs;
     }
 
-    /// <summary>The uint value of one dword of an operand.</summary>
+    /// <summary>
+    /// The uint value of one dword of an operand. The high dword of an inline constant is its 64-bit expansion
+    /// (<see cref="OperandParser.HighDword"/>): v_lshlrev_b64 v[10:11], v8, 1 shifts the 64-bit 1, not 0x00000001_00000001.
+    /// </summary>
     public string Read(Operand operand, int component = 0)
     {
         if (operand.Kind == OperandKind.Immediate)
         {
-            return Hlsl.HexUint(operand.Value);
+            return Immediate(operand, component);
         }
 
         if (operand.Kind == OperandKind.Expression)
@@ -82,6 +85,16 @@ internal sealed partial class OperandAccess
         _state.Variables.Add(key);
 
         return key.Name;
+    }
+
+    private static string Immediate(Operand operand, int component)
+    {
+        if (component > LowDword)
+        {
+            return Hlsl.HexUint(OperandParser.HighDword(operand) ?? operand.Value);
+        }
+
+        return Hlsl.HexUint(operand.Value);
     }
 
     /// <summary>

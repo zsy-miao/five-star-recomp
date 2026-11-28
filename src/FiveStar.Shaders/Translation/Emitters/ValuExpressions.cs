@@ -135,6 +135,8 @@ internal static class ValuExpressions
             "v_med3_i32" => $"asuint(med3i({i(Source0)}, {i(Source1)}, {i(Source2)}))",
             "v_min3_u32" => $"min(min({u(Source0)}, {u(Source1)}), {u(Source2)})",
             "v_max3_u32" => $"max(max({u(Source0)}, {u(Source1)}), {u(Source2)})",
+            "v_min3_i32" => $"asuint(min(min({i(Source0)}, {i(Source1)}), {i(Source2)}))",
+            "v_max3_i32" => $"asuint(max(max({i(Source0)}, {i(Source1)}), {i(Source2)}))",
             "v_readfirstlane_b32" => $"readfirstlane({u(Source0)}, active)",
             _ => null,
         };

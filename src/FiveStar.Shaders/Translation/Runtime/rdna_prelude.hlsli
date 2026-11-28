@@ -797,8 +797,10 @@ float fract_f16(float x) { float f = frac(x); return f >= 0.999755859375 ? 0.999
 float med3(float a, float b, float c) { float lo = min(a, b); float m = max(lo, min(max(a, b), c)); return (isnan(a) || isnan(b) || isnan(c)) ? min(lo, c) : m; }
 // V_MIN_F32 / V_MAX_F32 (and the f16 and three-operand forms) order -0 below +0: of a -0 and a +0, min gives -0 and
 // max +0, where min and max may give either (VIctory bf84134, facts only). A NaN operand is skipped as by min/max.
-float min_sz(float a, float b) { return (a == 0.0 && b == 0.0) ? asfloat(asuint(a) | asuint(b)) : min(a, b); }
-float max_sz(float a, float b) { return (a == 0.0 && b == 0.0) ? asfloat(asuint(a) & asuint(b)) : max(a, b); }
+// Only the sign bits are combined: a GPU that flushes denormals compares a denormal equal to 0, and the console
+// (f32 denormals flushed) reads it as a zero of its sign; or-ing the whole words gave a denormal back.
+float min_sz(float a, float b) { return (a == 0.0 && b == 0.0) ? asfloat((asuint(a) | asuint(b)) & 0x80000000u) : min(a, b); }
+float max_sz(float a, float b) { return (a == 0.0 && b == 0.0) ? asfloat((asuint(a) & asuint(b)) & 0x80000000u) : max(a, b); }
 uint med3u(uint a, uint b, uint c) { return max(min(a, b), min(max(a, b), c)); }
 int med3i(int a, int b, int c) { return max(min(a, b), min(max(a, b), c)); }
 float round_ne(float x) { return round(x); }

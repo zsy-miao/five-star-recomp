@@ -18,6 +18,7 @@ public static class PixelValuCases
             SinLargeArgument(),
             SinWholeTurns(),
             SignedZeroMinMax(),
+            DenormalMinMax(),
             RoundLdexp(),
             NanRules(),
             Modifiers(),
@@ -181,6 +182,28 @@ public static class PixelValuCases
             Program,
             [Expected.Exact(NegativeZero), Expected.Exact(NegativeZero), Expected.Exact(0), Expected.Exact(0), Expected.Exact(NegativeZero), Expected.Exact(0)],
             NegativeZero, 0);
+    }
+
+    // A -denormal and a +denormal: the console flushes f32 denormals, so min gives -0 and max +0. A device that flushes
+    // them too compares both equal to 0 (WARP); the signed-zero rule then takes only their sign bits, not the or / and
+    // of their words (which gave the denormals 0x80000007 and 0x00000001). A device that keeps them gives the operands.
+    private static PixelCase DenormalMinMax()
+    {
+        const string Program = """
+            v_mov_b32_e32 v1, s1
+            v_min_f32_e32 v20, s0, v1
+            v_max_f32_e32 v21, s0, v1
+            v_min3_f32 v22, s0, v1, v1
+            v_max3_f32 v23, s0, v1, v1
+            """;
+        const uint Negative = 0x80000005;
+        const uint Positive = 0x00000003;
+
+        return PixelCase.Uniform(
+            "denormal_min_max",
+            Program,
+            [Expected.Either(NegativeZero, Negative), Expected.Either(0, Positive), Expected.Either(NegativeZero, Negative), Expected.Either(0, Positive)],
+            Negative, Positive);
     }
 
     // rndne rounds half to even (-0.5 gives -0.0); v_fract clamps below 1.0; ldexp is exact.

@@ -392,7 +392,14 @@ soffset matters: the meshlet culling kernels (`CS_BatchCullBatchCSMeshlets` and 
 `buffer_atomic_add v4, off, s[44:47], s11 glc`, addressing only through soffset (ThatRecompDev/five-star-recomp#3).
 Loads use `select`, not `?:`. HLSL 2021 short-circuits `?:`, and the branches around each load raised dxc time by
 50 to 300 % on the heaviest programs. With `select` the overhead is about 0 to 40 % (three sample programs).
-A buffer the program also stores to is loaded through its RW view (`BufLoadRW`). Cube sampling rebuilds a direction
+A buffer the program also stores to is loaded through its RW view (`BufLoadRW`). Which V# a store writes through is
+told by where its registers were loaded from, not by the registers: compiled code reuses `s[0:3]` for a read-only V#
+and later for the V# a store writes, and keyed by registers the load read the read-only buffer through the RW view of
+its slot, which holds an SRV (WARP reads 0; `cs_reused_descriptor_registers`). `DescriptorSources` follows the paths
+from the entry and names each access's V# by the s_loads that may have filled its registers (the V#'s byte offset in
+what they read) or the program's input registers; a load takes the RW view when a store may write through the same
+source. An access whose registers some other instruction may have written, or a program with an indirect jump, keeps
+the per-register rule. Cube sampling rebuilds a direction
 from (s, t, face) with `cube_dir`.
 
 Every V# is read as a `ByteAddressBuffer`, whether its record came from a fixed table slot or from an index the program
@@ -408,7 +415,7 @@ world against the wrong depths in victory-gta6's meshlet culling. Other dimensio
 
 | Stage | Entry | Inputs | Outputs |
 |---|---|---|---|
-| PS | `Out main(PSIn pin, SV_Position, SV_IsFrontFace, SV_SampleIndex, SV_Coverage, SV_Barycentrics)` (only those used) | attrN = N-th non-system ISG1 register, original semantics and types; `v_interp_mov p0` → nointerpolation; p10/p20 → `GetAttributeAtVertex` | mrtN → SV_TargetN with the OSG1 type, mrtz → SV_Depth (SV_DepthLessEqual / SV_DepthGreaterEqual, clamped to the rasterized depth, under CONSERVATIVE_Z_EXPORT); DEPTH_BEFORE_SHADER without a depth export → `[earlydepthstencil]` |
+| PS | `Out main(PSIn pin, SV_Position, SV_IsFrontFace, SV_SampleIndex, SV_Coverage, SV_Barycentrics)` (only those used) | attrN = the input register the FSSM interpolant table names for it (the console numbers only the inputs a program reads: PS_ShadowRenderNoMisc reads TEXCOORD1 and TEXCOORD2 as attr0 and attr1; `PixelAttributes`), without an entry the N-th non-system ISG1 register, original semantics and types; `v_interp_mov p0` → nointerpolation; p10/p20 → `GetAttributeAtVertex` | mrtN → SV_TargetN with the OSG1 type, mrtz → SV_Depth (SV_DepthLessEqual / SV_DepthGreaterEqual, clamped to the rasterized depth, under CONSERVATIVE_Z_EXPORT); DEPTH_BEFORE_SHADER without a depth export → `[earlydepthstencil]` |
 | VS | `Out main(SV_VertexID, SV_InstanceID[, FetchIn fin])` | fetch-shader attributes → `FetchIn` members `ATTR<n>` | paramN → N-th non-system OSG1 register; pos0 → SV_Position; pos1.. → clip/cull distances |
 | CS | `[numthreads(x, y, z)] main(SV_GroupID, SV_GroupThreadID)` | group and thread ids | none; LDS → `groupshared uint g_lds[]` |
 | MS | `[numthreads(n,1,1)] [outputtopology("triangle")] main(..., out vertices Out verts[], out indices uint3 tris[], out primitives MSPrim prims[])` | group id, group index | as VS; prim export → `tris` + `SV_CullPrimitive` |
@@ -481,7 +488,8 @@ strip. The record size `GS_VTX_DW` is derived from the LDS write offsets between
 | HLSL over 2,500,000 characters | compiled with `-Od` (dxc's optimizer needs minutes on the largest programs) |
 | Wave size | AMD lane numbers are kept. Pixel, vertex and mesh programs emulate the console wave on any hardware wave size (see Wave size). A compute program that reads other lanes by number gets `[WaveSize(32 or 64)]` (`TranslationOptions.PinWaveSize`, on in `fivestar shader translate`), so it fails to load on a GPU without that wave size instead of computing wrong results |
 | f32 → f16 | `f32tof16_rne` (round to nearest even, as AMD) |
-| f16 inline constants | an f16 operation reads an inline float constant as its f16 value in the low half (1.0 is 0x3C00; before, it read the f32 constant's low half, 0). Packed operations keep the 32-bit pattern (unverified on hardware) |
+| f16 inline constants | an f16 operation reads an inline float constant as its f16 value in the low half (1.0 is 0x3C00; before, it read the f32 constant's low half, 0). Packed operations read it the same way in the low half, the high half 0 (the compiler splats a constant with op_sel_hi 0: `v_pk_fma_f16 v1, v3, 0.5, 1.0 op_sel_hi:[1,0,0]`; before, they read the f32 pattern and 0.5 was 0; the high half is unverified on hardware) |
+| 64-bit inline constants | a 64-bit operation reads an inline integer sign-extended (`v_lshlrev_b64 v[10:11], v8, 1` shifts the 64-bit 1; before, both dwords read 1) and an inline float constant's high dword as the double's (1.0 is 0x3FF00000); a 32-bit literal keeps its value in `Read` and is zero-extended by `s_mov_b64` and 64-bit compares (unverified on hardware) |
 | FMA | `mad` (the prelude's exact `fma32` exists but is slow): fused on AMD and NVIDIA, unfused on WARP. `v_mad_f32`, `v_mac_f32`, `v_madak_f32` and `v_madmk_f32`, unfused on AMD, are `mad_unfused`: a `precise` product and sum, which dxc does not mark fast, so no driver contracts them (NVIDIA did) |
 | `v_fract_f32` | `fract_f32`: `frac`, clamped to 0x3F7FFFFF as AMD does (`frac` of a small negative value rounds to 1.0 on NVIDIA) |
 
@@ -625,8 +633,12 @@ on RDNA. The result's reason says `wave32 variant ok` or why there is none. A gr
 two 32-lane hardware waves, where an LDS read can race a store of the other wave that the console's one wave ordered
 in lockstep: the variant puts a group barrier before such a read (`GroupLdsBarriers`: after a plain store or a
 store-like atomic not yet ordered by a barrier or wave operation, on either path of a branch or anywhere in a loop that
-writes; before the lane-conditioned block a read sits in; an atomic needs one only after a plain store). shadPS4 does
-the same for one-wave groups (facts only). 6 of 14 such programs in a 400-program sample get 1 to 3.
+writes; before the lane-conditioned block a read sits in; an atomic needs one only after a plain store). A write
+races the other way too: the console wave has read every lane before its next instruction overwrites a slot, while
+the other hardware wave may not have read it yet (a reduction step reads its partner's slot and then writes its own),
+so a plain store or an atomic after a read not yet ordered gets a barrier as well (`// LDS the other hardware wave
+reads`; `cs_lds_write_after_read_w64`). Stores after stores are not ordered. shadPS4 does the same for one-wave groups
+(facts only). 6 of 14 such programs in a 400-program sample get 1 to 3.
 
 **Variant selection** (`FiveStar.Graphics.Programs.VariantSelector`). `fivestar shader translate` writes
 `<out>/variants.json` (`ShaderManifest`): per compiled program its stage, native DXIL, console wave, floor, pinned

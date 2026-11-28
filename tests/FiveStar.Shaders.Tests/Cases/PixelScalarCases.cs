@@ -25,6 +25,8 @@ public static class PixelScalarCases
             Carries(),
             SaluCarry64(),
             Median(),
+            SignedMinMax3(),
+            InlineConstants64(),
             Cube(),
         ];
     }
@@ -231,6 +233,43 @@ public static class PixelScalarCases
             [F(IsaFloat.Median(1, 3, 2)), unchecked((uint)IsaFloat.Median(-5L, 7, 0)), (uint)IsaFloat.Median(5L, 0xFFFFFFFF, 3), F(1), 0xFFFFFFFF,
              F(IsaFloat.Median(-3, 1, 2))],
             F(1), F(3), F(2), unchecked((uint)-5), 7, 0, 5, 0xFFFFFFFF, 3);
+    }
+
+    // The signed three-operand forms (the compiler folds max(max(a, b), c) of ints into them).
+    private static PixelCase SignedMinMax3()
+    {
+        const string Program = """
+            v_mov_b32 v10, s2
+            v_min3_i32 v20, s0, s1, v10
+            v_max3_i32 v21, s0, s1, v10
+            v_max3_i32 v22, -16, s1, v10
+            """;
+
+        return PixelCase.Uniform("min3_max3_i32", Program, [0x80000000, 5, 5], unchecked((uint)-7), 5, 0x80000000);
+    }
+
+    // A 64-bit operation reads an inline constant as a 64-bit value: integers sign-extended (1 is 0x00000000_00000001,
+    // -16 is all ones above), not the constant repeated in both dwords; a literal is zero-extended by s_mov_b64.
+    private static PixelCase InlineConstants64()
+    {
+        const string Body = """
+            v_mov_b32 v10, s0
+            v_lshlrev_b64 v[20:21], v10, 1
+            v_mov_b32 v11, s1
+            v_lshlrev_b64 v[22:23], v11, 1
+            v_lshrrev_b64 v[24:25], v10, -16
+            v_ashrrev_i64 v[26:27], v11, -16
+            s_lshl_b64 s[28:29], 5, s0
+            s_mov_b64 s[30:31], -2
+            s_and_b64 s[32:33], s[30:31], 7
+            s_mov_b64 s[34:35], 0x80000000
+            """;
+
+        return PixelCase.Uniform(
+            "inline_constants_64",
+            Body + "\n" + ScalarToVector(28, 8),
+            [8, 0, 0, 0x100, 0xFFFFFFFE, 0x1FFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 40, 0, 0xFFFFFFFE, 0xFFFFFFFF, 6, 0, 0x80000000, 0],
+            3, 40);
     }
 
     // (id, sc, tc, ma) for each face, and the x = y = z tie (z wins).

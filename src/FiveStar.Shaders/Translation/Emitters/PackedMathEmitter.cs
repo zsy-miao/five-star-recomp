@@ -114,6 +114,16 @@ internal sealed partial class PackedMathEmitter
         var selectList = high ? lanes.SelectHigh : lanes.Select;
         var negateList = high ? lanes.NegateHigh : lanes.NegateLow;
         var value = _operands.Read(operand);
+
+        // An inline float constant is its f16 value in the low half, the high half 0: the compiler splats it with
+        // op_sel_hi 0 (v_pk_fma_f16 v1, v3, 0.5, 1.0 op_sel_hi:[1,0,0] is v3 * 0.5 + 1.0 in both halves).
+        var constant = OperandParser.HalfConstant(operand);
+
+        if (constant is not null)
+        {
+            value = Hlsl.HexUint(constant.Value);
+        }
+
         var half = selectList[source] == 1 ? $"f16tof32({value} >> 16)" : $"f16tof32({value})";
 
         if (negateList[source] != 0)
