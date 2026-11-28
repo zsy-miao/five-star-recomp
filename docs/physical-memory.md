@@ -351,7 +351,11 @@ as on memory imported in place, so the game's own VirtualFree cannot pull it fro
 mapping can be decommitted: the lane-drvheap prototype's GPU page fault fits that). Adjacent ranges of one address range
 can have different homes (64 MiB pieces of BAR, CUSTOM, section view and VirtualAlloc, each read and written by both).
 
-Done: the game's committed write-combined memory (the 2.2 GiB heap). Not yet: write-combined XMem frames (the 1.6 GiB
+Made but not working yet: the game's committed write-combined memory (the 2.2 GiB heap, `--bar-graphics-memory`). The
+heap lands at the game's address on the game's own device (133 holds, 11 ms), and the device hangs about 25 s into the
+boot (DXGI_ERROR_DEVICE_HUNG in w485 and w487; DRED: no page fault, the texture uploader's next list not begun, every
+list of the game's queue done but one with no draw or dispatch). lane-drvheap's driver heap at the same GPU address
+died the same way 20 s in. Not yet: write-combined XMem frames (the 1.6 GiB
 range, the GPU pool's pieces), which need the page store to give such a reservation's frames from a GPU upload heap
 mapped at the reservation (in w481 each of its frames was mapped once).
 
