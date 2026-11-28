@@ -504,6 +504,12 @@ internal sealed record HostOptions
     /// <summary>Name parts of stand-ins whose first use and skipped work are logged one by one (<c>--log-skips</c>); null when off.</summary>
     public string? LogSkips { get; set; }
 
+    /// <summary>The file the memory census is written to (<c>--memory-census</c>); null when off.</summary>
+    public string? MemoryCensus { get; set; }
+
+    /// <summary>With the census, one mapped XMem page in this many is guarded at a time (<c>--memory-census-guards</c>); 0 guards none.</summary>
+    public int MemoryCensusGuards { get; set; } = Memory.CensusGuards.DefaultStride;
+
     /// <summary>Desktop heap indices whose views the trace names at each captured present (<c>--d3d12-describe-views</c>).</summary>
     public IReadOnlyList<uint> D3D12DescribeViews { get; set; } = [];
 

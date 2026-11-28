@@ -68,7 +68,14 @@ internal sealed unsafe class GameMemorySource
             nint source = MappedAt((nint)at);
             nuint read = 0;
 
-            if (source == 0 || Kernel32.ReadProcessMemory(process, source, destination + done, (nuint)length, &read) == 0 || read != (nuint)length)
+            // The frame through the store's view of its section, which is never unmapped or guarded (the memory census
+            // guards the game's views); else through the kernel, as a page may be unmapped meanwhile.
+            if (source != 0 && _memory.TryLocate(source, out var chunk, out ulong offset))
+            {
+                Buffer.MemoryCopy((void*)(chunk.Window + (nint)offset), destination + done, length, length);
+                copied++;
+            }
+            else if (source == 0 || Kernel32.ReadProcessMemory(process, source, destination + done, (nuint)length, &read) == 0 || read != (nuint)length)
             {
                 new Span<byte>(destination + done, (int)length).Clear();
             }

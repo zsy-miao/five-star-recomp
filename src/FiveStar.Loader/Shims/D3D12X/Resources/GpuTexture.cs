@@ -98,6 +98,9 @@ internal sealed class GpuTexture
     /// <summary>The pages written since the last refresh took them, one bit each; null for none.</summary>
     private ulong[]? _dirty;
 
+    /// <summary>The pages a reported write changed since the last refresh, one bit each (census only); null for none.</summary>
+    private ulong[]? _reported;
+
     private readonly object _dirtyGate = new();
 
     /// <summary>The number of <see cref="PageBytes"/> pages the texture spans.</summary>
@@ -123,6 +126,49 @@ internal sealed class GpuTexture
                 _dirty[page / DirtyWordBits] |= 1UL << (page % DirtyWordBits);
             }
         }
+    }
+
+    /// <summary>
+    /// With the memory census: marks pages a reported write changed (DirectStorage, a page mapped, a CPU-mapped
+    /// texture's frame check), so a refresh can tell changes nothing reported (<see cref="TakeReported"/>).
+    /// </summary>
+    public void MarkReported(ulong start, ulong end)
+    {
+        if (end <= start || start >= Size)
+        {
+            return;
+        }
+
+        int first = (int)(start / PageBytes);
+        int last = (int)((Math.Min(end, Size) - 1) / PageBytes);
+
+        lock (_dirtyGate)
+        {
+            _reported ??= new ulong[(Pages + DirtyWordBits - 1) / DirtyWordBits];
+
+            for (int page = first; page <= last; page++)
+            {
+                _reported[page / DirtyWordBits] |= 1UL << (page % DirtyWordBits);
+            }
+        }
+    }
+
+    /// <summary>The reported pages' bits (<see cref="MarkReported"/>), cleared; null when none.</summary>
+    public ulong[]? TakeReported()
+    {
+        lock (_dirtyGate)
+        {
+            var reported = _reported;
+            _reported = null;
+
+            return reported;
+        }
+    }
+
+    /// <summary>Whether page <paramref name="page"/>'s bit is set in <paramref name="bits"/> (null: none is).</summary>
+    public static bool IsSet(ulong[]? bits, int page)
+    {
+        return bits is not null && (bits[page / DirtyWordBits] & (1UL << (page % DirtyWordBits))) != 0;
     }
 
     /// <summary>The written pages' bits, cleared; null when none was written.</summary>

@@ -250,6 +250,7 @@ internal sealed unsafe class StorageQueue : IDisposable
     [HotPath]
     private void RunRequest(in QueueItem item)
     {
+        Memory.StorageCensus.Request(Volatile.Read(ref _submitted) - _taken);
         _executor.Start(item.Sequence, item.Request);
         PeekNext();
 

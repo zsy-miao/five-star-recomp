@@ -104,6 +104,7 @@ internal static unsafe class BottomOfPipeWrites
     [HotPath]
     private static void Write(XboxObject* self, ulong address, uint* words, int count)
     {
+        Memory.MemoryCensus.Gpu(address, (ulong)count * sizeof(uint), write: true);
         var memory = ShimContext.Runtime.D3D12X.GameMemory;
         var parameters = stackalloc WriteParameter[count];
 

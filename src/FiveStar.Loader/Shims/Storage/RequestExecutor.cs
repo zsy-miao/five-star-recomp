@@ -68,7 +68,9 @@ internal sealed unsafe class RequestExecutor : IDisposable
     [HotPath]
     public int Complete(long sequence, in StorageRequest request)
     {
+        long start = Memory.StorageCensus.Now();
         int result = Run(sequence, request);
+        Memory.StorageCensus.Since(start, Formats.Memory.StorageMetric.BusyTicks);
 
         if (HResult.Failed(result))
         {
@@ -125,10 +127,14 @@ internal sealed unsafe class RequestExecutor : IDisposable
         int result;
         ReadOnlySpan<byte> data;
 
+        long waited = Memory.StorageCensus.Now();
+
         using (BlockingWaits.Enter("storage read"))
         {
             result = slot.Wait(out data);
         }
+
+        Memory.StorageCensus.Since(waited, Formats.Memory.StorageMetric.ReadWaitTicks);
 
         if (!HResult.Failed(result))
         {
@@ -209,12 +215,15 @@ internal sealed unsafe class RequestExecutor : IDisposable
             return HResult.Ok;
         }
 
+        long start = Memory.StorageCensus.Now();
+
         if (request.Compression == StorageCompression.Zlib)
         {
             if (_native is not null)
             {
                 bool whole = _native.Inflate(source, (int)request.DestinationSize);
                 data = _native.Output;
+                Memory.StorageCensus.Inflated(start, source, data.Length);
 
                 if (!whole)
                 {
@@ -226,6 +235,7 @@ internal sealed unsafe class RequestExecutor : IDisposable
 
             var inflated = _inflater.Inflate(source, DeflateWrapper.Zlib, (int)request.DestinationSize);
             data = _inflater.Output;
+            Memory.StorageCensus.Inflated(start, source, data.Length);
 
             if (inflated.Status != InflateStatus.Complete || data.Length != request.DestinationSize)
             {
@@ -249,8 +259,10 @@ internal sealed unsafe class RequestExecutor : IDisposable
 
         var blocks = PageBlocks((int)request.DestinationSize);
         data = blocks;
+        int decoded = _bcPack.Decode(codec, source, blocks);
+        Memory.StorageCensus.Decoded(start, codec, source, blocks.Length);
 
-        return _bcPack.Decode(codec, source, blocks);
+        return decoded;
     }
 
     /// <summary>The reused buffer for a page's BC blocks, grown to the largest page so far.</summary>

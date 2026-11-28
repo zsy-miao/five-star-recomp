@@ -645,6 +645,12 @@ internal sealed unsafe class GpuTextures : IDisposable
             ulong start = Math.Max(address, texture.Address) - texture.Address;
             ulong end = Math.Min(address + bytes, texture.Address + texture.Size) - texture.Address;
             texture.MarkPages(start, end);
+
+            if (Memory.MemoryCensus.Active is not null)
+            {
+                texture.MarkReported(start, end);
+            }
+
             Writes.Add(texture);
         }
     }
@@ -788,6 +794,12 @@ internal sealed unsafe class GpuTextures : IDisposable
         {
             TextureRefreshStats.AddWatched();
             texture.MarkPages(0, texture.Size);
+
+            // The CPU maps it: its writes are expected, not unreported (the memory census).
+            if (Memory.MemoryCensus.Active is not null)
+            {
+                texture.MarkReported(0, texture.Size);
+            }
         }
 
         Parallel.ForEach(textures, new ParallelOptions { MaxDegreeOfParallelism = TextureRefreshWorker.SettleThreads }, texture => Writes.RefreshNow(device, texture));

@@ -90,6 +90,7 @@ internal static unsafe class BufferRecords
         }
 
         var based = record.At(address, firstElement);
+        Memory.MemoryCensus.Gpu(based.Base, Bytes(record), kind == ViewKind.UnorderedAccess);
         var d3d12 = ShimContext.Runtime.D3D12X;
         bool covered = d3d12.PlacedResources.Addresses.TryFind(based.Base, out var range);
 

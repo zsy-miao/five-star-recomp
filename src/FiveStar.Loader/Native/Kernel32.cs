@@ -22,6 +22,10 @@ internal static unsafe class Kernel32
     [DllImport(Library)]
     public static extern nuint VirtualQueryEx(nint process, nint address, MemoryBasicInformation* info, nuint length);
 
+    /// <summary>GetWriteWatch: 0 on success; <paramref name="count"/> in: room in <paramref name="addresses"/>, out: pages written.</summary>
+    [DllImport(Library)]
+    public static extern uint GetWriteWatch(uint flags, nint address, nuint size, nint* addresses, nuint* count, uint* granularity);
+
     [DllImport(Library)]
     public static extern int FlushInstructionCache(nint process, nint address, nuint size);
 

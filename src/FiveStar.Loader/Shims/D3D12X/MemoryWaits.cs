@@ -137,6 +137,7 @@ internal static unsafe class MemoryWaits
     private static void Record(XboxObject* list, ulong address, int bytes, int comparison, ulong value, ulong mask)
     {
         Interlocked.Increment(ref _recorded);
+        Memory.MemoryCensus.Gpu(address, (ulong)bytes, write: false);
         var waits = ListMemoryWaits.Of(list);
 
         // A wait after the list's own write to that address is met by the list's order.

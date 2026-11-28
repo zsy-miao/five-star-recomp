@@ -273,6 +273,7 @@ internal static unsafe class CommandListBindingMethods
         try
         {
             ShimContext.Runtime.D3D12X.GameMemory.TryFind(address, out _);
+            Memory.MemoryCensus.Gpu(address, 1, write: false);
             TransientPoolWatch.Note(address, ListActivity.Of(self)->Pipeline, true);
             UserData.WriteAddress(CommandListBindings.Of(self), true, parameter, address);
         }
@@ -289,6 +290,7 @@ internal static unsafe class CommandListBindingMethods
         try
         {
             ShimContext.Runtime.D3D12X.GameMemory.TryFind(address, out _);
+            Memory.MemoryCensus.Gpu(address, 1, write: false);
             TransientPoolWatch.Note(address, ListActivity.Of(self)->Pipeline, false);
             UserData.WriteAddress(CommandListBindings.Of(self), false, parameter, address);
         }
@@ -497,6 +499,8 @@ internal static unsafe class CommandListBindingMethods
             NoteIndirect(self, signature, maxCount, arguments, argumentOffset, stride, count != 0, dispatch);
 
             var indirect = new IndirectCall(signature, kind, stride, maxCount, ArgumentAddress(arguments, argumentOffset));
+            Memory.MemoryCensus.Gpu(indirect.ArgumentsAt, (ulong)stride * maxCount, write: false);
+            Memory.MemoryCensus.Gpu(BufferCopies.GameAddress(count, countOffset), sizeof(uint), write: false);
 
             if (dispatch && DispatchCaptures.Enabled)
             {

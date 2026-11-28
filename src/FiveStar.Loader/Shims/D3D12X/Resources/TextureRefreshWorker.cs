@@ -287,6 +287,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
         lock (texture.RefreshGate)
         {
             var dirty = texture.TakeDirty();
+            var reported = texture.TakeReported();
 
             if (dirty is null)
             {
@@ -295,7 +296,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
 
             if (texture.PageHashes is not null && texture.UploadedHash != 0)
             {
-                RefreshPages(device, texture, dirty);
+                RefreshPages(device, texture, dirty, reported);
 
                 return;
             }
@@ -306,7 +307,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
     }
 
     /// <summary>Reads the written pages, and uploads the subresources a changed one lies in.</summary>
-    private void RefreshPages(nint device, GpuTexture texture, ulong[] dirty)
+    private void RefreshPages(nint device, GpuTexture texture, ulong[] dirty, ulong[]? reported)
     {
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
         ulong bytes = 0;
@@ -333,6 +334,12 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
             fresh[page] = ContentHash.Of(buffer + offset, length);
             changed[page] = fresh[page] != hashes[page];
             any |= changed[page];
+
+            // The memory census: bytes that changed though no write was reported (only a view check found them).
+            if (changed[page] && !GpuTexture.IsSet(reported, page))
+            {
+                Memory.MemoryCensus.Note(texture.Address + offset, 1, Formats.Memory.CensusCounter.Unreported);
+            }
         }
 
         if (!any)

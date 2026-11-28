@@ -300,6 +300,21 @@ For this loader:
 The game calls the device right after mapping (vtable +0x250 with the address and page count at 0x141E6C2BB,
 +0x428 after the five pieces at 0x141E8684C); these are the hooks for registering the memory with the GPU.
 
+## Memory census
+
+`--memory-census <file>` (`MemoryCensus`, code in `src/FiveStar.Loader/Memory`) counts, per 64 KiB block, what can be
+seen of who uses it; `fivestar memory census <file>` prints the bytes per use (CPU to GPU, GPU only, read by the
+CPU, reads unknown) by the rule in `CensusUses`, the allocations and the leading blocks. What each source can see,
+measured on an RTX 4090 with a scratch program:
+
+| Memory | VirtualProtect | Write watch | So the census sees |
+|---|---|---|---|
+| The game's own commits, imported in place | refused (error 87) once imported | exact, with MEM_WRITE_WATCH | CPU writes; not reads |
+| XMem pages at the game's address (a second view of a section whose store view is imported) | works, the GPU unaffected | none (a view) | CPU reads and writes, sampled by guards |
+
+GPU accesses are counted where the shim records them; addresses programs compute are not seen. The GPU-only alias of
+a page counts at its CPU page.
+
 ## Unknown
 
 - The meaning of `xmemFlags` and of the page-allocation flags (0x180, 0x280, 0x380); whether pages must be physically

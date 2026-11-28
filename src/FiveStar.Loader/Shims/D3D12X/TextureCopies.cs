@@ -50,6 +50,8 @@ internal static unsafe class TextureCopies
         {
             ListSegments.Of(self)->Commands++;
             IndirectGather.WroteMemory(self, IndirectGatherMiss.AfterCopy, destination, bytes);
+            Memory.MemoryCensus.Gpu(destination, bytes, write: true);
+            Memory.MemoryCensus.Gpu(source, bytes, write: false);
             var memory = D3D12X.GameMemory;
 
             if (bytes == 0 || !memory.TryFind(destination, out var to) || !memory.TryFind(source, out var from) || to.Resource == 0 || from.Resource == 0)

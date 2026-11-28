@@ -244,6 +244,10 @@ internal static class HostComposition
         {
             Shims.D3D12X.Pipelines.SkipLog.Configure(options.LogSkips);
         }
+
+        // Before the fault reporter installs: its handler starts with the census guards' code only when they are on.
+        Memory.CensusGuards.Enabled = options.MemoryCensus is not null && options.MemoryCensusGuards > 0;
+        Memory.CensusGuards.Stride = Math.Max(1, options.MemoryCensusGuards);
     }
 
     /// <summary>

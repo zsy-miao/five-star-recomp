@@ -1004,6 +1004,24 @@ internal sealed class CommandLineParser
             case "--aftermath" or "--aftermath-dll" or "--aftermath-markers" or "--aftermath-resources" or "--aftermath-shader-info" or "--aftermath-selftest":
                 return SetAftermath(option);
             default:
+                return ApplyMemoryHomes(option);
+        }
+    }
+
+    /// <summary>The memory census and the homes of game memory (docs/physical-memory.md).</summary>
+    private bool ApplyMemoryHomes(string option)
+    {
+        switch (option)
+        {
+            case "--memory-census":
+                _options.MemoryCensus = Next();
+
+                return true;
+            case "--memory-census-guards":
+                _options.MemoryCensusGuards = int.Parse(Next(), CultureInfo.InvariantCulture);
+
+                return true;
+            default:
                 throw new CommandLineException($"unknown argument {option}");
         }
     }

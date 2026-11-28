@@ -60,6 +60,8 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
     {
         nint result;
 
+        var census = Memory.MemoryCensus.Active;
+
         if ((allocationType & MemoryConstants.MemReservePlaceholder) != 0)
         {
             result = ReserveGamePlaceholder(address, size);
@@ -67,12 +69,14 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
         else if ((allocationType & MemoryConstants.MemPhysical) != 0 && (allocationType & Win32Constants.MemCommit) == 0)
         {
             result = ReserveMappable(address, size, allocationType, protect);
+            census?.Allocations.Add((ulong)result, size, CensusKind(protect), allocationType, xmemFlags, protect);
         }
         else
         {
-            result = Allocate(address, size, allocationType, protect);
+            result = Allocate(address, size, allocationType, protect, census is not null);
             PlainAllocations.Add(result);
             Graphics.Add(result, size, allocationType, protect);
+            census?.Allocations.Add((ulong)result, size, "commit", allocationType, xmemFlags, protect);
         }
 
         if (_log.DetailEnabled)
@@ -385,6 +389,48 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
         }
     }
 
+    /// <summary>
+    /// Calls <paramref name="visit"/> (address, read-only) for every page the CPU has mapped now, with whether its view is
+    /// read-only; the memory census guards them (<see cref="Memory.CensusGuards"/>).
+    /// </summary>
+    public void VisitMappedPages(Action<nint, bool> visit)
+    {
+        foreach (var reservation in _reservations.Snapshot())
+        {
+            bool readOnly = reservation.ViewProtection == Win32Constants.PageReadOnly;
+
+            for (ulong offset = 0; offset < reservation.Size; offset += PageSize)
+            {
+                nint address = reservation.Address + (nint)offset;
+
+                if (reservation.FrameAt(address) != 0)
+                {
+                    visit(address, readOnly);
+                }
+            }
+        }
+    }
+
+    /// <summary>The lowest and highest address of every reservation; (0, 0) for none.</summary>
+    public (ulong Low, ulong High) ReservedBounds()
+    {
+        ulong low = ulong.MaxValue;
+        ulong high = 0;
+
+        foreach (var reservation in _reservations.Snapshot())
+        {
+            low = Math.Min(low, (ulong)reservation.Address);
+            high = Math.Max(high, (ulong)reservation.Address + reservation.Size);
+        }
+
+        if (high == 0)
+        {
+            return (0, 0);
+        }
+
+        return (low, high);
+    }
+
     /// <summary>Whether a page is mapped at <paramref name="address"/> (after <see cref="CpuAddress"/>); false outside every reservation.</summary>
     [HotPath]
     public bool IsMapped(nint address)
@@ -583,7 +629,12 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
         _lastCpuReservation = null;
     }
 
-    private nint Allocate(nint address, nuint size, uint allocationType, uint protect)
+    /// <summary>
+    /// Memory the game commits itself. With <paramref name="watched"/> (the memory census) a new range is made with
+    /// MEM_WRITE_WATCH, so the census can ask which pages the CPU wrote; a commit inside an existing range or a
+    /// placeholder replaced is made as before (write watch is set when a range is reserved).
+    /// </summary>
+    private nint Allocate(nint address, nuint size, uint allocationType, uint protect, bool watched)
     {
         uint type = allocationType & Win32Constants.MemReserveCommit;
 
@@ -604,12 +655,60 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
             return KernelBase.VirtualAlloc2(_process, address, size, type | MemoryConstants.MemReplacePlaceholder, protection, null, 0);
         }
 
+        if (watched && (type & Win32Constants.MemReserve) != 0)
+        {
+            return AllocateWatched(address, size, type, protection);
+        }
+
         if (address == 0)
         {
             return OnLine(size, type, protection);
         }
 
         return Kernel32.VirtualAlloc(address, size, type, protection);
+    }
+
+    /// <summary>A range reserved with MEM_WRITE_WATCH and noted for the census's scans; as before when the kernel refuses the flag.</summary>
+    private nint AllocateWatched(nint address, nuint size, uint type, uint protection)
+    {
+        uint watchedType = type | MemoryConstants.MemWriteWatch;
+        nint result;
+
+        if (address == 0)
+        {
+            result = AlignedReservations.Allocate(_process, size, watchedType, protection);
+        }
+        else
+        {
+            result = Kernel32.VirtualAlloc(address, size, watchedType, protection);
+        }
+
+        if (result == 0)
+        {
+            _log.Warn($"[memory census] no write-watched range of 0x{size:x} bytes (error {Marshal.GetLastPInvokeError()}): not watched");
+
+            if (address == 0)
+            {
+                return OnLine(size, type, protection);
+            }
+
+            return Kernel32.VirtualAlloc(address, size, type, protection);
+        }
+
+        Memory.MemoryCensus.Active?.WriteWatch.Add(result, size);
+
+        return result;
+    }
+
+    /// <summary>The census kind of a mappable reservation: a GPU-only alias range, or one whose pages the CPU maps.</summary>
+    private static string CensusKind(uint protect)
+    {
+        if ((protect & StandardProtectionMask) == Win32Constants.PageNoAccess && (protect & ~StandardProtectionMask) != 0)
+        {
+            return "alias";
+        }
+
+        return "pages";
     }
 
     /// <summary>

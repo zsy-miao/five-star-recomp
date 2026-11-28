@@ -120,6 +120,8 @@ internal static unsafe class InputBuffers
     [HotPath]
     private static VertexBufferView Translated(VertexBufferView view)
     {
+        Memory.MemoryCensus.Gpu(view.Location, view.Size, write: false);
+
         if (view.Location == 0 || !ShimContext.Runtime.D3D12X.GameMemory.TryFind(view.Location, out var range))
         {
             if (view.Location != 0)

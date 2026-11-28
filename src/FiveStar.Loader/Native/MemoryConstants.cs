@@ -12,6 +12,9 @@ internal static class MemoryConstants
     public const uint MemPhysical = 0x00400000;
     public const uint MemLargePages = 0x20000000;
 
+    /// <summary>winnt.h MEM_WRITE_WATCH: the kernel tracks the range's written pages (GetWriteWatch).</summary>
+    public const uint MemWriteWatch = 0x00200000;
+
     /// <summary>winnt.h MEM_64K_PAGES: MEM_LARGE_PAGES | MEM_PHYSICAL.</summary>
     public const uint Mem64KPages = MemLargePages | MemPhysical;
 
