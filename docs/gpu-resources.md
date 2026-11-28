@@ -254,6 +254,20 @@ prologue to the first world frames) reported writes caused 21.3 GB of partial up
 textures 10.3 GB, view checks 2.6 GB, whole fills 16.9 GB, and 21,800 partial uploads re-sent a texture already
 uploaded that frame.
 
+Measured, prologue save to the Move around prompt, same build, folder and warm cache (RTX 4090, w801 with the option,
+w802 without; both captured at the prompt with the same scene and textures):
+
+| | w802 (view checks) | w801 (converted once) |
+|---|---|---|
+| view checks queued | 115,756 | 684 |
+| texture bytes read and hashed | 131.7 GB, 38.7 s | 73.9 GB, 21.0 s |
+| texture bytes uploaded | 53.8 GB (upload time 473 s) | 49.6 GB (510 s) |
+| partial uploads of a texture already uploaded that frame | 23,072 | 0 (43,407 held to the next frame) |
+| presents at 183 s | 1,537 | 1,638 |
+
+The CPU-mapped textures still cost 9.6 GB of uploads: the video planes are rewritten every frame, so they are given
+up (6,649 textures polled for `CpuWrites`) and checked every frame as before.
+
 Polled instead: textures in memory the game commits itself (imported in place, where VirtualProtect is refused),
 GPU-written ones, those a GPU write the lists name reaches (a copy, a UAV view, a bottom-of-pipe write), one with a page
 it cannot guard or gave up guarding, and one the self-check catches twice. The self-check reads
