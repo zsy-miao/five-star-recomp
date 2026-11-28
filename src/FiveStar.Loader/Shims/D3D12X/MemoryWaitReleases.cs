@@ -22,6 +22,7 @@ internal static class MemoryWaitReleases
     private static long _givenUp;
     private static long _unreadable;
     private static long _notKept;
+    private static long _keptForWriter;
 
     /// <summary>A wait released unmet for <paramref name="reason"/>; <paramref name="pipeline"/> is its list's last pipeline (0 for none).</summary>
     public static void Unmet(WaitRelease reason, nint pipeline)
@@ -43,6 +44,9 @@ internal static class MemoryWaitReleases
     /// <summary>A wait its list could not hold (no split possible, or no room), not waited for.</summary>
     public static void NotKept() => Interlocked.Increment(ref _notKept);
 
+    /// <summary>A release left a wait held because its writer was already submitted.</summary>
+    public static void KeptForWriter() => Interlocked.Increment(ref _keptForWriter);
+
     public static string Summary
     {
         get
@@ -50,7 +54,7 @@ internal static class MemoryWaitReleases
             var counts = MemoryWaits.Counts;
             var text = new StringBuilder();
             text.Append(CultureInfo.InvariantCulture, $"memory waits: {counts.Recorded} recorded, {counts.Held} met at submission, {counts.Deferred} waited for on the GPU; released unmet: ");
-            text.Append(CultureInfo.InvariantCulture, $"{Read(WaitRelease.Present)} at a present, {Read(WaitRelease.Throttle)} by the throttle, {Read(WaitRelease.CpuBlock)} for a CPU block, {Read(WaitRelease.Timeout)} by the timeout; ");
+            text.Append(CultureInfo.InvariantCulture, $"{Read(WaitRelease.Present)} at a present, {Read(WaitRelease.Throttle)} by the throttle, {Read(WaitRelease.CpuBlock)} for a CPU block, {Read(WaitRelease.Timeout)} by the timeout; {Interlocked.Read(ref _keptForWriter)} releases kept for a submitted writer; ");
             text.Append(CultureInfo.InvariantCulture, $"not waited for: {Interlocked.Read(ref _givenUp)} given up, {Interlocked.Read(ref _unreadable)} unreadable, {Interlocked.Read(ref _notKept)} not kept");
             var top = ByPipeline.ToArray().OrderByDescending(pair => pair.Value).Take(Shown).ToArray();
 

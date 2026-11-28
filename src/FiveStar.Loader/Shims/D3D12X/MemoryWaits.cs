@@ -500,7 +500,9 @@ internal static unsafe class MemoryWaits
         {
             bool met = front.Met();
 
-            if (!met && !state.ReleaseNow && Environment.TickCount64 < front.Deadline)
+            // A release (present, throttle, CPU block) only breaks a cycle: a wait whose writer is already on a queue
+            // holds until that write lands, as on the console, or the reader runs on stale or half-written memory.
+            if (!met && Environment.TickCount64 < front.Deadline && (!state.ReleaseNow || WriterInFlight(front)))
             {
                 waiting = true;
                 NoteStall(front);
@@ -530,6 +532,22 @@ internal static unsafe class MemoryWaits
         state.ReleaseNow = false;
 
         return released;
+    }
+
+    /// <summary>
+    /// Whether the last list that writes the wait's address is already submitted with a value that meets the wait:
+    /// then the wait is kept through a release, and counted once per release that kept it.
+    /// </summary>
+    private static bool WriterInFlight(in PendingWait wait)
+    {
+        if (!MemoryWaitWriters.InFlight(wait.Address, out ulong value) || !MemoryComparison.Holds(wait.Comparison, value, wait.Value, wait.Mask))
+        {
+            return false;
+        }
+
+        MemoryWaitReleases.KeptForWriter();
+
+        return true;
     }
 
     /// <summary>A wait pending for <see cref="StallMilliseconds"/>: the first <see cref="StallDumps"/> such tickets dump every thread's stack.</summary>
