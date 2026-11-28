@@ -1,0 +1,69 @@
+// Copyright (c) 2026 Five Star Recomp contributors.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Text;
+
+namespace FiveStar.Loader.Shims.D3D12X;
+
+/// <summary>
+/// The sample line's memory-wait part: the waits <see cref="MemoryWaits"/> let go before memory held, by
+/// <see cref="WaitRelease"/>, with the pipelines of the waiting lists (each list's last pipeline), and the waits not kept
+/// at all. A reader that runs before its writer on another queue reads stale or half-written memory, so these name the
+/// work that ran out of the game's order.
+/// </summary>
+internal static class MemoryWaitReleases
+{
+    private const int Shown = 6;
+
+    private static readonly long[] Released = new long[Enum.GetValues<WaitRelease>().Length];
+    private static readonly ConcurrentDictionary<nint, long> ByPipeline = new();
+    private static long _givenUp;
+    private static long _unreadable;
+    private static long _notKept;
+
+    /// <summary>A wait released unmet for <paramref name="reason"/>; <paramref name="pipeline"/> is its list's last pipeline (0 for none).</summary>
+    public static void Unmet(WaitRelease reason, nint pipeline)
+    {
+        Interlocked.Increment(ref Released[(int)reason]);
+
+        if (pipeline != 0)
+        {
+            ByPipeline.AddOrUpdate(pipeline, 1, (_, count) => count + 1);
+        }
+    }
+
+    /// <summary>A wait on an address that timed out before, not waited for.</summary>
+    public static void GivenUp() => Interlocked.Increment(ref _givenUp);
+
+    /// <summary>A wait on memory the CPU cannot read (not mapped, not game memory), not waited for.</summary>
+    public static void Unreadable() => Interlocked.Increment(ref _unreadable);
+
+    /// <summary>A wait its list could not hold (no split possible, or no room), not waited for.</summary>
+    public static void NotKept() => Interlocked.Increment(ref _notKept);
+
+    public static string Summary
+    {
+        get
+        {
+            var counts = MemoryWaits.Counts;
+            var text = new StringBuilder();
+            text.Append(CultureInfo.InvariantCulture, $"memory waits: {counts.Recorded} recorded, {counts.Held} met at submission, {counts.Deferred} waited for on the GPU; released unmet: ");
+            text.Append(CultureInfo.InvariantCulture, $"{Read(WaitRelease.Present)} at a present, {Read(WaitRelease.Throttle)} by the throttle, {Read(WaitRelease.CpuBlock)} for a CPU block, {Read(WaitRelease.Timeout)} by the timeout; ");
+            text.Append(CultureInfo.InvariantCulture, $"not waited for: {Interlocked.Read(ref _givenUp)} given up, {Interlocked.Read(ref _unreadable)} unreadable, {Interlocked.Read(ref _notKept)} not kept");
+            var top = ByPipeline.ToArray().OrderByDescending(pair => pair.Value).Take(Shown).ToArray();
+
+            if (top.Length != 0)
+            {
+                text.Append(" (released unmet, by waiting list: ");
+                text.AppendJoin(", ", top.Select(pair => string.Create(CultureInfo.InvariantCulture, $"{QueueProgress.PipelineName(pair.Key)} x{pair.Value}")));
+                text.Append(')');
+            }
+
+            return text.ToString();
+        }
+    }
+
+    private static long Read(WaitRelease reason) => Interlocked.Read(ref Released[(int)reason]);
+}

@@ -192,7 +192,7 @@ internal sealed unsafe class GpuFrameThrottle : IDisposable
             if (!released && now - start >= ReleaseWaitsMilliseconds)
             {
                 released = true;
-                MemoryWaits.ReleaseAll();
+                MemoryWaits.ReleaseAll(WaitRelease.Throttle);
             }
 
             long slice = Math.Min(left, ReleaseWaitsMilliseconds);
