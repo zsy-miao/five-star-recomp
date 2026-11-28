@@ -143,7 +143,7 @@ internal static partial class FirstLaneExchange
         }
 
         return !state.Blocks.Any(block => (analysis.Divergent.Contains(block.Address) || behind.Contains(block.Address))
-            && block.Lines.Any(line => line.Contains("vw_first_put(", StringComparison.Ordinal)));
+            && block.Lines.Any(line => line.Contains("vw_first_put(", StringComparison.Ordinal) || line.Contains("vw_any_put(", StringComparison.Ordinal)));
     }
 
     /// <summary>The blocks on a path to <paramref name="address"/> (it too, when a loop leads back to it).</summary>

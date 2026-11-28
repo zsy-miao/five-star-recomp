@@ -144,6 +144,11 @@ internal sealed class BodyWriter
             lines.AddRange(["  if (in_gi == 0) { g_ms_live[0] = 0; g_ms_live[1] = 0; g_ms_live[2] = 0; }", "  uint ms_step = 0;"]);
         }
 
+        if (_state.AnyLaneExchanges.Count > 0)
+        {
+            lines.Add($"  for (uint vw_slot = in_gi; vw_slot < {new MeshDeclarations(_state).AnyLaneSlots()}u; vw_slot += {_state.MeshThreads}u) g_vw_anyx[vw_slot] = 0u;");
+        }
+
         if (!_state.MeshYield)
         {
             lines.Add("  g_ms_prim[in_gi] = 0x80000000u;");
@@ -156,7 +161,7 @@ internal sealed class BodyWriter
             lines.Add($"  {WaveOps.GroupLane} = in_gi & (VW_WAVE - 1u);");
         }
 
-        if (_state.FirstLaneExchanges.Count > 0)
+        if (_state.FirstLaneExchanges.Count > 0 || _state.AnyLaneExchanges.Count > 0)
         {
             lines.Add("  g_vw_wave = in_gi / VW_WAVE;");
         }

@@ -153,6 +153,11 @@ internal sealed partial class ProgramEmitter
             floor = MeshFloor(lines, wave, floor);
         }
 
+        if (_state.AnyLaneExchanges.Count + _state.WaterfallLoopsRun > 0)
+        {
+            lines.Insert(0, $"// wave exchanges: {_state.AnyLaneExchanges.Count} any-lane, {_state.WaterfallLoopsRun} waterfall loops run once");
+        }
+
         lines.Insert(0, WaveOps.FloorLine(wave, floor));
 
         return lines;
@@ -253,7 +258,7 @@ internal sealed partial class ProgramEmitter
     private string MeshEntry(List<string> lines)
     {
         var declarations = _state.MeshYield ? MeshDeclarations.DirectDeclarations() : _mesh.StagingDeclarations(_outputs.OutputRegisters());
-        lines.Insert(lines.IndexOf(OutStruct), declarations + _mesh.FirstLaneDeclarations());
+        lines.Insert(lines.IndexOf(OutStruct), declarations + _mesh.FirstLaneDeclarations() + _mesh.AnyLaneDeclarations());
 
         if (!_state.Outputs.Contains("pos0"))
         {
