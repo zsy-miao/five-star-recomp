@@ -387,7 +387,15 @@ lists recorded but not submitted) was our present throttle (`GpuFrameThrottle`):
 submitting thread until the GPU finished the work of two presents before, and that work stood at a wait whose writer
 the same thread submits after the present. victory-gta6 releases all held waits at a present, and so do we now (boot 13,
 with splitting on, stalled 5 s at the first story-load frame with the game's own frame wait, 0x142474f80, behind a
-held queue, and the device was removed); the throttle also releases them when it has waited 250 ms. Wait checks read memory without VirtualQuery (victory-gta6 measured
+held queue, and the device was removed); the throttle also releases them when it has waited 250 ms. Such a release
+(present, throttle, a CPU block on the queue) only breaks a cycle: a wait whose last writer list is already submitted,
+with a value that meets it, stays held until the write lands (`MemoryWaitWriters.InFlight`). Releasing those too let
+about 85% of the waits that held a queue go unmet every frame (w500: 8,007 of 9,467 at presents, among them the hair's
+`InterpolateStrandStyle` and `VisHair`), so readers ran on memory another queue was still writing: Lucia's hair exploded
+into strands across the screen and the frame washed red. Holding every wait across a present instead
+(`--keep-waits-at-present`) cycles: writers recorded but not submitted until after the present timed out (w501). The
+sample line's `memory waits:` part counts the waits released unmet by cause, the releases that kept a wait for its
+submitted writer, and the waiting lists' pipelines. Wait checks read memory without VirtualQuery (victory-gta6 measured
 about 8 ms per query in the game's 1.1 GB allocation): a page in a mappable reservation must be mapped, other memory
 must be in the address table. The device's Dispose logs the counts.
 

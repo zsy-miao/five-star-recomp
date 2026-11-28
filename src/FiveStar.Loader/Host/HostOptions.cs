@@ -429,6 +429,12 @@ internal sealed record HostOptions
     /// <summary>A submission holding a retire write waits for every other queue (<c>--retire-waits-all-queues</c>).</summary>
     public bool RetireWaitsAllQueues { get; set; }
 
+    /// <summary>Every submission waits for every other queue's submitted work (<c>--serialize-queues</c>).</summary>
+    public bool SerializeQueues { get; set; }
+
+    /// <summary>A present leaves the queues' memory waits held (<c>--keep-waits-at-present</c>).</summary>
+    public bool KeepWaitsAtPresent { get; set; }
+
     /// <summary>A memory wait recorded after work splits its list there; <c>--no-split-at-waits</c> turns it off.</summary>
     public bool SplitAtWaits { get; set; } = true;
 

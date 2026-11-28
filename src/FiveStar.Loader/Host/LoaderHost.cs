@@ -472,7 +472,8 @@ internal sealed class LoaderHost
 
         ApplyBindingOptions();
 
-        Shims.D3D12X.RetireWaits.Enable(_options.RetireWaitsAllQueues, _log);
+        Shims.D3D12X.RetireWaits.Enable(_options.RetireWaitsAllQueues, _options.SerializeQueues, _log);
+        Shims.D3D12X.MemoryWaits.KeepAtPresent = _options.KeepWaitsAtPresent;
         Shims.D3D12X.ListSplits.Enabled = _options.SplitAtWaits;
         Diagnostics.UnmanagedGuard.LogTo(_log.Error);
 
@@ -784,7 +785,7 @@ internal sealed class LoaderHost
 
         string audio = $"audio: {_runtime.Audio.Summary}; XDsp {_runtime.XDsp.Submitted} commands";
 
-        return $"DirectStorage {_runtime.Storage.Summary()}; {pipelines}; {_runtime.D3D12X.Presenter.Presents} presents, {_runtime.D3D12X.FrameThrottle.Summary}; {Shims.D3D12X.ListSubmissions.Summary}; {_runtime.D3D12X.Residency?.Summary ?? "section windows resident"}; {_runtime.Input.Summary}; {audio}; {memory}; {MemorySnapshot.Summary()}; {WriteCombinedMemory.Summary()}; {Commit(pages, helpers)}; {CommandObjectCounts.Summary}; {Shims.D3D12X.Binding.RawBufferViews.Summary}; {Shims.D3D12X.Binding.RtStandIns.Summary}; {Shims.D3D12X.Resources.MapReadback.Summary}{Shims.D3D12X.IndirectGather.Summary}{Shims.D3D12X.IndirectBatch.Summary}{Shims.D3D12X.Present.GpuKeepAwake.Summary}{GpuTimes()}{ViewChecks()}";
+        return $"DirectStorage {_runtime.Storage.Summary()}; {pipelines}; {_runtime.D3D12X.Presenter.Presents} presents, {_runtime.D3D12X.FrameThrottle.Summary}; {Shims.D3D12X.ListSubmissions.Summary}; {Shims.D3D12X.MemoryWaitReleases.Summary}; {_runtime.D3D12X.Residency?.Summary ?? "section windows resident"}; {_runtime.Input.Summary}; {audio}; {memory}; {MemorySnapshot.Summary()}; {WriteCombinedMemory.Summary()}; {Commit(pages, helpers)}; {CommandObjectCounts.Summary}; {Shims.D3D12X.Binding.RawBufferViews.Summary}; {Shims.D3D12X.Binding.RtStandIns.Summary}; {Shims.D3D12X.Resources.MapReadback.Summary}{Shims.D3D12X.IndirectGather.Summary}{Shims.D3D12X.IndirectBatch.Summary}{Shims.D3D12X.Present.GpuKeepAwake.Summary}{GpuTimes()}{ViewChecks()}";
     }
 
     /// <summary>"; gpu over N frames: ..." with <c>--gpu-timings</c> (<see cref="Shims.D3D12X.DebugLayer.GpuTimings"/>), else empty.</summary>

@@ -210,6 +210,8 @@ internal static class HostUsage
           --skip-compute-chains  skip the rest of a command list's dispatches after one skipped for a stand-in
           --empty-indirect-after-skip  a command list's ExecuteIndirects after a compute dispatch skipped for a stand-in run nothing
           --retire-waits-all-queues  a submission holding the game's retire write waits for every other queue
+          --serialize-queues     every submission waits for every other queue's submitted work (cross-queue ordering test)
+          --keep-waits-at-present  a present does not release the queues' pending memory waits (the 250 ms throttle still does)
           --no-window-guard      programs' stores and atomics through 32-bit pointers reach the descriptor window (by
                                  default they are dropped and counted per program at each captured present)
           --buffer-records-heap-index  buffer descriptor records hold the desktop heap index where the console has the

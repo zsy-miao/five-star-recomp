@@ -67,6 +67,12 @@ internal static unsafe class MemoryWaits
     private static int _stallDumps;
     private static Diagnostics.ThreadStacks? _stacks;
 
+    /// <summary>
+    /// <c>--keep-waits-at-present</c>: a present does not release the pending waits (<see cref="ReleaseAll"/>); the
+    /// present throttle's release after 250 ms and the release before a CPU block still break a cycle.
+    /// </summary>
+    public static bool KeepAtPresent { get; set; }
+
     /// <summary>Waits recorded, met at submission, waited for on the GPU, released by the timeout, released for a CPU wait, and not kept.</summary>
     public static (long Recorded, long Held, long Deferred, long TimedOut, long ReleasedForCpu, long Dropped) Counts =>
         (Interlocked.Read(ref _recorded), Interlocked.Read(ref _held), Interlocked.Read(ref _deferred), Interlocked.Read(ref _timedOut), Interlocked.Read(ref _releasedForCpu), Interlocked.Read(ref _dropped));
@@ -177,6 +183,7 @@ internal static unsafe class MemoryWaits
     private static void NotKept(ulong address, ulong value, int work)
     {
         long count = Interlocked.Increment(ref _notKept);
+        MemoryWaitReleases.NotKept();
 
         if (count <= DetailedEvents)
         {
@@ -210,11 +217,17 @@ internal static unsafe class MemoryWaits
                 continue;
             }
 
-            var wait = new PendingWait(waits->Address[i], waits->Bytes[i], waits->Comparison[i], waits->Value[i], waits->Mask[i]);
+            var wait = new PendingWait(waits->Address[i], waits->Bytes[i], waits->Comparison[i], waits->Value[i], waits->Mask[i]) { Pipeline = ListActivity.Of((XboxObject*)list)->Pipeline };
 
-            if (GivenUp.ContainsKey(wait.Address) || !wait.Resolve())
+            if (GivenUp.ContainsKey(wait.Address))
             {
                 Interlocked.Increment(ref _dropped);
+                MemoryWaitReleases.GivenUp();
+            }
+            else if (!wait.Resolve())
+            {
+                Interlocked.Increment(ref _dropped);
+                MemoryWaitReleases.Unreadable();
             }
             else if (wait.Met())
             {
@@ -292,6 +305,7 @@ internal static unsafe class MemoryWaits
 
                 released = state.Pending.Count;
                 state.ReleaseNow = true;
+                state.Reason = WaitRelease.CpuBlock;
             }
         }
 
@@ -307,9 +321,9 @@ internal static unsafe class MemoryWaits
     /// <summary>
     /// At every present, and when the present throttle has waited a while (<see cref="Present.GpuFrameThrottle"/>):
     /// every queue's pending waits are released, as the writers they need may come from the presenting thread after
-    /// the present. Returns how many were released.
+    /// the present. Returns how many were released; <paramref name="reason"/> is counted for those not met by then.
     /// </summary>
-    public static int ReleaseAll()
+    public static int ReleaseAll(WaitRelease reason)
     {
         int released = 0;
 
@@ -318,7 +332,12 @@ internal static unsafe class MemoryWaits
             foreach (var state in Queues.Values)
             {
                 released += state.Pending.Count;
-                state.ReleaseNow |= state.Pending.Count != 0;
+
+                if (state.Pending.Count != 0)
+                {
+                    state.ReleaseNow = true;
+                    state.Reason = reason;
+                }
             }
         }
 
@@ -481,7 +500,9 @@ internal static unsafe class MemoryWaits
         {
             bool met = front.Met();
 
-            if (!met && !state.ReleaseNow && Environment.TickCount64 < front.Deadline)
+            // A release (present, throttle, CPU block) only breaks a cycle: a wait whose writer is already on a queue
+            // holds until that write lands, as on the console, or the reader runs on stale or half-written memory.
+            if (!met && Environment.TickCount64 < front.Deadline && (!state.ReleaseNow || WriterInFlight(front)))
             {
                 waiting = true;
                 NoteStall(front);
@@ -492,6 +513,11 @@ internal static unsafe class MemoryWaits
             if (!met && !state.ReleaseNow)
             {
                 TimedOut(front);
+                MemoryWaitReleases.Unmet(WaitRelease.Timeout, front.Pipeline);
+            }
+            else if (!met)
+            {
+                MemoryWaitReleases.Unmet(state.Reason, front.Pipeline);
             }
 
             state.Pending.Dequeue();
@@ -506,6 +532,22 @@ internal static unsafe class MemoryWaits
         state.ReleaseNow = false;
 
         return released;
+    }
+
+    /// <summary>
+    /// Whether the last list that writes the wait's address is already submitted with a value that meets the wait:
+    /// then the wait is kept through a release, and counted once per release that kept it.
+    /// </summary>
+    private static bool WriterInFlight(in PendingWait wait)
+    {
+        if (!MemoryWaitWriters.InFlight(wait.Address, out ulong value) || !MemoryComparison.Holds(wait.Comparison, value, wait.Value, wait.Mask))
+        {
+            return false;
+        }
+
+        MemoryWaitReleases.KeptForWriter();
+
+        return true;
     }
 
     /// <summary>A wait pending for <see cref="StallMilliseconds"/>: the first <see cref="StallDumps"/> such tickets dump every thread's stack.</summary>
@@ -553,6 +595,7 @@ internal static unsafe class MemoryWaits
         public nint Cpu;
         public ulong Ticket;
         public long Deadline;
+        public nint Pipeline;
 
         /// <summary>
         /// Finds where the CPU reads the address; false when nothing readable is there. No VirtualQuery: in a large
@@ -619,5 +662,8 @@ internal static unsafe class MemoryWaits
 
         /// <summary>Set by <see cref="ReleaseBehind"/>: the pending waits go at the next watch.</summary>
         public bool ReleaseNow { get; set; }
+
+        /// <summary>Why <see cref="ReleaseNow"/> was set, counted for each wait not met by then.</summary>
+        public WaitRelease Reason { get; set; }
     }
 }

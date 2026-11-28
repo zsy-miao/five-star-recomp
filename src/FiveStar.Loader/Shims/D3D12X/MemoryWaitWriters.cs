@@ -43,6 +43,24 @@ internal static unsafe class MemoryWaitWriters
         return true;
     }
 
+    /// <summary>
+    /// Whether the last list that recorded a write to <paramref name="address"/> has been submitted since (its write is
+    /// then on a queue and lands without anything else the CPU does), and the value it writes.
+    /// </summary>
+    public static bool InFlight(ulong address, out ulong value)
+    {
+        value = 0;
+
+        if (!Writers.TryGetValue(address, out var writer))
+        {
+            return false;
+        }
+
+        value = writer.Value;
+
+        return ListMemoryWaits.Of((XboxObject*)writer.List)->SubmittedAt >= writer.At;
+    }
+
     /// <summary><paramref name="list"/> (a wrapper) was submitted to <paramref name="queue"/>.</summary>
     [HotPath]
     public static void Submitted(nint list, XboxQueueObject* queue)
