@@ -27,7 +27,6 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
 
     /// <summary>The self-check's pages per wake of the worker (at most 20 a second when idle: about 20 MiB/s read).</summary>
     private const int SelfCheckPages = 16;
-
     /// <summary>
     /// Threads a submission refreshes the queued textures on: half the logical processors, at least one. The game's
     /// thread waits for the whole queue there anyway, and reading, hashing and detiling a texture run outside the
@@ -242,7 +241,11 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
         Take(device, texture);
     }
 
-    /// <summary>A new frame: the textures held back for having been uploaded in the last one are queued again.</summary>
+    /// <summary>
+    /// A new frame: the textures held back for having been uploaded in the last one are queued again, all of them.
+    /// Spreading them over frames (32 MiB a frame, w805) left as many frames past 256 ms of upload work (294) as
+    /// releasing all at once (w803: 291; without holding, w804: 254), so the difference does not come from here.
+    /// </summary>
     public void NextFrame()
     {
         foreach (var texture in _deferred.Keys)

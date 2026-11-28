@@ -265,6 +265,11 @@ w802 without; both captured at the prompt with the same scene and textures):
 | partial uploads of a texture already uploaded that frame | 23,072 | 0 (43,407 held to the next frame) |
 | presents at 183 s | 1,537 | 1,638 |
 
+Upload work a frame (sum over the refresh threads; frames by bucket, `TextureUploadFrames` on the sample line), to the
+same prompt: without the option (w804) 254 of 1,571 frames had 256 ms or more and the worst 6.8 s; with it 291 of 1,578
+(w803, worst 9.6 s), and 294 (w805) with held refreshes spread at 32 MiB a frame, so spreading is not the cure; the
+difference is within what one boot a side can tell. Presents at 183 s: 1,570 without, 1,576 and 1,610 with.
+
 The CPU-mapped textures still cost 9.6 GB of uploads: the video planes are rewritten every frame, so they are given
 up (6,649 textures polled for `CpuWrites`) and checked every frame as before.
 
