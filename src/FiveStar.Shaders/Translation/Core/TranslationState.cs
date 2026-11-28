@@ -254,6 +254,12 @@ internal sealed class TranslationState
     /// </summary>
     public IReadOnlyDictionary<long, int> AnyLaneExchanges { get; set; } = new Dictionary<long, int>();
 
+    /// <summary>
+    /// Two-phase mesh programs: the s_cbranch_execz / execnz skips every thread enters instead (Waves.EnteredSkips), so
+    /// every hardware wave of a console wave takes the same path without an exchange.
+    /// </summary>
+    public IReadOnlySet<long> EnteredSkips { get; set; } = new HashSet<long>();
+
     /// <summary>Two-phase mesh programs: the waterfall loops run once per lane's own value (Waves.WaterfallLoops).</summary>
     public int WaterfallLoopsRun { get; set; }
 

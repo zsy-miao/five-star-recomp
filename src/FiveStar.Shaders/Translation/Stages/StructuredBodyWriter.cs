@@ -24,6 +24,9 @@ internal sealed class StructuredBodyWriter
     // The dispatch loop starts at pc 0.
     private const long EntryAddress = 0;
 
+    /// <summary>The steps of one round from a case to a case its region shares (<see cref="Shared"/>).</summary>
+    private const string Hops = "pc_hops";
+
     private readonly TranslationState _state;
 
     public StructuredBodyWriter(TranslationState state)
@@ -61,6 +64,16 @@ internal sealed class StructuredBodyWriter
         var lines = new List<string> { "  if (pc < PC_YIELD) {", "  [loop] while (pc < PC_YIELD) {", "    switch (pc) {" };
         Func<string, bool> keep = dropOutputs ? line => !MeshDeclarations.WritesOutput(line) : _ => true;
 
+        if (_state.AnyLaneExchanges.Count > 0)
+        {
+            graph = Shared(graph);
+        }
+
+        if (graph.Count > _state.Blocks.Count + 1)
+        {
+            lines.Insert(0, $"  uint {Hops} = 0;");
+        }
+
         foreach (var entry in RegionEntries(graph))
         {
             lines.Add($"    case {Hlsl.Hex(graph.Blocks[entry].Address)}: {{");
@@ -75,6 +88,159 @@ internal sealed class StructuredBodyWriter
         lines.Add("  }");
 
         return lines;
+    }
+
+    /// <summary>
+    /// The graph with each block the regions of two cases reach a case of its own, entered from them through a block that
+    /// sets <c>pc</c> to it (the phase loop then runs that case in the same round): without it each case copies the code
+    /// after their meeting point, and a program with many exchanges (Waves.AnyLaneExchange) inside loops copied its
+    /// tail into every case after them (MS_VS_Transform_e74ae427: five copies of 7,600 lines). A round takes at most the
+    /// dispatch form's block steps of such steps (<see cref="Hops"/>), then the thread ends. The graph itself when no
+    /// block is shared.
+    /// </summary>
+    private FlowGraph Shared(FlowGraph graph)
+    {
+        var entries = RegionEntries(graph);
+        var count = entries.Count;
+        int[] owners;
+
+        while (true)
+        {
+            var (owner, heads) = Owners(graph, entries);
+            owners = owner;
+
+            if (heads.Count == 0)
+            {
+                break;
+            }
+
+            entries.AddRange(heads);
+        }
+
+        if (entries.Count == count)
+        {
+            return graph;
+        }
+
+        return WithSteps(graph, entries, owners);
+    }
+
+    /// <summary>
+    /// The case of each block (-1: none) when every case's region stops at the other cases, and the blocks that more
+    /// than one region reaches where they first meet (a predecessor is reached by other cases).
+    /// </summary>
+    private static (int[] Owners, List<int> Heads) Owners(FlowGraph graph, List<int> entries)
+    {
+        var reached = new List<int>[graph.Count];
+        var index = entries.Select((node, position) => (node, position)).ToDictionary(entry => entry.node, entry => entry.position);
+
+        foreach (var (entry, position) in index)
+        {
+            var pending = new Stack<int>([entry]);
+            var seen = new HashSet<int>();
+
+            while (pending.Count > 0)
+            {
+                var node = pending.Pop();
+
+                if (node == graph.End || !seen.Add(node) || (node != entry && index.ContainsKey(node)))
+                {
+                    continue;
+                }
+
+                (reached[node] ??= []).Add(position);
+                graph.Successors[node].ToList().ForEach(pending.Push);
+            }
+        }
+
+        var heads = new HashSet<int>();
+
+        for (var node = 0; node < graph.End; node++)
+        {
+            if (reached[node] is null)
+            {
+                continue;
+            }
+
+            foreach (var next in graph.Successors[node].Where(next => next != graph.End && IsShared(reached[next])))
+            {
+                if (!reached[node]!.Order().SequenceEqual(reached[next]!.Order()))
+                {
+                    heads.Add(next);
+                }
+            }
+        }
+
+        var owners = reached.Select(Owner).ToArray();
+
+        return (owners, heads.Order().ToList());
+    }
+
+    /// <summary>Whether more than one case reaches a block.</summary>
+    private static bool IsShared(List<int>? cases)
+    {
+        return cases is not null && cases.Count > 1;
+    }
+
+    /// <summary>The one case that reaches a block, or -1.</summary>
+    private static int Owner(List<int>? cases)
+    {
+        if (cases is null || cases.Count != 1)
+        {
+            return -1;
+        }
+
+        return cases[0];
+    }
+
+    /// <summary>The graph with every edge into another region's case going through a block that sets <c>pc</c> to it.</summary>
+    private FlowGraph WithSteps(FlowGraph graph, List<int> entries, int[] owners)
+    {
+        var cap = LoopGuard.DispatchHex(_state.Stage, _state.Loops);
+        var blocks = graph.Blocks.ToList();
+        var steps = new Dictionary<int, int>();
+        var cases = entries.Select((node, position) => (node, position)).ToDictionary(entry => entry.node, entry => entry.position);
+
+        foreach (var head in entries.Where(node => node < graph.End).Distinct())
+        {
+            var address = graph.Blocks[head].Address;
+            var line = $"  if (++{Hops} > {cap}) {{ loop_cap_hit(0u, {cap}); pc = PC_END; }} else {{ pc = {Hlsl.Hex(address)}; }}";
+            steps[head] = blocks.Count;
+            blocks.Add(new CodeBlock(-1 - steps.Count, [line], new BlockExit(BlockExitKind.Yield, address, null, null)));
+        }
+
+        var end = blocks.Count;
+        var successors = new int[end + 1][];
+        successors[end] = [];
+
+        for (var node = 0; node < end; node++)
+        {
+            if (node >= graph.End)
+            {
+                successors[node] = [end];
+
+                continue;
+            }
+
+            successors[node] = [.. graph.Successors[node].Select(next => Step(next, node))];
+        }
+
+        return FlowGraph.WithEdges(blocks, successors);
+
+        int Step(int next, int node)
+        {
+            if (next == graph.End)
+            {
+                return end;
+            }
+
+            if (cases.TryGetValue(next, out var position) && position != owners[node] && owners[node] >= 0)
+            {
+                return steps[next];
+            }
+
+            return next;
+        }
     }
 
     /// <summary>The program entry and every block a barrier resumes at.</summary>

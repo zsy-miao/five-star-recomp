@@ -341,7 +341,7 @@ internal sealed partial class ControlFlowTranslator
 
         if (BranchTargets.IsBranch(mnemonic))
         {
-            if (!ExchangeAny(instruction, mnemonic, BranchTargets.Target(operands)))
+            if (!EnterSkip(instruction, mnemonic, BranchTargets.Target(operands)) && !ExchangeAny(instruction, mnemonic, BranchTargets.Target(operands)))
             {
                 EmitBranch(mnemonic, BranchTargets.Target(operands), instruction.Next);
             }
@@ -473,6 +473,29 @@ internal sealed partial class ControlFlowTranslator
         _state.Emit($"  pc_resume = {Hlsl.Hex(resume)}; pc = PC_YIELD;");
         _exit = new BlockExit(BlockExitKind.Yield, resume, null, null);
         _anyResume = new CodeBlock(resume, [$"  pc = ({read}) ? {Hlsl.Hex(target)} : {Hlsl.Hex(instruction.Next)};"], new BlockExit(BlockExitKind.Conditional, target, instruction.Next, read));
+
+        return true;
+    }
+
+    /// <summary>
+    /// An entered skip (Waves.EnteredSkips): every thread takes the path a lane of EXEC takes, s_cbranch_execz's next
+    /// instruction or s_cbranch_execnz's target. False for any other branch.
+    /// </summary>
+    private bool EnterSkip(Instruction instruction, string mnemonic, long target)
+    {
+        if (!_state.EnteredSkips.Contains(instruction.Address) || mnemonic is not "s_cbranch_execz" and not "s_cbranch_execnz")
+        {
+            return false;
+        }
+
+        var path = target;
+
+        if (mnemonic == "s_cbranch_execz")
+        {
+            path = instruction.Next;
+        }
+
+        EmitBranch("s_branch", path, instruction.Next);
 
         return true;
     }

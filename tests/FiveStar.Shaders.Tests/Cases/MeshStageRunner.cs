@@ -107,6 +107,43 @@ public sealed partial class MeshStageRunner
         s_mov_b32 m0, s8
         """;
 
+    /// <summary>
+    /// The program culling the primitives of the lanes below s11 unless some lane of the console wave is lane s11 - 3,
+    /// tested inside a skip (s_cbranch_execz) of the lanes at s11 and above, before GS_ALLOC_REQ. With s11 = 6 a 4-lane
+    /// window holding lanes 4 and 5 would cull primitive 4; the inner branch is exchanged (Waves.AnyLaneExchange), and
+    /// every thread enters the skip (Waves.EnteredSkips): run with no lane active it changes nothing read after it.
+    /// </summary>
+    public const string EnteredSkip = "ms_ngg_entered_skip";
+
+    /// <summary><see cref="EnteredSkip"/> with s11 = 0: no lane of the console wave is active, so the console skips the path every thread enters.</summary>
+    public const string EnteredSkipEmpty = "ms_ngg_entered_skip_empty";
+
+    /// <summary>
+    /// <see cref="EnteredSkip"/> with an SGPR written on the skipped path and read after it (s13, 0 either way): a
+    /// console wave without active lanes would keep its old value, so the skip is exchanged as well.
+    /// </summary>
+    public const string ExchangedSkip = "ms_ngg_exchanged_skip";
+
+    private const uint EnteredSkipLanes = 6;
+
+    private const string EnteredSkipCounts = """
+        v_mbcnt_lo_u32_b32 v40, -1, 0
+        v_mbcnt_hi_u32_b32 v40, -1, v40
+        v_mov_b32 v41, 0
+        s_sub_u32 s12, s11, 3
+        v_cmp_gt_u32_e32 vcc, s11, v40
+        s_and_saveexec_b64 s[30:31], vcc
+        s_cbranch_execz .Lskip
+        v_cmp_eq_u32_e32 vcc, s12, v40
+        s_cbranch_vccnz .Lskip
+        v_mov_b32 v41, 0x80000000
+        .Lskip:
+        s_mov_b64 exec, s[30:31]
+        s_mov_b32 m0, s8
+        """;
+
+    private const string CulledBit = "v_or_b32_e32 v15, v15, v16";
+
     /// <summary>The program in the superstep form (HlslTranslator.SuperstepVariant): its barrier and both phases as steps.</summary>
     public const string Supersteps = "ms_ngg_supersteps";
 
@@ -257,10 +294,16 @@ public sealed partial class MeshStageRunner
             lanes = AnyLaneTarget;
         }
 
+        if (variant is EnteredSkip or ExchangedSkip)
+        {
+            lanes = EnteredSkipLanes;
+        }
+
         var bindings = new Bindings { UserSgprs = [(Primitives << 12) | Vertices, Culled, FloatBits.Of(AttributeBase), lanes] };
         var image = Reference();
 
-        if (variant is Native or Windows or Supersteps or SuperstepCarry or FirstLane or FirstLaneSplit or Payload or UniformFirstLane or UserSgprJoin or AnyLane)
+        if (variant is Native or Windows or Supersteps or SuperstepCarry or FirstLane or FirstLaneSplit or Payload or UniformFirstLane or UserSgprJoin or AnyLane
+            or EnteredSkip or EnteredSkipEmpty or ExchangedSkip)
         {
             var result = _fixture.Runner.Mesh(new MeshJob(_fixture.Workbench.Compile(variant, mesh, "ms", direct), pixel, framebuffer, bindings, 1));
 
@@ -415,7 +458,10 @@ public sealed partial class MeshStageRunner
         return ShaderWorkbench.Translate(program);
     }
 
-    /// <summary>The source of a variant that only changes how the counts are set (<see cref="UserSgprJoin"/>, <see cref="AnyLane"/>); else <paramref name="source"/>.</summary>
+    /// <summary>
+    /// The source of a variant that only changes how the counts are set (<see cref="UserSgprJoin"/>, <see cref="AnyLane"/>)
+    /// or culls before them (<see cref="EnteredSkip"/>, <see cref="EnteredSkipEmpty"/>, <see cref="ExchangedSkip"/>); else <paramref name="source"/>.
+    /// </summary>
     private static string CountsSource(string variant, string source)
     {
         if (variant == UserSgprJoin)
@@ -426,6 +472,22 @@ public sealed partial class MeshStageRunner
         if (variant == AnyLane)
         {
             return Program.Replace(RoundTrip, string.Empty, StringComparison.Ordinal).Replace("s_mov_b32 m0, s8", AnyLaneCounts, StringComparison.Ordinal);
+        }
+
+        if (variant is EnteredSkip or EnteredSkipEmpty or ExchangedSkip)
+        {
+            var counts = EnteredSkipCounts;
+
+            if (variant == ExchangedSkip)
+            {
+                // s10 holds a positive float: its sign bit, 0, is no constant to the translator.
+                counts = counts.Replace("s_sub_u32 s12, s11, 3", "s_sub_u32 s12, s11, 3\ns_lshr_b32 s13, s10, 31", StringComparison.Ordinal)
+                    .Replace("s_cbranch_execz .Lskip", "s_cbranch_execz .Lskip\ns_lshr_b32 s13, s10, 31", StringComparison.Ordinal)
+                    .Replace("s_mov_b32 m0, s8", "s_or_b32 s8, s8, s13\ns_mov_b32 m0, s8", StringComparison.Ordinal);
+            }
+
+            return Program.Replace(RoundTrip, string.Empty, StringComparison.Ordinal).Replace("s_mov_b32 m0, s8", counts, StringComparison.Ordinal)
+                .Replace(CulledBit, CulledBit + "\nv_or_b32_e32 v15, v15, v41", StringComparison.Ordinal);
         }
 
         return source;
