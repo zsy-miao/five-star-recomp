@@ -88,6 +88,25 @@ public sealed partial class MeshStageRunner
         s_mov_b32 m0, s8
         """;
 
+    /// <summary>
+    /// The program keeping its counts only when some lane of the console wave is lane s11 (a branch on "any lane" of a
+    /// per-lane mask before GS_ALLOC_REQ). With s11 = 40 a 4-lane window without lane 40 would zero them; the group
+    /// exchanges the branch (Waves.AnyLaneExchange), so every window takes the console wave's path.
+    /// </summary>
+    public const string AnyLane = "ms_ngg_any_lane";
+
+    private const uint AnyLaneTarget = 40;
+
+    private const string AnyLaneCounts = """
+        v_mbcnt_lo_u32_b32 v40, -1, 0
+        v_mbcnt_hi_u32_b32 v40, -1, v40
+        v_cmp_eq_u32_e32 vcc, s11, v40
+        s_cbranch_vccnz .Lkeep
+        s_and_b32 s8, s8, 0
+        .Lkeep:
+        s_mov_b32 m0, s8
+        """;
+
     /// <summary>The program in the superstep form (HlslTranslator.SuperstepVariant): its barrier and both phases as steps.</summary>
     public const string Supersteps = "ms_ngg_supersteps";
 
@@ -232,10 +251,16 @@ public sealed partial class MeshStageRunner
         var framebuffer = Framebuffer.Exact(1, Size, Size);
 
         uint lanes = variant == FirstLaneSplit ? 1u : 0u;
+
+        if (variant == AnyLane)
+        {
+            lanes = AnyLaneTarget;
+        }
+
         var bindings = new Bindings { UserSgprs = [(Primitives << 12) | Vertices, Culled, FloatBits.Of(AttributeBase), lanes] };
         var image = Reference();
 
-        if (variant is Native or Windows or Supersteps or SuperstepCarry or FirstLane or FirstLaneSplit or Payload or UniformFirstLane or UserSgprJoin)
+        if (variant is Native or Windows or Supersteps or SuperstepCarry or FirstLane or FirstLaneSplit or Payload or UniformFirstLane or UserSgprJoin or AnyLane)
         {
             var result = _fixture.Runner.Mesh(new MeshJob(_fixture.Workbench.Compile(variant, mesh, "ms", direct), pixel, framebuffer, bindings, 1));
 
@@ -361,11 +386,7 @@ public sealed partial class MeshStageRunner
                 .Replace("s_lshr_b32 s21, s8, 12", "s_lshr_b32 s21, s50, 12", StringComparison.Ordinal);
         }
 
-        if (variant == UserSgprJoin)
-        {
-            source = Program.Replace("s_mov_b32 m0, s8", UserSgprJoinCounts, StringComparison.Ordinal);
-        }
-
+        source = CountsSource(variant, source);
         var userSgprs = 4;
 
         if (variant is Probe or ProbeSupersteps)
@@ -392,6 +413,22 @@ public sealed partial class MeshStageRunner
         }
 
         return ShaderWorkbench.Translate(program);
+    }
+
+    /// <summary>The source of a variant that only changes how the counts are set (<see cref="UserSgprJoin"/>, <see cref="AnyLane"/>); else <paramref name="source"/>.</summary>
+    private static string CountsSource(string variant, string source)
+    {
+        if (variant == UserSgprJoin)
+        {
+            return Program.Replace("s_mov_b32 m0, s8", UserSgprJoinCounts, StringComparison.Ordinal);
+        }
+
+        if (variant == AnyLane)
+        {
+            return Program.Replace(RoundTrip, string.Empty, StringComparison.Ordinal).Replace("s_mov_b32 m0, s8", AnyLaneCounts, StringComparison.Ordinal);
+        }
+
+        return source;
     }
 
     /// <summary>

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Five Star Recomp contributors.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Text.RegularExpressions;
 using FiveStar.Shaders.Disassembly;
 
 namespace FiveStar.Shaders.Translation.Core;
@@ -10,8 +11,11 @@ namespace FiveStar.Shaders.Translation.Core;
 /// branch condition is scalar (SCC) or a wave-wide reduction, so all lanes of a wave follow the same <c>pc</c> and
 /// divergence lives only in the per-lane <c>active</c> flag, as on the hardware.
 /// </summary>
-internal sealed class ControlFlowTranslator
+internal sealed partial class ControlFlowTranslator
 {
+    /// <summary>Where past its branch the block reading an any-lane exchange sits: between two instructions, never one's address.</summary>
+    private const int AnyResumeOffset = 2;
+
     private readonly TranslationState _state;
     private readonly OperandAccess _operands;
     private readonly InstructionTranslator _instructions;
@@ -25,6 +29,9 @@ internal sealed class ControlFlowTranslator
 
     // A first-lane exchange whose result the next block reads first: (resume address, destination, site).
     private (long Resume, string Destination, int Site)? _exchange;
+
+    // The block reading an any-lane exchange, added after the block that deposits it.
+    private CodeBlock? _anyResume;
 
     public ControlFlowTranslator(TranslationState state, OperandAccess operands, InstructionTranslator instructions)
     {
@@ -308,6 +315,13 @@ internal sealed class ControlFlowTranslator
 
         var exit = _exit ?? throw new InvalidOperationException("block without exit");
         _state.Blocks.Add(new CodeBlock(block.Value, _state.Body, exit));
+
+        // The block that reads an any-lane exchange and takes the branch (ExchangeAny).
+        if (_anyResume is not null)
+        {
+            _state.Blocks.Add(_anyResume);
+            _anyResume = null;
+        }
     }
 
     /// <summary>Translates one instruction; true when it ends its block.</summary>
@@ -327,7 +341,10 @@ internal sealed class ControlFlowTranslator
 
         if (BranchTargets.IsBranch(mnemonic))
         {
-            EmitBranch(mnemonic, BranchTargets.Target(operands), instruction.Next);
+            if (!ExchangeAny(instruction, mnemonic, BranchTargets.Target(operands)))
+            {
+                EmitBranch(mnemonic, BranchTargets.Target(operands), instruction.Next);
+            }
 
             return true;
         }
@@ -430,6 +447,36 @@ internal sealed class ControlFlowTranslator
         _operands.Write(destination, "CODE_TAG", 1);
     }
 
+    /// <summary>
+    /// A branch on "any lane" of a mask whose console value the group combines (Waves.AnyLaneExchange): every thread
+    /// deposits its lane's bit tagged with the barrier step (<c>vw_any_put</c>, a groupshared maximum), the block yields to
+    /// the group's barrier step, and a block of its own at <see cref="AnyResumeOffset"/> past the branch reads whether any
+    /// lane of the console wave set it (<c>vw_any_get</c>) and branches on that. False for any other branch.
+    /// </summary>
+    private bool ExchangeAny(Instruction instruction, string mnemonic, long target)
+    {
+        if (!_state.AnyLaneExchanges.TryGetValue(instruction.Address, out var site))
+        {
+            return false;
+        }
+
+        var any = AnyConditionPattern().Match(BranchCondition(mnemonic) ?? string.Empty);
+
+        if (!any.Success)
+        {
+            return false;
+        }
+
+        var resume = instruction.Address + AnyResumeOffset;
+        var read = $"{any.Groups["not"].Value}vw_any_get({site}u, ms_step)";
+        _state.Emit($"  vw_any_put({site}u, ms_step, {any.Groups["mask"].Value});");
+        _state.Emit($"  pc_resume = {Hlsl.Hex(resume)}; pc = PC_YIELD;");
+        _exit = new BlockExit(BlockExitKind.Yield, resume, null, null);
+        _anyResume = new CodeBlock(resume, [$"  pc = ({read}) ? {Hlsl.Hex(target)} : {Hlsl.Hex(instruction.Next)};"], new BlockExit(BlockExitKind.Conditional, target, instruction.Next, read));
+
+        return true;
+    }
+
     private void EmitBranch(string mnemonic, long target, int next)
     {
         var condition = BranchCondition(mnemonic);
@@ -486,4 +533,7 @@ internal sealed class ControlFlowTranslator
         // A wave64 VCC held as an integer has lanes 32-63 in vcc_hi.
         return $"(({low} | {_operands.Read(vcc, 1)}) != 0)";
     }
+
+    [GeneratedRegex(@"^(?<not>!?)vw_any\((?<mask>[A-Za-z_]\w*)\)$")]
+    private static partial Regex AnyConditionPattern();
 }

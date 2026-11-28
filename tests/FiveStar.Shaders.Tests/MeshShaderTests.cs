@@ -86,6 +86,20 @@ public sealed class MeshShaderTests : IClassFixture<WarpFixture>
         Assert.True(mismatches.Count == 0, $"{mismatches.Count} mismatches:\n{string.Join("\n", mismatches.Take(16))}");
     }
 
+    [WarpFact]
+    public void A_branch_on_any_lane_of_a_mask_is_exchanged_so_the_program_runs_on_narrower_waves()
+    {
+        var runner = new MeshStageRunner(_fixture);
+        var hlsl = runner.Translate(MeshStageRunner.AnyLane);
+
+        Assert.StartsWith("// program wave 64; console results on hardware waves >= 4 lanes\n", hlsl, StringComparison.Ordinal);
+        Assert.Contains("vw_any_put(0u, ms_step, ", hlsl, StringComparison.Ordinal);
+
+        var mismatches = runner.Run(MeshStageRunner.AnyLane);
+
+        Assert.True(mismatches.Count == 0, $"{mismatches.Count} mismatches:\n{string.Join("\n", mismatches.Take(16))}");
+    }
+
     [WarpTheory]
     [InlineData(false)]
     [InlineData(true)]

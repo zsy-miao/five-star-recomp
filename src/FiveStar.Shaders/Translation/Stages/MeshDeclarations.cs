@@ -84,6 +84,38 @@ internal sealed partial class MeshDeclarations
             + $"uint vw_first(uint site, uint step) {{ return g_vw_first[(site * {waves}u + g_vw_wave) * 2u + ((step + 1u) & 1u)]; }}";
     }
 
+    /// <summary>
+    /// The groupshared slots of the any-lane exchanges (Waves.AnyLaneExchange): one per site and console wave, each the
+    /// maximum of the barrier step times two plus a lane's bit, so a read of the last step's value needs no clearing.
+    /// </summary>
+    public string AnyLaneDeclarations()
+    {
+        var slots = AnyLaneSlots();
+
+        if (slots == 0)
+        {
+            return string.Empty;
+        }
+
+        var waves = Waves();
+        var wave = string.Empty;
+
+        if (_state.FirstLaneExchanges.Count == 0)
+        {
+            wave = "static uint g_vw_wave;\n";
+        }
+
+        return $"\ngroupshared uint g_vw_anyx[{slots}];\n{wave}"
+            + $"void vw_any_put(uint site, uint step, bool m) {{ InterlockedMax(g_vw_anyx[site * {waves}u + g_vw_wave], step * 2u + (m ? 1u : 0u)); }}\n"
+            + $"bool vw_any_get(uint site, uint step) {{ return g_vw_anyx[site * {waves}u + g_vw_wave] == step * 2u - 1u; }}";
+    }
+
+    /// <summary>The any-lane exchanges' groupshared slots: one per site and console wave of the group.</summary>
+    public int AnyLaneSlots()
+    {
+        return _state.AnyLaneExchanges.Count * Waves();
+    }
+
     public static string DirectDeclarations()
     {
         return "groupshared uint g_ms_nv, g_ms_np, g_ms_alloc;\ngroupshared uint g_ms_live[3];\nstruct MSPrim { bool cull : SV_CullPrimitive; };";
@@ -207,6 +239,14 @@ internal sealed partial class MeshDeclarations
     public static bool WritesOutput(string line)
     {
         return OutputWritePattern().IsMatch(line);
+    }
+
+    /// <summary>Console waves in the thread group.</summary>
+    private int Waves()
+    {
+        var wave = _state.IsWave64 ? Wave64 : Wave32;
+
+        return (_state.MeshThreads + wave - 1) / wave;
     }
 
     private string DirectStatements(string target)

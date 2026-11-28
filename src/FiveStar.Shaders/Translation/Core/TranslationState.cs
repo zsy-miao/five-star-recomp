@@ -236,6 +236,15 @@ internal sealed class TranslationState
     /// </summary>
     public IReadOnlyDictionary<long, string> FirstLaneDirect { get; set; } = new Dictionary<long, string>();
 
+    /// <summary>
+    /// Two-phase mesh programs: the branches on "any lane" of a mask (address to site) whose console value the group
+    /// combines at a yield (Waves.AnyLaneExchange), so every hardware wave of the console wave takes the console's path.
+    /// </summary>
+    public IReadOnlyDictionary<long, int> AnyLaneExchanges { get; set; } = new Dictionary<long, int>();
+
+    /// <summary>Two-phase mesh programs: the waterfall loops run once per lane's own value (Waves.WaterfallLoops).</summary>
+    public int WaterfallLoopsRun { get; set; }
+
     /// <summary>The program ends a primitive-ordered (POPS) critical section.</summary>
     public bool Pops { get; set; }
 

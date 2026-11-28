@@ -242,6 +242,21 @@ three-exchange form). With EXEC full a guarded write is every lane's write, so t
 No exchange may lie in a region windows decide for themselves or after one that holds a yield
 (`WindowAnalysis.Divergent`, `FirstLaneExchange.Converged`): a window that skipped a yield would meet it a round late.
 
+When that is not enough, two more forms are tried, each kept only when the analysis passes. Waterfall loops
+(`WaterfallLoops`: a descriptor in VGPRs walked by readfirstlane, compare, run the matching lanes, until none is left)
+run their body once with each lane's own value; the readfirstlane scalars and what the body derives from them become
+per-lane temporaries, heap indexes built from them `NonUniformResourceIndex`, and the masks, their integer copies and
+SCC end as the loop leaves them. A branch on "any lane" of a mask whose lanes hold the console's bits
+(`AnyLaneExchange`) becomes a tagged groupshared maximum of every thread's bit (`vw_any_put`), a yield, and a branch on
+the console wave's result (`vw_any_get`); when the analysis then finds a yield on a path only a window takes, the
+branch on "any lane" leading there (an s_cbranch_execz, say) is exchanged too. Of the 1,486 mesh programs of the corpus
+with a floor of 64 after the first-lane exchange, 333 drop to 4: 55 with waterfall loops, 278 with any-lane exchanges
+(9 to 42 sites, median 22, one group barrier each time one runs). A program that would need more than 48 keeps its
+whole-wave form: NVIDIA's compiler took 126 s on an MS_VS_Transform_e74ae427 pipeline with 100 and had not ended after
+6 minutes (17 GB) on one with 120, which held the game behind it (w410). Left: 461 branch on a VCC held as an integer,
+251 on `!vw_any(active)`, 237 first-lane effects, 135 on masks whose lanes are not the console's, 22 on SCC; none of the
+61 `MSNC_VS_LinearDepthSkin` programs moves (046d1655 ends on a branch on SCC set from `vw_any`).
+
 A superstep program names its cost in its first body line, `// superstep: <stops> stops, round bound <n>` (the loader
 logs it once per program): a round is a group barrier and a run of the dispatch switch to the next stop, so a large
 program's rounds can outlast the driver's timeout well before the caps' bound (`MSNC_VS_LinearDepthSkin_f1f2249c`:

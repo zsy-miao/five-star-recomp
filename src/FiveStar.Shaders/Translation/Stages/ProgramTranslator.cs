@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Five Star Recomp contributors.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Text.RegularExpressions;
 using FiveStar.Shaders.Disassembly;
 using FiveStar.Shaders.Translation.Core;
 using FiveStar.Shaders.Translation.Waves;
@@ -8,9 +9,20 @@ using FiveStar.Shaders.Translation.Waves;
 namespace FiveStar.Shaders.Translation.Stages;
 
 /// <summary>Translates one instruction stream of a program into a complete HLSL program.</summary>
-internal static class ProgramTranslator
+internal static partial class ProgramTranslator
 {
     private const int Wave32 = 32;
+
+    /// <summary>The most branches one program adds to its any-lane exchanges for exchanges on a window's own path.</summary>
+    private const int MaxWidenings = 64;
+
+    /// <summary>
+    /// The most any-lane exchanges a program keeps; one with more keeps its whole-wave form. NVIDIA's compiler took
+    /// 126 s on a pipeline of MS_VS_Transform_e74ae427 with 100 and did not end in 6 minutes (17 GB) on one with 120,
+    /// which held the game's lighting pipelines behind it (boot w410); none of 48 or fewer took 20 s.
+    /// </summary>
+    private const int MaxAnyLaneExchanges = 48;
+    private const int Hex = 16;
 
     /// <summary>Translates <paramref name="instructions"/> as <paramref name="stage"/>; a copy shader is emitted as a function.</summary>
     public static string Translate(
@@ -99,9 +111,13 @@ internal static class ProgramTranslator
     }
 
     /// <summary>
-    /// A two-phase mesh program the window analysis holds back for a readfirstlane of per-lane values: translated again
-    /// with those exchanged through groupshared memory and the thread id read directly (Waves.FirstLaneExchange), kept
-    /// when the analysis then passes with every exchange where all windows of a console wave meet it in one round.
+    /// A two-phase mesh program the window analysis holds back on narrower hardware waves: translated again with the
+    /// readfirstlanes of per-lane values exchanged through groupshared memory and the thread id read directly
+    /// (Waves.FirstLaneExchange); then with its waterfall loops run once per lane (Waves.WaterfallLoops, their
+    /// readfirstlanes not exchanged); then with its branches on "any lane" of a mask exchanged (Waves.AnyLaneExchange);
+    /// then with both. The first form the analysis passes with every exchange where all windows of a console wave meet it
+    /// in one round is kept: each step costs more at run time (a group barrier per exchange), so a program that passes
+    /// earlier keeps the cheaper form.
     /// </summary>
     private static TranslationState Exchanged(TranslationState state, Func<TranslationState> create)
     {
@@ -111,26 +127,147 @@ internal static class ProgramTranslator
         }
 
         var (sites, direct) = FirstLaneExchange.Sites(state);
+        var none = new Dictionary<long, int>();
 
-        if (sites.Count + direct.Count == 0)
-        {
-            return state;
-        }
-
-        var exchanged = create();
-        exchanged.FirstLaneExchanges = sites;
-        exchanged.FirstLaneDirect = direct;
-        Run(exchanged);
-
-        var analysis = new WindowAnalysis(exchanged.Blocks, exchanged.Prologue, exchanged.MeshThreads);
-
-        if (analysis.Check() is null && FirstLaneExchange.Converged(exchanged, analysis))
+        if (sites.Count + direct.Count > 0 && Retranslated(create, new ExchangeSites(sites, direct, none), waterfalls: false) is TranslationState exchanged)
         {
             return exchanged;
         }
 
+        // The readfirstlanes of a waterfall loop take no first-lane exchange when the loop is rewritten.
+        var loops = WaterfallLoops.Loops(state.Blocks);
+        var outside = Outside(sites, loops, state.Blocks);
+
+        if (loops.Count > 0 && Retranslated(create, new ExchangeSites(outside, direct, none), waterfalls: true) is TranslationState waterfalls)
+        {
+            return waterfalls;
+        }
+
+        var any = AnyLaneExchange.Sites(state.Blocks, state.Prologue, state.MeshThreads, state.Instructions);
+        var rewritten = new List<CodeBlock>(state.Blocks);
+        WaterfallLoops.Rewrite(rewritten);
+        var anyAfterWaterfalls = AnyLaneExchange.Sites(rewritten, state.Prologue, state.MeshThreads, state.Instructions);
+
+        if (any.Count > 0 && Widened(create, new ExchangeSites(sites, direct, any), waterfalls: false) is TranslationState anyLane)
+        {
+            return anyLane;
+        }
+
+        if (loops.Count > 0 && anyAfterWaterfalls.Count > 0)
+        {
+            return Widened(create, new ExchangeSites(outside, direct, anyAfterWaterfalls), waterfalls: true) ?? state;
+        }
+
         return state;
     }
+
+    /// <summary>
+    /// The program translated again with <paramref name="exchanges"/>; while the analysis then finds an exchange on a
+    /// path only a window takes (a branch on "any lane" of a mask, such as s_cbranch_execz, that it otherwise leaves to
+    /// each window), with that branch exchanged as well (Waves.AnyLaneExchange.Enclosing). Null when it does not pass
+    /// or would take more than <see cref="MaxAnyLaneExchanges"/>.
+    /// </summary>
+    private static TranslationState? Widened(Func<TranslationState> create, ExchangeSites exchanges, bool waterfalls)
+    {
+        var any = new Dictionary<long, int>(exchanges.AnyLane);
+
+        for (var round = 0; round < MaxWidenings && any.Count <= MaxAnyLaneExchanges; round++)
+        {
+            var (again, passes, why) = Attempt(create, exchanges with { AnyLane = any }, waterfalls);
+
+            if (passes)
+            {
+                return again;
+            }
+
+            var path = BarrierPathPattern().Match(why ?? string.Empty);
+
+            if (!path.Success)
+            {
+                return null;
+            }
+
+            var start = Convert.ToInt64(path.Groups["start"].Value, Hex);
+
+            if (AnyLaneExchange.Enclosing(again.Blocks, again.Prologue, again.MeshThreads, again.Instructions, start) is not long branch || any.ContainsKey(branch))
+            {
+                return null;
+            }
+
+            any[branch] = any.Count;
+        }
+
+        return null;
+    }
+
+    /// <summary>The first-lane sites outside the blocks at <paramref name="loops"/>, numbered again from 0.</summary>
+    private static Dictionary<long, int> Outside(Dictionary<long, int> sites, HashSet<long> loops, List<CodeBlock> blocks)
+    {
+        var starts = blocks.Select(block => (long)block.Address).Order().ToList();
+        var inside = loops.Select(loop => (Start: loop, End: starts.FirstOrDefault(start => start > loop, long.MaxValue))).ToList();
+        var kept = sites.Keys.Where(address => !inside.Any(range => address >= range.Start && address < range.End)).Order();
+        var outside = new Dictionary<long, int>();
+
+        foreach (var address in kept)
+        {
+            outside[address] = outside.Count;
+        }
+
+        return outside;
+    }
+
+    /// <summary>
+    /// The program translated again with <paramref name="exchanges"/> (and its waterfall loops rewritten), or null when it
+    /// changes nothing or the analysis then holds it back.
+    /// </summary>
+    private static TranslationState? Retranslated(Func<TranslationState> create, ExchangeSites exchanges, bool waterfalls)
+    {
+        var (again, passes, _) = Attempt(create, exchanges, waterfalls);
+
+        if (passes)
+        {
+            return again;
+        }
+
+        return null;
+    }
+
+    /// <summary>The program translated again with <paramref name="exchanges"/>, whether it passes, and why the analysis holds it back.</summary>
+    private static (TranslationState Again, bool Passes, string? Why) Attempt(Func<TranslationState> create, ExchangeSites exchanges, bool waterfalls)
+    {
+        var again = create();
+        again.FirstLaneExchanges = exchanges.FirstLane;
+        again.FirstLaneDirect = exchanges.Direct;
+        again.AnyLaneExchanges = exchanges.AnyLane;
+        Run(again);
+
+        if (waterfalls)
+        {
+            again.WaterfallLoopsRun = WaterfallLoops.Rewrite(again.Blocks);
+        }
+
+        if (waterfalls && again.WaterfallLoopsRun == 0)
+        {
+            return (again, false, null);
+        }
+
+        var analysis = new WindowAnalysis(again.Blocks, again.Prologue, again.MeshThreads);
+        var why = analysis.Check();
+        var passes = why is null && FirstLaneExchange.Converged(again, analysis);
+
+        if (passes)
+        {
+            return (again, true, null);
+        }
+
+        return (again, false, why);
+    }
+
+    [GeneratedRegex(@"^0x[0-9a-fA-F]+: the path from 0x(?<start>[0-9a-fA-F]+) has a barrier the console wave does not run")]
+    private static partial Regex BarrierPathPattern();
+
+    /// <summary>The exchanges of one translation: first-lane sites, thread ids read directly, any-lane sites.</summary>
+    private sealed record ExchangeSites(Dictionary<long, int> FirstLane, Dictionary<long, string> Direct, Dictionary<long, int> AnyLane);
 
     /// <summary>A program that cannot tell emulated wave operations from native ones gets the native ones (Waves.NativeWaveCheck).</summary>
     private static void DropUnseenEmulation(TranslationState state)
