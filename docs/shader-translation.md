@@ -612,6 +612,17 @@ bits from the half the console has not (a TAA resolve whose loop ran until its m
 GPU was removed). A wave64 program whose group of 33 to 64 threads uses groupshared memory is pinned to 64 lanes too:
 the console runs that group as one wave, whose LDS stores and reads need no barrier, while unpinned 32-lane hardware
 runs two waves that race (CS_MaterialTiles lost the other wave's class bits and the tiled lighting culled its tiles).
+A wave64 program whose group holds several console waves is pinned to 64 lanes when it shares groupshared memory and
+counts or ranks a wave's lanes (`vw_count`, the `v_mbcnt` rank): such a program keeps each wave's count in LDS under a
+wave number it takes from the thread index (thread / 64), so on 32-lane hardware both halves of a console wave count
+from lane 0 and store to one slot. `cascadeshadows_classify~CS_WriteRasterClassificationResults` so lost tiles from
+its lists and left an earlier frame's entries (w457: 824 of 1,643 valid tiles in no list, 61 stale entries); the
+cascade passes never wrote those tiles and they kept the clear's shadow, the blocky bands of sunlight in the prologue
+cell and yard. 11 of 2,555 compute programs take this pin (the four shadow list builders, the fire and projected-decal
+vbuffer compactions, `ShallowWaterSim~CS_AssembleComputeList`, `vfx_triangleClip~CS_CollectTriangles*`); without
+64-lane waves they run as their superstep form. One with no such form (both `CS_CollectTriangles`: a superstep cannot
+stop inside one of their statements) stays unpinned as before, since a GPU without 64-lane waves refuses a pinned
+program.
 For a program pinned to 64 lanes, which GPUs with only 32-lane waves (NVIDIA) reject, `fivestar shader translate` also writes `<name>.w32.hlsl`/`.dxil`
 (`HlslTranslator.GroupWaveVariant`) when the thread group fits in one console wave: the group runs as the wave
 (`VW_GROUP_WAVE`), every wave operation stores to groupshared memory, passes one barrier and reads back (lane masks
