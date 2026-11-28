@@ -1004,6 +1004,49 @@ internal sealed class CommandLineParser
             case "--aftermath" or "--aftermath-dll" or "--aftermath-markers" or "--aftermath-resources" or "--aftermath-shader-info" or "--aftermath-selftest":
                 return SetAftermath(option);
             default:
+                return ApplyMemoryHomes(option);
+        }
+    }
+
+    /// <summary><c>&lt;file&gt;@&lt;present&gt;</c> of <c>--texture-state-dump</c>.</summary>
+    private static (string Path, long Present) StateDump(string text)
+    {
+        int at = text.LastIndexOf('@');
+
+        if (at <= 0 || !long.TryParse(text[(at + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out long present))
+        {
+            throw new CommandLineException("--texture-state-dump takes <file>@<present>");
+        }
+
+        return (text[..at], present);
+    }
+
+    /// <summary>The memory census and the homes of game memory (docs/physical-memory.md).</summary>
+    private bool ApplyMemoryHomes(string option)
+    {
+        switch (option)
+        {
+            case "--memory-census":
+                _options.MemoryCensus = Next();
+
+                return true;
+            case "--memory-census-guards":
+                _options.MemoryCensusGuards = int.Parse(Next(), CultureInfo.InvariantCulture);
+
+                return true;
+            case "--texture-convert-once":
+                _options.TextureConvertOnce = true;
+
+                return true;
+            case "--bar-graphics-memory":
+                _options.BarGraphicsMemory = true;
+
+                return true;
+            case "--texture-state-dump":
+                _options.TextureStateDump = StateDump(Next());
+
+                return true;
+            default:
                 throw new CommandLineException($"unknown argument {option}");
         }
     }

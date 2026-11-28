@@ -50,6 +50,9 @@ internal static unsafe class TextureCopies
         {
             ListSegments.Of(self)->Commands++;
             IndirectGather.WroteMemory(self, IndirectGatherMiss.AfterCopy, destination, bytes);
+            Memory.MemoryCensus.Gpu(destination, bytes, write: true);
+            Resources.TextureConversion.GpuWrote(destination, bytes);
+            Memory.MemoryCensus.Gpu(source, bytes, write: false);
             var memory = D3D12X.GameMemory;
 
             if (bytes == 0 || !memory.TryFind(destination, out var to) || !memory.TryFind(source, out var from) || to.Resource == 0 || from.Resource == 0)
@@ -60,6 +63,7 @@ internal static unsafe class TextureCopies
             }
 
             GpuBreadcrumbs.Before(self, RecordedCommand.CopyBuffer);
+            BarHeapMemory.Copy("CopyMemory", to.Resource, destination - to.GameAddress, from.Resource, source - from.GameAddress, bytes);
             nint inner = self->Inner;
             var copy = (delegate* unmanaged<nint, nint, ulong, nint, ulong, ulong, void>)ComObject.Slot(inner, DesktopCopyBufferRegion);
             copy(inner, to.Resource, destination - to.GameAddress, from.Resource, source - from.GameAddress, bytes);

@@ -96,6 +96,15 @@ internal sealed class LoaderHost
             }
         }
 
+        // The file-read shims only clear texture write guards off the buffers the kernel writes (--texture-convert-once).
+        if (!_options.TextureConvertOnce)
+        {
+            foreach (string shim in KernelWriteShims.Names)
+            {
+                _runtime.Shims.Disable(shim);
+            }
+        }
+
         foreach (string spec in _options.DisabledShims)
         {
             if (!_runtime.Shims.Disable(spec))
@@ -689,6 +698,23 @@ internal sealed class LoaderHost
         {
             new MemoryLimit(_options.MinimumFreeMemory, _options.MaximumCommit, map, _log).Start();
         }
+
+        StartMemoryCensus();
+    }
+
+    /// <summary><c>--memory-census</c>: counts who reads and writes each block of game memory (<see cref="Memory.MemoryCensus"/>).</summary>
+    private void StartMemoryCensus()
+    {
+        if (_options.MemoryCensus is null)
+        {
+            return;
+        }
+
+        var memory = _runtime.XMemPhysical;
+        var census = new Memory.MemoryCensus(_options.MemoryCensus, memory, rip => _runtime.Images.FindByAddress((nint)rip) is not null, () => _runtime.D3D12X.Presenter.Presents, _log);
+        Memory.MemoryCensus.Start(census);
+        memory.ObservePages((address, _, _) => Memory.MemoryCensus.Note((ulong)address, 1, Formats.Memory.CensusCounter.Remap));
+        memory.ObserveWrites((address, bytes) => Memory.MemoryCensus.Note((ulong)address, bytes, Formats.Memory.CensusCounter.StorageWrite));
     }
 
     /// <summary>With --run, per-monitor DPI awareness and the console's millisecond timers for the whole process, unless <c>--desktop-timers</c>.</summary>
@@ -785,7 +811,7 @@ internal sealed class LoaderHost
 
         string audio = $"audio: {_runtime.Audio.Summary}; XDsp {_runtime.XDsp.Submitted} commands";
 
-        return $"DirectStorage {_runtime.Storage.Summary()}; {pipelines}; {_runtime.D3D12X.Presenter.Presents} presents, {_runtime.D3D12X.FrameThrottle.Summary}; {Shims.D3D12X.ListSubmissions.Summary}; {Shims.D3D12X.MemoryWaitReleases.Summary}; {_runtime.D3D12X.Residency?.Summary ?? "section windows resident"}; {_runtime.Input.Summary}; {audio}; {memory}; {MemorySnapshot.Summary()}; {WriteCombinedMemory.Summary()}; {Commit(pages, helpers)}; {CommandObjectCounts.Summary}; {Shims.D3D12X.Binding.RawBufferViews.Summary}; {Shims.D3D12X.Binding.RtStandIns.Summary}; {Shims.D3D12X.Resources.MapReadback.Summary}{Shims.D3D12X.IndirectGather.Summary}{Shims.D3D12X.IndirectBatch.Summary}{Shims.D3D12X.Present.GpuKeepAwake.Summary}{GpuTimes()}{ViewChecks()}";
+        return $"DirectStorage {_runtime.Storage.Summary()}; {pipelines}; {_runtime.D3D12X.Presenter.Presents} presents, {_runtime.D3D12X.FrameThrottle.Summary}; {Shims.D3D12X.ListSubmissions.Summary}; {Shims.D3D12X.MemoryWaitReleases.Summary}; {_runtime.D3D12X.Residency?.Summary ?? "section windows resident"}; {_runtime.Input.Summary}; {audio}; {memory}; {MemorySnapshot.Summary()}; {WriteCombinedMemory.Summary()}; {Commit(pages, helpers)}; {CommandObjectCounts.Summary}; {Shims.D3D12X.Binding.RawBufferViews.Summary}; {Shims.D3D12X.Binding.RtStandIns.Summary}; {Shims.D3D12X.Resources.MapReadback.Summary}{Shims.D3D12X.IndirectGather.Summary}{Shims.D3D12X.IndirectBatch.Summary}{Shims.D3D12X.Present.GpuKeepAwake.Summary}{GpuTimes()}{ViewChecks()}{_runtime.D3D12X.Textures.Conversion.Summary()}{Shims.D3D12X.Resources.TextureRefreshCauses.Summary()}{Shims.D3D12X.Resources.TextureUploadFrames.Summary()}{Memory.MemoryCensus.Summary()}";
     }
 
     /// <summary>"; gpu over N frames: ..." with <c>--gpu-timings</c> (<see cref="Shims.D3D12X.DebugLayer.GpuTimings"/>), else empty.</summary>
@@ -818,6 +844,8 @@ internal sealed class LoaderHost
         _runtime.D3D12X.Presenter.LogSummary();
         _runtime.Cpu.LogSummary();
         SavePipelineCache();
+        Memory.MemoryCensus.WriteNow();
+
         _log.Info($"done, exit code {ExecutableRunner.TimedOut} (the game's threads are still running: the process ends without cleanup)");
         Console.Out.Flush();
         _ = Kernel32.TerminateProcess(Kernel32.GetCurrentProcess(), (uint)ExecutableRunner.TimedOut);
@@ -840,6 +868,7 @@ internal sealed class LoaderHost
     private void Finish()
     {
         _runtime.Cpu.LogSummary();
+        Memory.MemoryCensus.WriteNow();
         var stubs = _runtime.Stubs;
 
         if (stubs.CallCount > 0)

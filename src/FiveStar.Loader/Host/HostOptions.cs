@@ -510,6 +510,21 @@ internal sealed record HostOptions
     /// <summary>Name parts of stand-ins whose first use and skipped work are logged one by one (<c>--log-skips</c>); null when off.</summary>
     public string? LogSkips { get; set; }
 
+    /// <summary>The file the memory census is written to (<c>--memory-census</c>); null when off.</summary>
+    public string? MemoryCensus { get; set; }
+
+    /// <summary>With the census, one mapped XMem page in this many is guarded at a time (<c>--memory-census-guards</c>); 0 guards none.</summary>
+    public int MemoryCensusGuards { get; set; } = Memory.CensusGuards.DefaultStride;
+
+    /// <summary>Read-only textures over XMem pages are converted once and refreshed only at reported or guarded writes (<c>--texture-convert-once</c>).</summary>
+    public bool TextureConvertOnce { get; set; }
+
+    /// <summary>Write-combined graphics memory the game commits lives in GPU upload heaps at its address (<c>--bar-graphics-memory</c>).</summary>
+    public bool BarGraphicsMemory { get; set; }
+
+    /// <summary>The texture states are written to this file at this present (<c>--texture-state-dump &lt;file&gt;@&lt;present&gt;</c>); null when off.</summary>
+    public (string Path, long Present)? TextureStateDump { get; set; }
+
     /// <summary>Desktop heap indices whose views the trace names at each captured present (<c>--d3d12-describe-views</c>).</summary>
     public IReadOnlyList<uint> D3D12DescribeViews { get; set; } = [];
 

@@ -244,6 +244,15 @@ internal static class HostComposition
         {
             Shims.D3D12X.Pipelines.SkipLog.Configure(options.LogSkips);
         }
+
+        // Before the fault reporter installs: its handler starts with the census guards' code only when they are on.
+        // The census's sampled guards would take the texture write guards off their pages: one or the other.
+        Shims.D3D12X.Resources.TextureConversion.Enabled = options.TextureConvertOnce;
+        Memory.WriteGuards.Enabled = options.TextureConvertOnce;
+        Memory.CensusGuards.Enabled = options.MemoryCensus is not null && options.MemoryCensusGuards > 0 && !options.TextureConvertOnce;
+        Memory.CensusGuards.Stride = Math.Max(1, options.MemoryCensusGuards);
+        Shims.D3D12X.Resources.GpuTextures.StateDump = options.TextureStateDump;
+        Shims.D3D12X.BarHeapMemory.Enabled = options.BarGraphicsMemory;
     }
 
     /// <summary>

@@ -218,6 +218,73 @@ flowchart LR
   every byte must be committed and readable: an allocation committed in full answers at once (no VirtualQuery,
   which takes 4 ms in the game's heap). Anything else gets no texture.
 
+### Converted once
+
+`--texture-convert-once` (`TextureConversion`, off by default) replaces the view check for read-only textures over XMem
+pages. A texture is either converted (filled when made, refreshed only when a write is reported or caught) or polled
+(the paths above), and the class decides every change with a reason (`TextureFillReason`). The writes it follows:
+
+- **DirectStorage**: a write into a frame is reported at every address the frame is mapped at (before, only the last).
+  In w481's census 4,264 of the 4,265 blocks whose texture bytes changed unreported had been written by DirectStorage,
+  and its guards saw no game CPU write in 382 of the 383 that were guarded.
+- **Pages mapped** under the texture, as before.
+- **CPU writes**: write guards (`WriteGuards`). Each page of the texture is made read-only at its game address (a second
+  view of a section whose store view the GPU imports: VirtualProtect works there and the GPU is unaffected) before its
+  bytes are read. The first write raises an access violation that a native stub at the head of the fault handler
+  takes: the page's bit in a bitmap says it is guarded, so it makes the page read-write, notes it and continues. The
+  bit stays set, so two threads writing the page at once both take the fault (w482 lost the game when the first
+  cleared it). Drains (at every submission and on the refresh worker) arm the page again before marking it written,
+  when a converted texture is still over it, so a later write faults again and one in between is in the bytes the
+  refresh reads. Arming a page still read-only costs nothing: every VirtualProtect stalls all cores for its TLB flush.
+  A page written 16 times is no longer guarded (the CPU writes data sharing it) and its textures are polled
+  (`CpuWrites`). Reads cost nothing. In w481 the game's CPU wrote 133 of 32,465 guarded texture blocks.
+- **CPU-mapped textures** (resource Map: video planes, glyph caches; 360 in the prologue, and the largest part of the
+  refresh's reads: about 1.2 GB per frame-log window in w483) are converted too: the frame check skips one that no
+  guard saw written since its last refresh (`WatchedGuarded`), and refreshes one that was, still on the submitting
+  thread (the worker leaves their marks to it).
+
+- **CPU-mapped textures outside XMem pages** (a glyph cache, small tables) are read at the frame check only when write
+  watch saw a page of them written since the last check (`WatchedUnwritten` otherwise): the game's commits are made
+  with MEM_WRITE_WATCH with the option, and textures sharing a page are asked in one read-and-reset of their pages.
+- **One upload a frame**: a partial refresh of a texture already uploaded by one in this frame waits for the next,
+  its marks kept (`UploadDeferred`), so a stream written in chunks costs one upload a frame.
+
+Uploads by cause are on the sample line with or without the option (`TextureRefreshCauses`): in w486 (the option off,
+prologue to the first world frames) reported writes caused 21.3 GB of partial uploads, the frame checks of CPU-mapped
+textures 10.3 GB, view checks 2.6 GB, whole fills 16.9 GB, and 21,800 partial uploads re-sent a texture already
+uploaded that frame.
+
+Measured, prologue save to the Move around prompt, same build, folder and warm cache (RTX 4090, w801 with the option,
+w802 without; both captured at the prompt with the same scene and textures):
+
+| | w802 (view checks) | w801 (converted once) |
+|---|---|---|
+| view checks queued | 115,756 | 684 |
+| texture bytes read and hashed | 131.7 GB, 38.7 s | 73.9 GB, 21.0 s |
+| texture bytes uploaded | 53.8 GB (upload time 473 s) | 49.6 GB (510 s) |
+| partial uploads of a texture already uploaded that frame | 23,072 | 0 (43,407 held to the next frame) |
+| presents at 183 s | 1,537 | 1,638 |
+
+Upload work a frame (sum over the refresh threads; frames by bucket, `TextureUploadFrames` on the sample line), to the
+same prompt: without the option (w804) 254 of 1,571 frames had 256 ms or more and the worst 6.8 s; with it 291 of 1,578
+(w803, worst 9.6 s), and 294 (w805) with held refreshes spread at 32 MiB a frame, so spreading is not the cure; the
+difference is within what one boot a side can tell. Presents at 183 s: 1,570 without, 1,576 and 1,610 with.
+
+The CPU-mapped textures still cost 9.6 GB of uploads: the video planes are rewritten every frame, so they are given
+up (6,649 textures polled for `CpuWrites`) and checked every frame as before.
+
+Polled instead: textures in memory the game commits itself (imported in place, where VirtualProtect is refused),
+GPU-written ones, those a GPU write the lists name reaches (a copy, a UAV view, a bottom-of-pipe write), one with a page
+it cannot guard or gave up guarding, and one the self-check catches twice. The self-check reads
+16 pages of converted textures every 50 ms or less (round robin) on the refresh worker and compares them with their
+hashes at upload: new bytes with no write waiting refresh the texture and make it suspect; a suspect one found so again
+is polled. `--texture-state-dump <file>@<present>` writes every texture's state.
+
+The kernel's writes do not fault: a guarded page a file read would write fails the read (ERROR_NOACCESS). With the
+option the game's ReadFile and ReadFileEx pass through `KernelWriteShims`, which first make the buffer's guarded pages
+writable and the textures over them polled (`KernelWrite`); a read that still fails so is warned once. Other system
+calls that write game memory are not covered; DirectStorage writes through the store's views.
+
 ### Trade-offs and limits
 
 - Change detection is explicit (creation, slot 70, a frame check of mapped textures), not watched: `MEM_WRITE_WATCH` does not apply to mapped

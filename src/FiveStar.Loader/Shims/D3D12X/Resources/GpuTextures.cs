@@ -81,6 +81,7 @@ internal sealed unsafe class GpuTextures : IDisposable
         _descriptions = descriptions;
         _log = log;
         Writes = new TextureRefreshWorker(this, source);
+        Conversion = new TextureConversion(this, source.Memory, log);
         ReleasedViews = new ReleasedTextureViews(Views, Counters, log);
 
         Registry.Releasing = Released;
@@ -89,6 +90,9 @@ internal sealed unsafe class GpuTextures : IDisposable
         Registry.Unviewing = Unviewing;
         Registry.Held = texture => Views.Of(texture).Count > 0;
     }
+
+    /// <summary>Which textures are converted once and which are polled (<c>--texture-convert-once</c>).</summary>
+    public TextureConversion Conversion { get; }
 
     /// <summary>The views of textures about to be released, written again first (<see cref="ReleasedTextureViews"/>).</summary>
     public ReleasedTextureViews ReleasedViews { get; }
@@ -131,6 +135,7 @@ internal sealed unsafe class GpuTextures : IDisposable
 
         bool gpuWritten = (description->Flags & GpuWrittenFlags) != 0;
         var texture = Register(address, description, desktop, desc.Format, state, gpuWritten);
+        Conversion.BeforeRead(texture);
         Refresh(device, texture);
         ZeroIfUnfilled(device, texture);
 
@@ -190,6 +195,7 @@ internal sealed unsafe class GpuTextures : IDisposable
             Counters.Add(GpuResourceEvent.ViewCreatedUnmapped);
         }
 
+        Conversion.BeforeRead(texture);
         Refresh(device, texture);
         ZeroIfUnfilled(device, texture);
 
@@ -210,6 +216,14 @@ internal sealed unsafe class GpuTextures : IDisposable
             return;
         }
 
+        // Converted once: its writes are reported or guarded, so a view has nothing to check.
+        if (texture.Converted)
+        {
+            Counters.Add(GpuResourceEvent.ViewCheckConverted);
+
+            return;
+        }
+
         long frame = Volatile.Read(ref _checkedFrame);
 
         if (texture.UploadedHash != 0 && Interlocked.Exchange(ref texture.ViewCheckedFrame, frame) == frame)
@@ -220,6 +234,7 @@ internal sealed unsafe class GpuTextures : IDisposable
         }
 
         texture.MarkPages(0, texture.Size);
+        texture.MarkCause(TextureRefreshCauses.View);
         Writes.Add(texture);
         Counters.Add(GpuResourceEvent.ViewCheckQueued);
     }
@@ -508,6 +523,16 @@ internal sealed unsafe class GpuTextures : IDisposable
             return;
         }
 
+        // In video memory the CPU reads through the BAR (--bar-graphics-memory): a plain read runs at about 50 MB/s.
+        if (BarHeapMemory.Contains((nint)source, texture.Size))
+        {
+            byte* copy = KernelCopy(texture.Size);
+            WriteCombinedReads.Copy(source, copy, texture.Size);
+            Fill(device, texture, copy);
+
+            return;
+        }
+
         // A watched texture's memory can be unmapped by another thread while it is read every frame: a plain read
         // faulted (an AccessViolation the guard cannot catch, boot v3), so its bytes are copied through the kernel first.
         if (throughKernel)
@@ -582,6 +607,7 @@ internal sealed unsafe class GpuTextures : IDisposable
         long upload = System.Diagnostics.Stopwatch.GetTimestamp();
         bool uploaded = Uploader.Upload(device, texture, source);
         TextureRefreshStats.AddUpload(upload, texture.Size);
+        TextureRefreshCauses.Whole(texture.Size);
 
         if (uploaded)
         {
@@ -627,6 +653,12 @@ internal sealed unsafe class GpuTextures : IDisposable
     /// </summary>
     public void MarkWritten(ulong address, ulong bytes)
     {
+        MarkWritten(address, bytes, TextureRefreshCauses.Reported);
+    }
+
+    /// <summary>As <see cref="MarkWritten(ulong, ulong)"/>, for <paramref name="cause"/> (<see cref="TextureRefreshCauses"/>).</summary>
+    public void MarkWritten(ulong address, ulong bytes, int cause)
+    {
         if (AddressWatch.Touches(address, bytes))
         {
             NoteWritten(address, bytes);
@@ -645,6 +677,13 @@ internal sealed unsafe class GpuTextures : IDisposable
             ulong start = Math.Max(address, texture.Address) - texture.Address;
             ulong end = Math.Min(address + bytes, texture.Address + texture.Size) - texture.Address;
             texture.MarkPages(start, end);
+            texture.MarkCause(cause);
+
+            if (Memory.MemoryCensus.Active is not null)
+            {
+                texture.MarkReported(start, end);
+            }
+
             Writes.Add(texture);
         }
     }
@@ -673,7 +712,7 @@ internal sealed unsafe class GpuTextures : IDisposable
     }
 
     /// <summary>
-    /// Before a submission: the textures <see cref="MarkWritten"/> named are current (the refresh worker did most of
+    /// Before a submission: the textures <see cref="MarkWritten(ulong, ulong)"/> named are current (the refresh worker did most of
     /// them meanwhile; this thread takes the rest and waits for the ones in progress).
     /// </summary>
     public void RefreshWritten(nint device)
@@ -741,6 +780,22 @@ internal sealed unsafe class GpuTextures : IDisposable
         _log.Detail($"  [d3d12_xs] texture at 0x{address:x} mapped by the CPU: checked for new bytes every frame ({_watched.Length} such)");
     }
 
+    /// <summary><c>--texture-state-dump &lt;file&gt;@&lt;present&gt;</c>: the texture states at that present, once.</summary>
+    public static (string Path, long Present)? StateDump { get; set; }
+
+    private void DumpStates(long frame)
+    {
+        var dump = StateDump;
+
+        if (dump is null || dump.Value.Present != frame)
+        {
+            return;
+        }
+
+        StateDump = null;
+        Conversion.Dump(dump.Value.Path, frame);
+    }
+
     /// <summary>
     /// Once per <paramref name="frame"/> (the present count): releases retired textures past their grace period and
     /// refreshes the watched textures still registered.
@@ -756,7 +811,41 @@ internal sealed unsafe class GpuTextures : IDisposable
         AddressWatch.Sample(_source, _log, frame);
         Registry.Advance(frame);
         Placed.Trim();
+        DumpStates(frame);
+        var textures = WatchedToRefresh();
+
+        // Checked page by page against their page hashes, only the changed subresources uploaded, here on the submitting
+        // thread in parallel: the game has finished writing this frame's bytes (a video plane, the glyph cache) by its
+        // submission. On the refresh worker they were read while the decoder wrote the next frame, and a Bink video
+        // showed a band of another frame across it.
+        TextureRefreshCauses.Frame(frame);
+        TextureUploadFrames.Frame(frame);
+        Writes.NextFrame();
+
+        foreach (var texture in textures)
+        {
+            TextureRefreshStats.AddWatched();
+            texture.MarkPages(0, texture.Size);
+            texture.MarkCause(TextureRefreshCauses.Watched);
+
+            // The CPU maps it: its writes are expected, not unreported (the memory census).
+            if (Memory.MemoryCensus.Active is not null)
+            {
+                texture.MarkReported(0, texture.Size);
+            }
+        }
+
+        Parallel.ForEach(textures, new ParallelOptions { MaxDegreeOfParallelism = TextureRefreshWorker.SettleThreads }, texture => Writes.RefreshNow(device, texture));
+    }
+
+    /// <summary>
+    /// The CPU-mapped textures the frame check reads: every registered one, except, with <c>--texture-convert-once</c>,
+    /// those guarded and unwritten and those outside XMem pages write watch saw unwritten.
+    /// </summary>
+    private List<GpuTexture> WatchedToRefresh()
+    {
         var textures = new List<GpuTexture>();
+        var outsideXMem = new List<GpuTexture>();
         int retired = 0;
 
         foreach (var texture in Volatile.Read(ref _watched))
@@ -769,6 +858,16 @@ internal sealed unsafe class GpuTextures : IDisposable
             {
                 Counters.Add(GpuResourceEvent.UploadKeptCopy);
             }
+            else if (texture.Converted && !texture.HasDirty)
+            {
+                // Converted once: guarded, and no CPU write since its last refresh, so its bytes are as uploaded.
+                Counters.Add(GpuResourceEvent.WatchedGuarded);
+            }
+            else if (texture.Fill == TextureFillReason.NotXMem && !texture.HasDirty)
+            {
+                // Outside XMem pages: read only when write watch saw a page of it written since the last frame check.
+                outsideXMem.Add(texture);
+            }
             else if (!texture.GpuWritten && texture.Layout.PlaneCount == 1)
             {
                 textures.Add(texture);
@@ -780,17 +879,16 @@ internal sealed unsafe class GpuTextures : IDisposable
             Forget();
         }
 
-        // Checked page by page against their page hashes, only the changed subresources uploaded, here on the submitting
-        // thread in parallel: the game has finished writing this frame's bytes (a video plane, the glyph cache) by its
-        // submission. On the refresh worker they were read while the decoder wrote the next frame, and a Bink video
-        // showed a band of another frame across it.
-        foreach (var texture in textures)
+        var written = WatchedWrites.Written(outsideXMem);
+
+        for (int i = written.Count; i < outsideXMem.Count; i++)
         {
-            TextureRefreshStats.AddWatched();
-            texture.MarkPages(0, texture.Size);
+            Counters.Add(GpuResourceEvent.WatchedUnwritten);
         }
 
-        Parallel.ForEach(textures, new ParallelOptions { MaxDegreeOfParallelism = TextureRefreshWorker.SettleThreads }, texture => Writes.RefreshNow(device, texture));
+        textures.AddRange(written);
+
+        return textures;
     }
 
     /// <summary>Drops the watched textures no longer registered (retired): they were walked every frame for good.</summary>
@@ -814,6 +912,7 @@ internal sealed unsafe class GpuTextures : IDisposable
         XgLayoutBuilder.Build(ToXg(description), out var layout);
         var texture = new GpuTexture(address, *description, desktop, format, state, gpuWritten, layout);
         ((delegate* unmanaged<nint, uint>)ComObject.Slot(desktop, AddRefSlot))(desktop);
+        Conversion.Registered(texture);
         Registry.Register(texture);
         AddressWatch.Made(address, texture.Size, description->Width, description->Height, description->Format);
 

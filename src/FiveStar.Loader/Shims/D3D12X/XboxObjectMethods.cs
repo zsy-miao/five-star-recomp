@@ -172,6 +172,8 @@ internal static unsafe class XboxObjectMethods
                     *data = game;
                 }
 
+                Memory.MemoryCensus.Note(self->GameAddress, 1, Formats.Memory.CensusCounter.Map);
+
                 if (self->Dimension != States.ResourceStates.BufferDimension)
                 {
                     var d3d12x = ShimContext.Runtime.D3D12X;

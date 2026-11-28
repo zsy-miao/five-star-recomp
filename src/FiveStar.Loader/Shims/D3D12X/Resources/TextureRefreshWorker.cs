@@ -8,7 +8,7 @@ using FiveStar.Loader.Shims.Xg;
 namespace FiveStar.Loader.Shims.D3D12X.Resources;
 
 /// <summary>
-/// Refreshes the textures memory changed under (<see cref="GpuTextures.MarkWritten"/>: a DirectStorage write, a page
+/// Refreshes the textures memory changed under (<see cref="GpuTextures.MarkWritten(ulong, ulong)"/>: a DirectStorage write, a page
 /// mapped) page by page and off the submitting thread. A texture's written pages are read and hashed one by one
 /// against <see cref="GpuTexture.PageHashes"/>; only the subresources (mips, slices) a changed page lies in are
 /// detiled and uploaded, read whole from memory. A background thread takes the textures as they are marked; a
@@ -25,6 +25,8 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
 
     private const int BitsPerWord = 64;
 
+    /// <summary>The self-check's pages per wake of the worker (at most 20 a second when idle: about 20 MiB/s read).</summary>
+    private const int SelfCheckPages = 16;
     /// <summary>
     /// Threads a submission refreshes the queued textures on: half the logical processors, at least one. The game's
     /// thread waits for the whole queue there anyway, and reading, hashing and detiling a texture run outside the
@@ -36,6 +38,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
     private readonly GpuTextures _textures;
     private readonly GameMemorySource _source;
     private readonly ConcurrentDictionary<GpuTexture, byte> _marked = new();
+    private readonly ConcurrentDictionary<GpuTexture, byte> _deferred = new();
     private readonly AutoResetEvent _signal = new(false);
     private readonly ManualResetEventSlim _idle = new(true);
     private readonly object _startGate = new();
@@ -43,6 +46,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
     private nint _device;
     private int _busy;
     private int _queued;
+    private long _lastSelfCheck;
     private volatile bool _stopping;
 
     public TextureRefreshWorker(GpuTextures textures, GameMemorySource source)
@@ -69,6 +73,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
     public void Settle(nint device)
     {
         Start(device);
+        _textures.Conversion.DrainGuards();
 
         if (!WaitAtSubmit)
         {
@@ -199,11 +204,14 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
         while (!_stopping)
         {
             _signal.WaitOne(IdleMilliseconds);
+            _textures.Conversion.DrainGuards();
 
             if (Volatile.Read(ref _queued) > 0)
             {
                 Drain(Volatile.Read(ref _device));
             }
+
+            SelfCheck(Volatile.Read(ref _device));
         }
     }
 
@@ -211,7 +219,42 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
     private void Drain(nint device)
     {
         // On SettleThreads threads: reading, hashing and detiling run outside the uploader's lock.
-        Parallel.ForEach(_marked.Keys, new ParallelOptions { MaxDegreeOfParallelism = SettleThreads }, texture => Take(device, texture));
+        Parallel.ForEach(_marked.Keys, new ParallelOptions { MaxDegreeOfParallelism = SettleThreads }, texture => TakeOrDefer(device, texture));
+    }
+
+    /// <summary>
+    /// <c>--texture-convert-once</c>: a texture already uploaded by a partial refresh this frame waits for the next one,
+    /// its marks kept, so a stream written in chunks costs one upload a frame (w486 made 21,800 partial uploads of a
+    /// texture already uploaded that frame). The frame check puts them back (<see cref="NextFrame"/>).
+    /// </summary>
+    private void TakeOrDefer(nint device, GpuTexture texture)
+    {
+        if (TextureConversion.Active is not null && texture.UploadedFrame == TextureRefreshCauses.CurrentFrame && _marked.TryRemove(texture, out _))
+        {
+            Interlocked.Decrement(ref _queued);
+            _deferred.TryAdd(texture, 0);
+            _textures.Counters.Add(GpuResourceEvent.UploadDeferred);
+
+            return;
+        }
+
+        Take(device, texture);
+    }
+
+    /// <summary>
+    /// A new frame: the textures held back for having been uploaded in the last one are queued again, all of them.
+    /// Spreading them over frames (32 MiB a frame, w805) left as many frames past 256 ms of upload work (294) as
+    /// releasing all at once (w803: 291; without holding, w804: 254), so the difference does not come from here.
+    /// </summary>
+    public void NextFrame()
+    {
+        foreach (var texture in _deferred.Keys)
+        {
+            if (_deferred.TryRemove(texture, out _))
+            {
+                Add(texture);
+            }
+        }
     }
 
     /// <summary>Refreshes <paramref name="texture"/> if it is still queued; it counts as in progress before it leaves the queue.</summary>
@@ -244,10 +287,16 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
 
         try
         {
+            // A CPU-mapped texture converted once keeps its marks for the frame check, which reads it on the submitting
+            // thread once the game has written the frame's bytes (read here, a video showed a band of the next frame).
             if (_marked.TryRemove(texture, out _))
             {
                 Interlocked.Decrement(ref _queued);
-                Refresh(device, texture);
+
+                if (!(texture.Watched && texture.Converted))
+                {
+                    Refresh(device, texture);
+                }
             }
         }
         finally
@@ -286,7 +335,11 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
 
         lock (texture.RefreshGate)
         {
+            // Converted once: its pages are armed before they are read, so a CPU write after the read faults and is seen.
+            _textures.Conversion.BeforeRead(texture);
             var dirty = texture.TakeDirty();
+            var reported = texture.TakeReported();
+            int causes = texture.TakeCauses();
 
             if (dirty is null)
             {
@@ -295,7 +348,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
 
             if (texture.PageHashes is not null && texture.UploadedHash != 0)
             {
-                RefreshPages(device, texture, dirty);
+                RefreshPages(device, texture, dirty, reported, causes);
 
                 return;
             }
@@ -306,7 +359,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
     }
 
     /// <summary>Reads the written pages, and uploads the subresources a changed one lies in.</summary>
-    private void RefreshPages(nint device, GpuTexture texture, ulong[] dirty)
+    private void RefreshPages(nint device, GpuTexture texture, ulong[] dirty, ulong[]? reported, int causes)
     {
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
         ulong bytes = 0;
@@ -333,6 +386,12 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
             fresh[page] = ContentHash.Of(buffer + offset, length);
             changed[page] = fresh[page] != hashes[page];
             any |= changed[page];
+
+            // The memory census: bytes that changed though no write was reported (only a view check found them).
+            if (changed[page] && !GpuTexture.IsSet(reported, page) && !texture.ReportedNow(page))
+            {
+                Memory.MemoryCensus.Note(texture.Address + offset, 1, Formats.Memory.CensusCounter.Unreported);
+            }
         }
 
         if (!any)
@@ -358,10 +417,10 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
         }
 
         TextureRefreshStats.AddRead(start, bytes);
-        Upload(device, texture, buffer, affected, fresh, changed);
+        Upload(device, texture, buffer, affected, fresh, changed, causes);
     }
 
-    private void Upload(nint device, GpuTexture texture, byte* buffer, bool[] affected, ulong[] fresh, bool[] changed)
+    private void Upload(nint device, GpuTexture texture, byte* buffer, bool[] affected, ulong[] fresh, bool[] changed, int causes)
     {
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
         bool uploaded = _textures.Uploader.Upload(device, texture, buffer, affected);
@@ -372,6 +431,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
             texture.PageHashes = fresh;
             texture.UploadedHash = Combined(fresh);
             _textures.Counters.Add(GpuResourceEvent.UploadPartial);
+            TextureRefreshCauses.Uploaded(texture, causes, UploadedBytes(texture, affected));
 
             return;
         }
@@ -406,6 +466,95 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
         return bytes;
     }
 
+    /// <summary>
+    /// <c>--texture-convert-once</c>'s self-check, between the worker's drains: up to <see cref="SelfCheckPages"/> pages
+    /// of converted textures (round robin) read again and compared with what was uploaded. New bytes with nothing
+    /// reported or guarded refresh the texture and make it suspect; a suspect texture found so again is polled.
+    /// </summary>
+    private void SelfCheck(nint device)
+    {
+        var conversion = _textures.Conversion;
+
+        long now = Environment.TickCount64;
+
+        if (TextureConversion.Active is null || device == 0 || now - _lastSelfCheck < IdleMilliseconds)
+        {
+            return;
+        }
+
+        _lastSelfCheck = now;
+        int pages = 0;
+
+        while (pages < SelfCheckPages && conversion.NextToCheck() is GpuTexture texture)
+        {
+            pages += texture.Pages;
+
+            if (Stale(texture))
+            {
+                Suspected(texture);
+            }
+            else
+            {
+                texture.Suspect = false;
+                _textures.Counters.Add(GpuResourceEvent.SelfChecked);
+            }
+
+            conversion.Checked(texture);
+        }
+    }
+
+    /// <summary>Whether a page of the texture differs from its hash at the last upload, with no write waiting to refresh it.</summary>
+    private bool Stale(GpuTexture texture)
+    {
+        lock (texture.RefreshGate)
+        {
+            var hashes = texture.PageHashes;
+
+            if (hashes is null || texture.UploadedHash == 0 || texture.HasDirty)
+            {
+                return false;
+            }
+
+            byte* buffer = GpuTextures.CopyBuffer(texture.Size);
+
+            for (int page = 0; page < hashes.Length; page++)
+            {
+                ReadPage(texture, page, buffer);
+                var (offset, length) = PageRange(texture, page);
+
+                if (ContentHash.Of(buffer + offset, length) != hashes[page])
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>The self-check found new bytes: unless a write was reported meanwhile, refreshed and suspect, or polled when suspect already.</summary>
+    private void Suspected(GpuTexture texture)
+    {
+        _textures.Conversion.DrainGuards();
+
+        if (texture.HasDirty)
+        {
+            return;
+        }
+
+        _textures.Counters.Add(GpuResourceEvent.SelfCheckStale);
+
+        if (texture.Suspect)
+        {
+            _textures.Conversion.Demote(texture, TextureFillReason.SelfCheck);
+        }
+
+        texture.Suspect = true;
+        texture.MarkPages(0, texture.Size);
+        texture.MarkCause(TextureRefreshCauses.SelfCheck);
+        Add(texture);
+    }
+
     /// <summary>Copies page <paramref name="page"/> of the texture's memory into its place in <paramref name="buffer"/> (zeros where nothing is readable).</summary>
     private void ReadPage(GpuTexture texture, int page, byte* buffer)
     {
@@ -421,6 +570,14 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
 
         byte* memory = _source.Find(address, length);
         nuint done = 0;
+
+        // Video memory read through the BAR (--bar-graphics-memory): streaming loads, as a plain read runs at about 50 MB/s.
+        if (memory != null && BarHeapMemory.Contains((nint)memory, length))
+        {
+            WriteCombinedReads.Copy(memory, buffer + offset, length);
+
+            return;
+        }
 
         if (memory == null || Kernel32.ReadProcessMemory(Kernel32.GetCurrentProcess(), (nint)memory, buffer + offset, (nuint)length, &done) == 0 || done != (nuint)length)
         {

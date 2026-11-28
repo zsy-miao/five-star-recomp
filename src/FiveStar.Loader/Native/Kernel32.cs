@@ -22,6 +22,10 @@ internal static unsafe class Kernel32
     [DllImport(Library)]
     public static extern nuint VirtualQueryEx(nint process, nint address, MemoryBasicInformation* info, nuint length);
 
+    /// <summary>GetWriteWatch: 0 on success; <paramref name="count"/> in: room in <paramref name="addresses"/>, out: pages written.</summary>
+    [DllImport(Library)]
+    public static extern uint GetWriteWatch(uint flags, nint address, nuint size, nint* addresses, nuint* count, uint* granularity);
+
     [DllImport(Library)]
     public static extern int FlushInstructionCache(nint process, nint address, nuint size);
 
@@ -192,6 +196,10 @@ internal static unsafe class Kernel32
     /// <summary>ReadFile with an OVERLAPPED: the read starts at the overlapped offset and signals its event.</summary>
     [DllImport(Library, SetLastError = true)]
     public static extern int ReadFile(nint file, byte* buffer, uint bytes, uint* read, FileOverlapped* overlapped);
+
+    /// <summary>ReadFileEx: an overlapped read that queues <paramref name="completion"/> (an APC) when done.</summary>
+    [DllImport(Library, SetLastError = true)]
+    public static extern int ReadFileEx(nint file, byte* buffer, uint bytes, FileOverlapped* overlapped, nint completion);
 
     [DllImport(Library, SetLastError = true)]
     public static extern int GetOverlappedResult(nint file, FileOverlapped* overlapped, uint* transferred, int wait);

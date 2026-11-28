@@ -140,4 +140,25 @@ internal enum GpuResourceEvent
 
     /// <summary>A slot-70 view read a texture of the levels that lie before the next texture whose views are held (<see cref="GpuTextures.RoomAt"/>).</summary>
     ViewFitted,
+
+    /// <summary>A slot-70 view of a texture converted once: nothing checked (<see cref="TextureConversion"/>).</summary>
+    ViewCheckConverted,
+
+    /// <summary>A CPU write into a guarded page of converted textures, marked written (<see cref="Memory.WriteGuards"/>).</summary>
+    ConvertGuardHit,
+
+    /// <summary>A converted texture the self-check read again and found as uploaded.</summary>
+    SelfChecked,
+
+    /// <summary>A converted texture the self-check found with new bytes nothing reported (once: suspect; twice: polled).</summary>
+    SelfCheckStale,
+
+    /// <summary>A CPU-mapped texture converted once that no guard saw written since its refresh: not read at the frame check.</summary>
+    WatchedGuarded,
+
+    /// <summary>A CPU-mapped texture outside XMem pages that write watch saw unwritten since the last frame check: not read.</summary>
+    WatchedUnwritten,
+
+    /// <summary>A partial refresh held back to the next frame: the texture was already uploaded in this one (<c>--texture-convert-once</c>).</summary>
+    UploadDeferred,
 }

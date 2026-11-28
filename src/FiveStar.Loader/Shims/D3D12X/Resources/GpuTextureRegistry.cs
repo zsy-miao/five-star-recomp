@@ -145,6 +145,8 @@ internal sealed class GpuTextureRegistry : IDisposable
     /// </summary>
     public void Register(GpuTexture texture)
     {
+        Memory.MemoryCensus.Note(texture.Address, texture.Size, Formats.Memory.CensusCounter.Textures);
+
         lock (_gate)
         {
             var replaced = _ranges.Overlapping(texture.Address, texture.Size);

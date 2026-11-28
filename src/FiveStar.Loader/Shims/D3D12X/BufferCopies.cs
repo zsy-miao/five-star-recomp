@@ -28,9 +28,14 @@ internal static unsafe class BufferCopies
         {
             ListSegments.Of(self)->Commands++;
             IndirectGather.Wrote(self, IndirectGatherMiss.AfterCopy);
+            Memory.MemoryCensus.Gpu(GameAddress(destination, destinationOffset), bytes, write: true);
+            Resources.TextureConversion.GpuWrote(GameAddress(destination, destinationOffset), bytes);
+            Memory.MemoryCensus.Gpu(GameAddress(source, sourceOffset), bytes, write: false);
+
             nint desktopDestination = Desktop(destination, ref destinationOffset);
             nint desktopSource = Desktop(source, ref sourceOffset);
             GpuBreadcrumbs.Before(self, RecordedCommand.CopyBuffer);
+            BarHeapMemory.Copy("CopyBufferRegion", desktopDestination, destinationOffset, desktopSource, sourceOffset, bytes);
 
             if (NullAddressCheck.DropsCopy(self, desktopDestination, destinationOffset, desktopSource, sourceOffset, bytes))
             {
@@ -45,6 +50,20 @@ internal static unsafe class BufferCopies
         {
             UnmanagedGuard.Caught(exception, "BufferCopies.CopyBufferRegion");
         }
+    }
+
+    /// <summary>The console address of <paramref name="wrapper"/>'s byte at <paramref name="offset"/>; 0 for a resource not at one.</summary>
+    [HotPath]
+    internal static ulong GameAddress(nint wrapper, ulong offset)
+    {
+        var resource = ShimContext.Runtime.D3D12X.Objects.AsResource(wrapper);
+
+        if (resource == null || resource->GameAddress == 0 || resource->Dimension != ResourceDescription.BufferDimension)
+        {
+            return 0;
+        }
+
+        return resource->GameAddress + offset;
     }
 
     /// <summary>The desktop buffer holding <paramref name="wrapper"/>'s byte at <paramref name="offset"/>, the offset moved to it.</summary>
