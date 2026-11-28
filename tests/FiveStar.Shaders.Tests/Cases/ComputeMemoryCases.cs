@@ -76,7 +76,50 @@ public static class ComputeMemoryCases
             RootDescriptors(),
             TableBufferBase(),
             ScalarLoadsAcrossPages(),
+            ReusedDescriptorRegisters(),
         ];
+    }
+
+    // Compilers reuse descriptor registers: s[16:19] holds the V# of a read-only buffer for a load, then (in another
+    // block) the V# of the buffer a store writes, both s_loaded from a table. The load reads its buffer's read-only view;
+    // keyed by the registers alone it went through the RW view of a slot that holds an SRV, which reads 0 on WARP.
+    private static ComputeCase ReusedDescriptorRegisters()
+    {
+        const string Program = """
+            s_load_dwordx4 s[16:19], s[8:9], 0x0
+            v_lshlrev_b32_e32 v1, 2, v41
+            s_waitcnt lgkmcnt(0)
+            buffer_load_dword v20, v1, s[16:19], 0 offen
+            s_cmp_eq_u32 s10, 1
+            s_cbranch_scc1 .Lskip
+            s_load_dwordx4 s[16:19], s[8:9], 0x20
+            s_waitcnt vmcnt(0) lgkmcnt(0)
+            buffer_store_dword v20, v1, s[16:19], 0 offen
+            .Lskip:
+            s_waitcnt vmcnt(0)
+            """;
+        const int ReadHeap = 10;
+        const int WrittenHeap = 12;
+        const int RecordDwords = 8;
+
+        var window = new uint[64];
+        ComputeCase.Descriptor(ReadHeap).CopyTo(window, 0);
+        ComputeCase.Descriptor(WrittenHeap).CopyTo(window, RecordDwords);
+
+        return new ComputeCase("cs_reused_descriptor_registers", Program, 1, thread => [Expected.Exact(Input[thread.Id])])
+        {
+            User = [0, 0, 0, 0],
+            Groups = (2, 1, 1),
+            Buffers =
+            [
+                new BufferResource(0, window, Writable: false),
+                new BufferResource(ReadHeap, Input, Writable: false),
+                new BufferResource(WrittenHeap, new uint[256], Writable: true),
+            ],
+            Check = buffers => Enumerable.Range(0, 2 * Threads)
+                .Where(index => buffers[WrittenHeap][index] != Input[index])
+                .Select(index => $"written buffer [{index}] {buffers[WrittenHeap][index]:X8}, expected {Input[index]:X8}"),
+        };
     }
 
     // A V# in a descriptor table of the window whose base is a console GPU address, as the D3D12.X shim's records hold it

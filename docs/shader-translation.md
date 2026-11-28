@@ -392,7 +392,14 @@ soffset matters: the meshlet culling kernels (`CS_BatchCullBatchCSMeshlets` and 
 `buffer_atomic_add v4, off, s[44:47], s11 glc`, addressing only through soffset (ThatRecompDev/five-star-recomp#3).
 Loads use `select`, not `?:`. HLSL 2021 short-circuits `?:`, and the branches around each load raised dxc time by
 50 to 300 % on the heaviest programs. With `select` the overhead is about 0 to 40 % (three sample programs).
-A buffer the program also stores to is loaded through its RW view (`BufLoadRW`). Cube sampling rebuilds a direction
+A buffer the program also stores to is loaded through its RW view (`BufLoadRW`). Which V# a store writes through is
+told by where its registers were loaded from, not by the registers: compiled code reuses `s[0:3]` for a read-only V#
+and later for the V# a store writes, and keyed by registers the load read the read-only buffer through the RW view of
+its slot, which holds an SRV (WARP reads 0; `cs_reused_descriptor_registers`). `DescriptorSources` follows the paths
+from the entry and names each access's V# by the s_loads that may have filled its registers (the V#'s byte offset in
+what they read) or the program's input registers; a load takes the RW view when a store may write through the same
+source. An access whose registers some other instruction may have written, or a program with an indirect jump, keeps
+the per-register rule. Cube sampling rebuilds a direction
 from (s, t, face) with `cube_dir`.
 
 Every V# is read as a `ByteAddressBuffer`, whether its record came from a fixed table slot or from an index the program

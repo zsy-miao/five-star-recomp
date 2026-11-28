@@ -90,7 +90,8 @@ internal sealed partial class BufferEmitter
 
     private readonly TranslationState _state;
     private readonly OperandAccess _operands;
-    private HashSet<int>? _writtenResources;
+    private (HashSet<string> Sources, HashSet<int> Bases, HashSet<int> AllBases)? _written;
+    private Dictionary<int, IReadOnlySet<string>?>? _sources;
 
     public BufferEmitter(TranslationState state, OperandAccess operands)
     {
@@ -155,7 +156,7 @@ internal sealed partial class BufferEmitter
     private void LoadDwords(IReadOnlyList<Operand> a, int count, string address, (string Offset, string Limit) range)
     {
         var resource = a[Resource];
-        var writable = resource.Kind == OperandKind.Scalar && WrittenResources().Contains(resource.Low);
+        var writable = Writable(resource);
         var view = BufferAddress.View(_operands, resource, writable, address);
         var function = writable ? "BufLoadRW" : "BufLoad";
 
@@ -189,7 +190,7 @@ internal sealed partial class BufferEmitter
         var resource = a[Resource];
         var address = BufferAddress.Build(_operands, a[Address], resource, a[SOffset], modifiers);
         var range = BufferAddress.Range(_operands, a[Address], resource, a[SOffset], modifiers);
-        var writable = resource.Kind == OperandKind.Scalar && WrittenResources().Contains(resource.Low);
+        var writable = Writable(resource);
         var view = BufferAddress.View(_operands, resource, writable, address);
 
         var function = writable ? "BufLoadRW" : "BufLoad";
@@ -352,15 +353,42 @@ internal sealed partial class BufferEmitter
         return $"{(layout * LayoutShift) + NumericTypes[format.Groups["numeric"].Value]}u";
     }
 
-    /// <summary>SGPR bases of the V#s this program writes through (buffer stores and atomics), from every instruction.</summary>
-    private HashSet<int> WrittenResources()
+    /// <summary>
+    /// Whether a load reads through the RW view: some store or atomic writes through the same V#. A V# whose source
+    /// the code before the access shows (<see cref="DescriptorSources"/>) is matched by source, so a read-only V# in
+    /// registers a written one reuses later keeps the read-only view; otherwise by its SGPR base.
+    /// </summary>
+    private bool Writable(Operand resource)
     {
-        if (_writtenResources is not null)
+        if (resource.Kind != OperandKind.Scalar)
         {
-            return _writtenResources;
+            return false;
         }
 
-        _writtenResources = [];
+        var written = Written();
+        _sources ??= DescriptorSources.Find(_state.Instructions);
+
+        if (_sources.TryGetValue(_state.Address, out var source) && source is not null)
+        {
+            return written.Sources.Overlaps(source) || written.Bases.Contains(resource.Low);
+        }
+
+        return written.AllBases.Contains(resource.Low);
+    }
+
+    /// <summary>
+    /// The V#s this program writes through (buffer stores and atomics), from every instruction: the sources of those
+    /// whose source is known, the SGPR bases of the others (<c>Bases</c>) and the SGPR bases of all (<c>AllBases</c>).
+    /// </summary>
+    private (HashSet<string> Sources, HashSet<int> Bases, HashSet<int> AllBases) Written()
+    {
+        if (_written is not null)
+        {
+            return _written.Value;
+        }
+
+        _sources ??= DescriptorSources.Find(_state.Instructions);
+        var written = (Sources: new HashSet<string>(), Bases: new HashSet<int>(), AllBases: new HashSet<int>());
 
         foreach (var instruction in _state.Instructions)
         {
@@ -374,13 +402,26 @@ internal sealed partial class BufferEmitter
             var arguments = ArgumentList.Split(InstructionModifiers.Strip(" " + match.Groups[1].Value));
             var register = arguments.Count > Resource ? OperandParser.TryParseRegister(arguments[Resource]) : null;
 
-            if (register is not null && register.Kind == OperandKind.Scalar)
+            if (register is null || register.Kind != OperandKind.Scalar)
             {
-                _writtenResources.Add(register.Low);
+                continue;
+            }
+
+            written.AllBases.Add(register.Low);
+
+            if (_sources.TryGetValue(instruction.Address, out var source) && source is not null)
+            {
+                written.Sources.UnionWith(source);
+            }
+            else
+            {
+                written.Bases.Add(register.Low);
             }
         }
 
-        return _writtenResources;
+        _written = written;
+
+        return written;
     }
 
     [GeneratedRegex(@"^\[BUF_FMT_(\w+?)_(?<numeric>UNORM|SNORM|USCALED|SSCALED|UINT|SINT|FLOAT)\]")]
