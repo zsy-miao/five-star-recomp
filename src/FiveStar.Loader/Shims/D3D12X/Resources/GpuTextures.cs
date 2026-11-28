@@ -758,7 +758,6 @@ internal sealed unsafe class GpuTextures : IDisposable
             Volatile.Write(ref _watched, [.. _watched, texture]);
         }
 
-        Conversion.Demote(texture, TextureFillReason.Mapped);
         _log.Detail($"  [d3d12_xs] texture at 0x{address:x} mapped by the CPU: checked for new bytes every frame ({_watched.Length} such)");
     }
 
@@ -807,6 +806,11 @@ internal sealed unsafe class GpuTextures : IDisposable
             else if (texture.CopiedInto)
             {
                 Counters.Add(GpuResourceEvent.UploadKeptCopy);
+            }
+            else if (texture.Converted && !texture.HasDirty)
+            {
+                // Converted once: guarded, and no CPU write since its last refresh, so its bytes are as uploaded.
+                Counters.Add(GpuResourceEvent.WatchedGuarded);
             }
             else if (!texture.GpuWritten && texture.Layout.PlaneCount == 1)
             {

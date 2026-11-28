@@ -231,14 +231,21 @@ pages. A texture is either converted (filled when made, refreshed only when a wr
 - **CPU writes**: write guards (`WriteGuards`). Each page of the texture is made read-only at its game address (a second
   view of a section whose store view the GPU imports: VirtualProtect works there and the GPU is unaffected) before its
   bytes are read. The first write raises an access violation that a native stub at the head of the fault handler
-  takes: it clears the page's bit in a bitmap, notes it, makes the page read-write and continues. Drains (at every
-  submission and on the refresh worker) arm the page again before marking it written, so a later write faults again
-  and one in between is in the bytes the refresh reads. Reads cost nothing. In w481 the game's CPU wrote 133 of
-  32,465 guarded texture blocks.
+  takes: the page's bit in a bitmap says it is guarded, so it makes the page read-write, notes it and continues. The
+  bit stays set, so two threads writing the page at once both take the fault (w482 lost the game when the first
+  cleared it). Drains (at every submission and on the refresh worker) arm the page again before marking it written,
+  when a converted texture is still over it, so a later write faults again and one in between is in the bytes the
+  refresh reads. Arming a page still read-only costs nothing: every VirtualProtect stalls all cores for its TLB flush.
+  A page written 16 times is no longer guarded (the CPU writes data sharing it) and its textures are polled
+  (`CpuWrites`). Reads cost nothing. In w481 the game's CPU wrote 133 of 32,465 guarded texture blocks.
+- **CPU-mapped textures** (resource Map: video planes, glyph caches; 360 in the prologue, and the largest part of the
+  refresh's reads: about 1.2 GB per frame-log window in w483) are converted too: the frame check skips one that no
+  guard saw written since its last refresh (`WatchedGuarded`), and refreshes one that was, still on the submitting
+  thread (the worker leaves their marks to it).
 
-Polled instead: textures in memory the game commits itself (imported in place, where VirtualProtect is refused), CPU-
-mapped textures (checked every frame anyway), GPU-written ones, those a GPU write the lists name reaches (a copy, a UAV
-view, a bottom-of-pipe write), one with a page it cannot guard, and one the self-check catches twice. The self-check reads
+Polled instead: textures in memory the game commits itself (imported in place, where VirtualProtect is refused),
+GPU-written ones, those a GPU write the lists name reaches (a copy, a UAV view, a bottom-of-pipe write), one with a page
+it cannot guard or gave up guarding, and one the self-check catches twice. The self-check reads
 16 pages of converted textures every 50 ms or less (round robin) on the refresh worker and compares them with their
 hashes at upload: new bytes with no write waiting refresh the texture and make it suspect; a suspect one found so again
 is polled. `--texture-state-dump <file>@<present>` writes every texture's state.

@@ -252,10 +252,16 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
 
         try
         {
+            // A CPU-mapped texture converted once keeps its marks for the frame check, which reads it on the submitting
+            // thread once the game has written the frame's bytes (read here, a video showed a band of the next frame).
             if (_marked.TryRemove(texture, out _))
             {
                 Interlocked.Decrement(ref _queued);
-                Refresh(device, texture);
+
+                if (!(texture.Watched && texture.Converted))
+                {
+                    Refresh(device, texture);
+                }
             }
         }
         finally

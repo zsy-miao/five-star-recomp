@@ -18,9 +18,6 @@ internal enum TextureFillReason
     /// <summary>Not in XMem pages: the game's own commits are imported in place, and VirtualProtect is refused there.</summary>
     NotXMem,
 
-    /// <summary>The CPU maps the texture (resource Map): checked every frame anyway.</summary>
-    Mapped,
-
     /// <summary>A page of it could not be guarded (outside the guarded range, or VirtualProtect refused).</summary>
     Unguarded,
 
@@ -32,4 +29,7 @@ internal enum TextureFillReason
 
     /// <summary>A file read writes into its pages: the kernel's write would fail on a guard, so the guard is taken off.</summary>
     KernelWrite,
+
+    /// <summary>The CPU writes a page of it again and again (data sharing the page): guarding it would cost a fault each time.</summary>
+    CpuWrites,
 }

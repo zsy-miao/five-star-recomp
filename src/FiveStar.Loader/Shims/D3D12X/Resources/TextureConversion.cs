@@ -24,6 +24,9 @@ internal sealed class TextureConversion
     /// <summary>State changes logged in full; past them, a line per reason at every power of two.</summary>
     private const int LoggedChanges = 32;
 
+    /// <summary>Guard hits after which a page is no longer guarded and its textures are polled.</summary>
+    private const int MostHits = 16;
+
     private static readonly int Reasons = Enum.GetValues<TextureFillReason>().Length;
 
     private readonly GpuTextures _textures;
@@ -31,6 +34,12 @@ internal sealed class TextureConversion
     private readonly LoaderLog _log;
     private readonly ConcurrentQueue<GpuTexture> _checks = new();
     private readonly long[] _byReason = new long[Reasons];
+
+    /// <summary>Guard hits per page, read and written under the guards' drain only.</summary>
+    private readonly Dictionary<nint, int> _pageHits = [];
+
+    /// <summary>Pages given up for their CPU writes: a texture made over one later is polled at once.</summary>
+    private readonly ConcurrentDictionary<nint, byte> _unguarded = new();
     private long _converted;
     private long _logged;
 
@@ -108,6 +117,13 @@ internal sealed class TextureConversion
         for (ulong page = first; page < texture.Address + texture.Size; page += GpuTexture.PageBytes)
         {
             nint view = WritableView(page);
+
+            if (view != 0 && _unguarded.ContainsKey(view))
+            {
+                Demote(texture, TextureFillReason.CpuWrites);
+
+                return;
+            }
 
             if (view != 0 && !WriteGuards.Arm(view))
             {
@@ -249,16 +265,51 @@ internal sealed class TextureConversion
         WriteGuards.Drain(Written, WrittenAll);
     }
 
+    /// <summary>
+    /// A guarded page was written: armed again when a converted texture is still over it (before the textures are marked,
+    /// so the refresh reads after it), or given up after <see cref="MostHits"/> hits (the CPU writes data that shares the
+    /// page; each arming costs a VirtualProtect, which stalls every core), its textures polled.
+    /// </summary>
     private void Written(nint page)
     {
-        _ = WriteGuards.Arm(page);
         _textures.Counters.Add(GpuResourceEvent.ConvertGuardHit);
-        _textures.MarkWritten((ulong)page, GpuTexture.PageBytes);
         nint alias = _memory.GpuAlias(page);
+        var over = _textures.Registry.Overlapping((ulong)page, GpuTexture.PageBytes);
+        IReadOnlyList<GpuTexture> overAlias = [];
+
+        if (alias != 0)
+        {
+            overAlias = _textures.Registry.Overlapping((ulong)alias, GpuTexture.PageBytes);
+        }
+
+        int hits = _pageHits.GetValueOrDefault(page) + 1;
+        _pageHits[page] = hits;
+
+        if (hits >= MostHits)
+        {
+            _unguarded.TryAdd(page, 0);
+            _ = WriteGuards.Disarm(page);
+            DemoteAll(over, TextureFillReason.CpuWrites);
+            DemoteAll(overAlias, TextureFillReason.CpuWrites);
+        }
+        else if (over.Any(t => t.Converted) || overAlias.Any(t => t.Converted))
+        {
+            _ = WriteGuards.Arm(page);
+        }
+
+        _textures.MarkWritten((ulong)page, GpuTexture.PageBytes);
 
         if (alias != 0)
         {
             _textures.MarkWritten((ulong)alias, GpuTexture.PageBytes);
+        }
+    }
+
+    private void DemoteAll(IReadOnlyList<GpuTexture> textures, TextureFillReason reason)
+    {
+        foreach (var texture in textures)
+        {
+            Demote(texture, reason);
         }
     }
 

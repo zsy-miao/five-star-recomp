@@ -152,4 +152,7 @@ internal enum GpuResourceEvent
 
     /// <summary>A converted texture the self-check found with new bytes nothing reported (once: suspect; twice: polled).</summary>
     SelfCheckStale,
+
+    /// <summary>A CPU-mapped texture converted once that no guard saw written since its refresh: not read at the frame check.</summary>
+    WatchedGuarded,
 }
