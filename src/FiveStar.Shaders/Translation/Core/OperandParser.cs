@@ -48,6 +48,57 @@ public static partial class OperandParser
         [0x3E22F983] = 0x3118,
     };
 
+    // The high dword of the same constants as a 64-bit operation reads them (doubles: 1.0 is 0x3FF00000_00000000).
+    private static readonly IReadOnlyDictionary<uint, uint> DoubleHighDwords = new Dictionary<uint, uint>
+    {
+        [0x3F000000] = 0x3FE00000,
+        [0xBF000000] = 0xBFE00000,
+        [0x3F800000] = 0x3FF00000,
+        [0xBF800000] = 0xBFF00000,
+        [0x40000000] = 0x40000000,
+        [0xC0000000] = 0xC0000000,
+        [0x40800000] = 0x40100000,
+        [0xC0800000] = 0xC0100000,
+        [0x3E22F983] = 0x3FC45F30,
+    };
+
+    private const int SmallestInlineInteger = -16;
+    private const int LargestInlineInteger = 64;
+
+    /// <summary>
+    /// The high dword a 64-bit operation reads for an inline constant: an inline integer (-16 to 64) is sign-extended,
+    /// an inline float constant is the double of its value. Null for a literal or any other operand.
+    /// </summary>
+    public static uint? HighDword(Operand operand)
+    {
+        if (!operand.IsImmediate)
+        {
+            return null;
+        }
+
+        if (operand.Text.Contains('.', StringComparison.Ordinal) && DoubleHighDwords.TryGetValue(operand.Value, out var high))
+        {
+            return high;
+        }
+
+        if (operand.Text.StartsWith("0x", StringComparison.Ordinal) || !int.TryParse(operand.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var integer))
+        {
+            return null;
+        }
+
+        if (integer is < SmallestInlineInteger or > LargestInlineInteger)
+        {
+            return null;
+        }
+
+        if (integer < 0)
+        {
+            return uint.MaxValue;
+        }
+
+        return 0;
+    }
+
     /// <summary>
     /// The bits an f16 operation reads for an inline float constant (1.0 is 0x3C00, not the low half of 0x3F800000),
     /// or null for any other operand.

@@ -173,9 +173,20 @@ internal sealed partial class SaluEmitter
         var join = equal ? "&&" : "||";
         var lowLeft = _operands.Read(left, Low);
         var lowRight = _operands.Read(right, Low);
-        var highLeft = left.IsImmediate ? "0u" : _operands.Read(left, High);
-        var highRight = right.IsImmediate ? "0u" : _operands.Read(right, High);
+        var highLeft = High64(left);
+        var highRight = High64(right);
         _operands.SetScc($"(({lowLeft} {symbol} {lowRight}) {join} ({highLeft} {symbol} {highRight}))");
+    }
+
+    /// <summary>The high dword of a 64-bit operand; a literal's is 0, an inline constant's its sign extension.</summary>
+    private string High64(Operand operand)
+    {
+        if (operand.IsImmediate)
+        {
+            return Hlsl.HexUint(OperandParser.HighDword(operand) ?? 0);
+        }
+
+        return _operands.Read(operand, High);
     }
 
     /// <summary>s_cmpk: compare an SGPR with a 16-bit constant (sign-extended for the i32 forms).</summary>
@@ -245,7 +256,7 @@ internal sealed partial class SaluEmitter
         var source = a[Source0];
         _operands.Write(a[Destination], _operands.Read(source, Low), Low);
 
-        // An inline constant is sign-extended to 64 bits; only -1 has a non-zero high dword here.
+        // An inline constant is sign-extended to 64 bits (-16 to -1 have an all-ones high dword); a literal is not.
         string high;
 
         if (!source.IsImmediate)
@@ -254,7 +265,7 @@ internal sealed partial class SaluEmitter
         }
         else
         {
-            high = source.Value == AllOnes ? "0xffffffffu" : "0u";
+            high = Hlsl.HexUint(OperandParser.HighDword(source) ?? 0);
         }
 
         _operands.Write(a[Destination], high, High);

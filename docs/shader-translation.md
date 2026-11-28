@@ -489,6 +489,7 @@ strip. The record size `GS_VTX_DW` is derived from the LDS write offsets between
 | Wave size | AMD lane numbers are kept. Pixel, vertex and mesh programs emulate the console wave on any hardware wave size (see Wave size). A compute program that reads other lanes by number gets `[WaveSize(32 or 64)]` (`TranslationOptions.PinWaveSize`, on in `fivestar shader translate`), so it fails to load on a GPU without that wave size instead of computing wrong results |
 | f32 → f16 | `f32tof16_rne` (round to nearest even, as AMD) |
 | f16 inline constants | an f16 operation reads an inline float constant as its f16 value in the low half (1.0 is 0x3C00; before, it read the f32 constant's low half, 0). Packed operations keep the 32-bit pattern (unverified on hardware) |
+| 64-bit inline constants | a 64-bit operation reads an inline integer sign-extended (`v_lshlrev_b64 v[10:11], v8, 1` shifts the 64-bit 1; before, both dwords read 1) and an inline float constant's high dword as the double's (1.0 is 0x3FF00000); a 32-bit literal keeps its value in `Read` and is zero-extended by `s_mov_b64` and 64-bit compares (unverified on hardware) |
 | FMA | `mad` (the prelude's exact `fma32` exists but is slow): fused on AMD and NVIDIA, unfused on WARP. `v_mad_f32`, `v_mac_f32`, `v_madak_f32` and `v_madmk_f32`, unfused on AMD, are `mad_unfused`: a `precise` product and sum, which dxc does not mark fast, so no driver contracts them (NVIDIA did) |
 | `v_fract_f32` | `fract_f32`: `frac`, clamped to 0x3F7FFFFF as AMD does (`frac` of a small negative value rounds to 1.0 on NVIDIA) |
 
