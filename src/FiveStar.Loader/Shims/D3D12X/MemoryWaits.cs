@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Five Star Recomp contributors.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using FiveStar.Loader.Diagnostics;
 using FiveStar.Loader.Native;
@@ -32,6 +33,12 @@ internal static unsafe class MemoryWaits
     /// <summary>A wait that has not held by then is released: a missing write must not hold a queue for ever.</summary>
     public const long TimeoutMilliseconds = 5000;
 
+    /// <summary>A wait held past a present goes once no list was submitted for this long (the CPU may be blocked on it).</summary>
+    public const long PresentIdleMilliseconds = 20;
+
+    /// <summary>A wait held past a present goes after this long however busy the submitting threads are.</summary>
+    public const long PresentHoldMilliseconds = 250;
+
     /// <summary>ID3D12CommandQueue::Wait; ID3D12Fence::Signal; ID3D12Device::CreateFence (d3d12.h).</summary>
     private const int QueueWaitSlot = 15;
     private const int FenceSignalSlot = 10;
@@ -62,6 +69,8 @@ internal static unsafe class MemoryWaits
     private static long _notKept;
     private static long _writerReports;
     private static long _releasedForCpu;
+    private static long _lastActivity;
+    private static int _throttling;
     private static ulong _lastStallTicket;
     private static ulong _stallToDump;
     private static int _stallDumps;
@@ -265,10 +274,11 @@ internal static unsafe class MemoryWaits
 
             ulong ticket = ++state.Tickets;
             long deadline = Environment.TickCount64 + TimeoutMilliseconds;
+            ulong mark = Volatile.Read(ref queue->Signaled);
 
             for (int i = 0; i < count; i++)
             {
-                state.Pending.Enqueue(waits[i] with { Ticket = ticket, Deadline = deadline });
+                state.Pending.Enqueue(waits[i] with { Ticket = ticket, Deadline = deadline, Mark = mark });
             }
 
             nint inner = queue->Header.Inner;
@@ -320,9 +330,10 @@ internal static unsafe class MemoryWaits
     }
 
     /// <summary>
-    /// At every present, and when the present throttle has waited a while (<see cref="Present.GpuFrameThrottle"/>):
-    /// every queue's pending waits are released, as the writers they need may come from the presenting thread after
-    /// the present. Returns how many were released; <paramref name="reason"/> is counted for those not met by then.
+    /// When the present throttle has waited a while (<see cref="Present.GpuFrameThrottle"/>) or the present blocks on
+    /// the GPU: every queue's pending waits are released, as the writers they need may come from the blocked thread.
+    /// At a present (<see cref="WaitRelease.Present"/>) they are held on instead (<see cref="HoldPastPresent"/>).
+    /// Returns how many were released or held; <paramref name="reason"/> is counted for those not met by then.
     /// </summary>
     public static int ReleaseAll(WaitRelease reason)
     {
@@ -334,12 +345,28 @@ internal static unsafe class MemoryWaits
             {
                 released += state.Pending.Count;
 
-                if (state.Pending.Count != 0)
+                if (state.Pending.Count == 0)
                 {
-                    state.ReleaseNow = true;
-                    state.Reason = reason;
+                    continue;
                 }
+
+                if (reason == WaitRelease.Present)
+                {
+                    HoldPastPresent(state);
+
+                    continue;
+                }
+
+                state.ReleaseNow = true;
+                state.Reason = reason;
             }
+        }
+
+        if (reason == WaitRelease.Present)
+        {
+            Wake.Set();
+
+            return released;
         }
 
         if (released != 0)
@@ -349,6 +376,85 @@ internal static unsafe class MemoryWaits
         }
 
         return released;
+    }
+
+    /// <summary>
+    /// At a present the queue's pending waits are held on, not released: the writer is usually next frame's work that
+    /// the presenting thread submits right after, and a wait whose writer is then submitted holds until the write lands
+    /// (<see cref="WriterInFlight"/>). Releasing them at once let about 5% of the held waits go unmet (w502: VisHair,
+    /// meshlet_culling's PackInstances, InterpolateStrandStyle). They still go when the CPU stops submitting
+    /// (<see cref="PresentReleases"/>), since it may then be blocked on a held queue, which the console never is.
+    /// </summary>
+    private static void HoldPastPresent(QueueWaits state)
+    {
+        // The hold of waits already held runs on from their first present.
+        if (state.Pending.Peek().Ticket > state.PresentTicket)
+        {
+            state.PresentAt = Environment.TickCount64;
+        }
+
+        state.PresentTicket = state.Tickets;
+    }
+
+    /// <summary>
+    /// Whether waits held past a present go now: after <see cref="PresentHoldMilliseconds"/>, or once no list was
+    /// submitted for <see cref="PresentIdleMilliseconds"/> outside the present throttle (which releases what it waits
+    /// behind itself, <see cref="ReleaseAhead"/>).
+    /// </summary>
+    internal static bool PresentReleases(long heldMilliseconds, long idleMilliseconds, bool throttling)
+    {
+        return heldMilliseconds >= PresentHoldMilliseconds || (!throttling && idleMilliseconds >= PresentIdleMilliseconds);
+    }
+
+    /// <summary>Whether work up to <paramref name="due"/> on a queue runs after a wait deferred when the queue was submitted to <paramref name="mark"/>.</summary>
+    internal static bool Behind(ulong mark, ulong due)
+    {
+        return due > mark;
+    }
+
+    /// <summary>A list was submitted, or the present throttle stopped waiting: the CPU is not blocked.</summary>
+    [HotPath]
+    public static void Activity()
+    {
+        Volatile.Write(ref _lastActivity, Stopwatch.GetTimestamp());
+    }
+
+    /// <summary>The present throttle starts (<paramref name="on"/>) or stops waiting for the GPU.</summary>
+    public static void Throttling(bool on)
+    {
+        if (on)
+        {
+            Interlocked.Increment(ref _throttling);
+
+            return;
+        }
+
+        Interlocked.Decrement(ref _throttling);
+        Activity();
+    }
+
+    /// <summary>
+    /// The present throttle is about to wait until <paramref name="queue"/> (a wrapper) runs its submissions up to
+    /// <paramref name="due"/>: when that work is behind a pending wait, the queue's waits are released (those whose
+    /// writer is in flight stay), as the writer may be work the throttled thread submits next.
+    /// </summary>
+    public static void ReleaseAhead(nint queue, ulong due)
+    {
+        lock (Gate)
+        {
+            if (Queues.TryGetValue(queue, out var state) && state.Pending.TryPeek(out var front) && Behind(front.Mark, due))
+            {
+                state.ReleaseNow = true;
+                state.Reason = WaitRelease.Throttle;
+            }
+        }
+
+        Wake.Set();
+    }
+
+    private static long SinceActivity()
+    {
+        return (long)Stopwatch.GetElapsedTime(Volatile.Read(ref _lastActivity)).TotalMilliseconds;
     }
 
     /// <summary>Reports a submitted list whose recorded writes a queue is waiting for (the first <see cref="DetailedEvents"/>).</summary>
@@ -496,10 +602,16 @@ internal static unsafe class MemoryWaits
     private static bool Release(QueueWaits state, ref bool waiting)
     {
         bool released = false;
+        EndPresentHold(state);
 
         while (state.Pending.TryPeek(out var front))
         {
             bool met = front.Met();
+
+            if (met && front.Ticket <= state.PresentTicket)
+            {
+                MemoryWaitReleases.MetPastPresent();
+            }
 
             // A release (present, throttle, CPU block) only breaks a cycle: a wait whose writer is already on a queue
             // holds until that write lands, as on the console, or the reader runs on stale or half-written memory.
@@ -533,6 +645,30 @@ internal static unsafe class MemoryWaits
         state.ReleaseNow = false;
 
         return released;
+    }
+
+    /// <summary>
+    /// Waits held past a present (<see cref="HoldPastPresent"/>) are released in this watch when
+    /// <see cref="PresentReleases"/> says so; the hold ends then, and waits whose writer is in flight stay as after
+    /// any release.
+    /// </summary>
+    private static void EndPresentHold(QueueWaits state)
+    {
+        if (state.ReleaseNow || !state.Pending.TryPeek(out var front) || front.Ticket > state.PresentTicket)
+        {
+            return;
+        }
+
+        long held = Environment.TickCount64 - state.PresentAt;
+
+        if (!PresentReleases(held, SinceActivity(),Volatile.Read(ref _throttling) > 0))
+        {
+            return;
+        }
+
+        state.ReleaseNow = true;
+        state.Reason = held >= PresentHoldMilliseconds ? WaitRelease.PresentHold : WaitRelease.Present;
+        state.PresentTicket = 0;
     }
 
     /// <summary>
@@ -597,6 +733,9 @@ internal static unsafe class MemoryWaits
         public ulong Ticket;
         public long Deadline;
         public nint Pipeline;
+
+        /// <summary>How far the queue was submitted when the wait was deferred: its work after the wait comes later.</summary>
+        public ulong Mark;
 
         /// <summary>
         /// Finds where the CPU reads the address; false when nothing readable is there. No VirtualQuery: in a large
@@ -666,5 +805,11 @@ internal static unsafe class MemoryWaits
 
         /// <summary>Why <see cref="ReleaseNow"/> was set, counted for each wait not met by then.</summary>
         public WaitRelease Reason { get; set; }
+
+        /// <summary>The last ticket pending at a present: waits up to it are held past that present (0: none).</summary>
+        public ulong PresentTicket { get; set; }
+
+        /// <summary>When the hold of the front wait past a present began (<see cref="Environment.TickCount64"/>).</summary>
+        public long PresentAt { get; set; }
     }
 }

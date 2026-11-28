@@ -393,9 +393,16 @@ with a value that meets it, stays held until the write lands (`MemoryWaitWriters
 about 85% of the waits that held a queue go unmet every frame (w500: 8,007 of 9,467 at presents, among them the hair's
 `InterpolateStrandStyle` and `VisHair`), so readers ran on memory another queue was still writing: Lucia's hair exploded
 into strands across the screen and the frame washed red. Holding every wait across a present instead
-(`--keep-waits-at-present`) cycles: writers recorded but not submitted until after the present timed out (w501). The
-sample line's `memory waits:` part counts the waits released unmet by cause, the releases that kept a wait for its
-submitted writer, and the waiting lists' pipelines. Wait checks read memory without VirtualQuery (victory-gta6 measured
+(`--keep-waits-at-present`) cycles: writers recorded but not submitted until after the present timed out (w501, the
+presenting thread blocked in the present recorder's wait for a back buffer whose copy ran behind the held queue).
+So a present now holds the pending waits on rather than releasing them, and they go only when the CPU may be blocked
+on them: once no list was submitted for 20 ms outside the present throttle, after 250 ms past the present, when the
+present recorder is about to block, and when the throttle is about to wait for work queued behind a held wait (the
+queue's submissions are noted with each wait). The rest of the time the presenting thread submits next frame's
+writers and the waits are met; w502 still released about 5% of its held waits unmet at presents (meshlet_culling's
+`PackInstances`, `VisHair`, `InterpolateStrandStyle`), their writers recorded but not yet submitted. The
+sample line's `memory waits:` part counts the waits released unmet by cause, those met past a present, the releases
+that kept a wait for its submitted writer, and the waiting lists' pipelines. Wait checks read memory without VirtualQuery (victory-gta6 measured
 about 8 ms per query in the game's 1.1 GB allocation): a page in a mappable reservation must be mapped, other memory
 must be in the address table. The device's Dispose logs the counts.
 

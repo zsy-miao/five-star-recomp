@@ -130,4 +130,27 @@ public sealed class FrameStageDumpTests
         Assert.Equal("075-TL_PS-1280x720-fmt19-stencil.png", Path.GetFileName(FrameStageDump.StencilPath("075-TL_PS-1280x720-fmt19-depth.png")));
         Assert.True(FrameStageDump.HasStencil(19));
     }
+
+    [Fact]
+    public void A_wide_integer_texel_is_kept_whole_beside_its_png_without_the_row_padding()
+    {
+        // R32G32_UINT (17), 2x2, rows padded to 24 bytes: the PNG keeps three bytes, the .bin all eight.
+        byte[] source = new byte[48];
+
+        for (int i = 0; i < 16; i++)
+        {
+            source[i] = (byte)(i + 1);
+            source[24 + i] = (byte)(i + 101);
+        }
+
+        byte[]? packed = StagePixels.Texels(source, 24, 2, 2, 17);
+        Assert.NotNull(packed);
+        Assert.Equal(32, packed.Length);
+        Assert.Equal(source[..16], packed[..16]);
+        Assert.Equal(source[24..40], packed[16..]);
+
+        // A texel the PNG holds whole has no .bin.
+        Assert.Null(StagePixels.Texels(source, 24, 2, 2, 57));
+        Assert.Equal("001-PS_HairStrandVBuffer-1280x720-fmt17.bin", Path.GetFileName(StageReadback.TexelPath("001-PS_HairStrandVBuffer-1280x720-fmt17.png")));
+    }
 }

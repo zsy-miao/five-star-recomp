@@ -186,6 +186,9 @@ internal sealed unsafe class PresentRecorder : IDisposable
             return;
         }
 
+        // The back buffer's last copy runs after the present queue's held waits, whose writers this thread may submit
+        // only after the present (w501 sat here for 5 s with the waits kept across presents).
+        MemoryWaits.ReleaseAll(WaitRelease.CpuBlock);
         _ = ((delegate* unmanaged<nint, ulong, nint, int>)ComObject.Slot(_fence, SetEventOnCompletionSlot))(_fence, value, _event);
         using var wait = BlockingWaits.Enter("present recorder fence");
         _ = PresentNative.WaitForSingleObject(_event, PresentNative.Infinite);
