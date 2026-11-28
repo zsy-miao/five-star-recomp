@@ -119,7 +119,15 @@ internal sealed unsafe class D3D12Forwarder
     {
         var target = (delegate* unmanaged<nint, int, Guid*, nint*, int>)Export("D3D12CreateDevice");
         int hr = target(0, minimumFeatureLevel, iid, device);
-        _log.Detail($"  [d3d12_xs] D3D12CreateDevice(level=0x{minimumFeatureLevel:x}) -> 0x{hr:x8}");
+        nint made = 0;
+
+        if (device != null)
+        {
+            made = *device;
+        }
+
+        // The device too: with --bar-graphics-memory an early call must return the very device the game gets later.
+        _log.Detail($"  [d3d12_xs] D3D12CreateDevice(level=0x{minimumFeatureLevel:x}) -> 0x{hr:x8}, device 0x{made:x}");
 
         return hr;
     }

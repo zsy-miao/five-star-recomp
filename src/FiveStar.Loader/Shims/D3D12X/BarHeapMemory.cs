@@ -146,12 +146,13 @@ internal sealed unsafe class BarHeapMemory
             }
 
             var held = AddressSpaceHolds.Take(target, bytes);
+            int holds = held.Count;
             nint mapped = Create(device, bytes, out nint heap, out nint buffer);
             AddressSpaceHolds.Release(held);
 
             if (mapped != target)
             {
-                Discard(mapped, buffer, heap, bytes, target, held.Count);
+                Discard(mapped, buffer, heap, bytes, target, holds);
 
                 return 0;
             }
@@ -159,7 +160,7 @@ internal sealed unsafe class BarHeapMemory
             _heaps[target] = (buffer, bytes);
             Volatile.Write(ref _ranges, [.. _heaps.Select(h => (h.Key, h.Value.Bytes))]);
             Interlocked.Add(ref _bytes, (long)bytes);
-            _log.Info($"  [d3d12_xs] --bar-graphics-memory: {bytes >> MebibyteShift} MiB of write-combined graphics memory at 0x{target:x} live in video memory (a GPU upload heap mapped there; {held.Count} holds, {watch.ElapsedMilliseconds} ms)");
+            _log.Info($"  [d3d12_xs] --bar-graphics-memory: {bytes >> MebibyteShift} MiB of write-combined graphics memory at 0x{target:x} live in video memory (a GPU upload heap mapped there; {holds} holds, {watch.ElapsedMilliseconds} ms; device 0x{device:x})");
 
             return target;
         }
