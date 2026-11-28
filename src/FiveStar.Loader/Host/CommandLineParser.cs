@@ -1038,6 +1038,10 @@ internal sealed class CommandLineParser
                 _options.TextureConvertOnce = true;
 
                 return true;
+            case "--bar-graphics-memory":
+                _options.BarGraphicsMemory = true;
+
+                return true;
             case "--texture-state-dump":
                 _options.TextureStateDump = StateDump(Next());
 

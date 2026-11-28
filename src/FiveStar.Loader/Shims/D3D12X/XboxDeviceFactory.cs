@@ -42,7 +42,10 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
     private readonly UnresolvedStubs _stubs;
     private readonly PipelineFolders _pipelineFolders;
     private readonly LoaderLog _log;
+    private readonly object _deviceGate = new();
     private ProgramIndex? _programIndex;
+    private nint _earlyDevice;
+    private bool _devicePrepared;
 
     public XboxDeviceFactory(D3D12Forwarder d3d12, UnresolvedStubs stubs, CodeHeap heap, XMemPhysicalMemory memory, ImageTable images, PipelineFolders pipelines, LoaderLog log)
     {
@@ -65,7 +68,15 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
         SectionHeaps = new SectionHeaps(log);
         Binding.VramTwins.Log = log;
         PlacedResources = new XboxPlacedResources(memory, SectionHeaps, Objects, Textures, log);
-        GameMemory = new XboxGameMemoryBuffers(Objects, PlacedResources.Addresses, memory.Graphics, log);
+        BarHeaps = new BarHeapMemory(EarlyDevice, log);
+        BarHeaps.Activate();
+
+        if (BarHeapMemory.Enabled)
+        {
+            memory.WriteCombinedGraphicsMemory = BarHeaps.Allocate;
+        }
+
+        GameMemory = new XboxGameMemoryBuffers(Objects, PlacedResources.Addresses, memory.Graphics, BarHeaps, log);
         PlacedResources.GameMemory = GameMemory;
 
         StalePages = new StaleGpuPages(PlacedResources.Addresses, memory, log);
@@ -137,6 +148,9 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
     /// <summary>Desktop buffers over the memory the game committed itself, found by address.</summary>
     public XboxGameMemoryBuffers GameMemory { get; }
 
+    /// <summary>Write-combined graphics memory the game commits, in GPU upload heaps at its address (<c>--bar-graphics-memory</c>).</summary>
+    public BarHeapMemory BarHeaps { get; }
+
     /// <summary>The address map through which programs read game memory at console GPU addresses.</summary>
     public GameMemoryViews MemoryViews { get; }
 
@@ -197,8 +211,14 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
         LogParameters(adapter, parameters, iid);
         Guid desktopIid = D3D12XLayout.DeviceIid;
         nint inner;
-        Debugging.BeforeDevice();
-        int hr = _d3d12.CreateDevice(D3D12XLayout.MinimumFeatureLevel, &desktopIid, &inner);
+        int hr;
+
+        // After EarlyDevice this returns the same device (one per adapter and process), and the steps before it are done.
+        lock (_deviceGate)
+        {
+            PrepareDevice();
+            hr = _d3d12.CreateDevice(D3D12XLayout.MinimumFeatureLevel, &desktopIid, &inner);
+        }
 
         if (HResult.Failed(hr))
         {
@@ -283,7 +303,46 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
     {
         string groups = SectionHeaps.Budget?.Sample() ?? "GPU memory unknown";
 
-        return $"{groups}; in place: {SectionHeaps.Opened >> MebibyteShift} MiB of section heaps, {GameMemory.CoveredBytes >> MebibyteShift} MiB of the game's own memory";
+        return $"{groups}; in place: {SectionHeaps.Opened >> MebibyteShift} MiB of section heaps, {GameMemory.CoveredBytes >> MebibyteShift} MiB of the game's own memory, {BarHeaps.Bytes >> MebibyteShift} MiB in GPU upload heaps";
+    }
+
+    /// <summary>The steps before D3D12CreateDevice, once; under the device gate.</summary>
+    private void PrepareDevice()
+    {
+        if (!_devicePrepared)
+        {
+            _devicePrepared = true;
+            Debugging.BeforeDevice();
+        }
+    }
+
+    /// <summary>
+    /// The desktop device before the game asks for its own, which gets the same one: the game commits its graphics heap
+    /// before it makes its device, and <see cref="BarHeapMemory"/> makes the heap on the device. 0 when there is none.
+    /// </summary>
+    private nint EarlyDevice()
+    {
+        lock (_deviceGate)
+        {
+            if (_earlyDevice == 0)
+            {
+                PrepareDevice();
+                Guid desktopIid = D3D12XLayout.DeviceIid;
+                nint inner;
+                int hr = _d3d12.CreateDevice(D3D12XLayout.MinimumFeatureLevel, &desktopIid, &inner);
+
+                if (HResult.Failed(hr))
+                {
+                    _log.Warn($"[d3d12_xs] --bar-graphics-memory: no device for the game's graphics memory: {HResult.Format(hr)}");
+
+                    return 0;
+                }
+
+                _earlyDevice = inner;
+            }
+
+            return _earlyDevice;
+        }
     }
 
     /// <summary>

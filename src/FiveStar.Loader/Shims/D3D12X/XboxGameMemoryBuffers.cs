@@ -51,15 +51,17 @@ internal sealed unsafe class XboxGameMemoryBuffers
     private readonly XboxObjects _objects;
     private readonly AddressTable _addresses;
     private readonly GraphicsAllocations _graphics;
+    private readonly BarHeapMemory _barHeaps;
     private readonly LoaderLog _log;
     private int _windows;
     private long _coveredBytes;
 
-    public XboxGameMemoryBuffers(XboxObjects objects, AddressTable addresses, GraphicsAllocations graphics, LoaderLog log)
+    public XboxGameMemoryBuffers(XboxObjects objects, AddressTable addresses, GraphicsAllocations graphics, BarHeapMemory barHeaps, LoaderLog log)
     {
         _objects = objects;
         _addresses = addresses;
         _graphics = graphics;
+        _barHeaps = barHeaps;
         _log = log;
     }
 
@@ -108,6 +110,13 @@ internal sealed unsafe class XboxGameMemoryBuffers
         }
 
         nint allocation = region.AllocationBase;
+
+        // In a GPU upload heap (--bar-graphics-memory) the heap's own buffer is the GPU's view, whatever the window.
+        if (_barHeaps.TryGet(allocation, out nint barBuffer, out ulong barBytes))
+        {
+            return CoverBar(allocation, barBuffer, barBytes);
+        }
+
         nint key = Key(device, allocation, address);
 
         if (_tried.ContainsKey(key))
@@ -123,6 +132,24 @@ internal sealed unsafe class XboxGameMemoryBuffers
         lock (_gate)
         {
             return _tried.TryAdd(key, 0) && Cover(device, allocation, key);
+        }
+    }
+
+    /// <summary>The buffer over a GPU upload heap the game's allocation lives in, added once: no heap is opened over it.</summary>
+    private bool CoverBar(nint allocation, nint buffer, ulong bytes)
+    {
+        lock (_gate)
+        {
+            if (!_tried.TryAdd(allocation, 0))
+            {
+                return false;
+            }
+
+            ulong gpu = ((delegate* unmanaged<nint, ulong>)ComObject.Slot(buffer, GetGpuAddressSlot))(buffer);
+            _addresses.Add(new AddressRange((ulong)allocation, bytes, gpu, buffer));
+            _log.Info($"  [d3d12_xs] game memory 0x{allocation:x} (0x{bytes:x} bytes) on the GPU at 0x{gpu:x}, in video memory (a GPU upload heap)");
+
+            return true;
         }
     }
 

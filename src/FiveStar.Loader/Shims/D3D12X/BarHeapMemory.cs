@@ -1,0 +1,274 @@
+// Copyright (c) 2026 Five Star Recomp contributors.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Runtime.InteropServices;
+using FiveStar.Loader.Diagnostics;
+using FiveStar.Loader.Native;
+using FiveStar.Loader.Shims.D3D12X.Binding;
+
+namespace FiveStar.Loader.Shims.D3D12X;
+
+/// <summary>
+/// <c>--bar-graphics-memory</c>: graphics memory the game commits as CPU write-combined with GPU access (its 2.2 GiB
+/// graphics heap) lives in video memory the CPU writes through the resizable BAR (a GPU upload heap), mapped at the very
+/// address the game gets, instead of system memory the GPU reads over PCIe. One copy, no syncing: the CPU writes land
+/// in video memory, the GPU reads and writes it at video-memory speed (random loads 8 against 224 ms over 256 MiB on an
+/// RTX 4090), and the game is not meant to read write-combined memory with the CPU (a CPU read of the mapping runs at
+/// about 50 MB/s; our own texture fills use streaming loads, about 1.2 GB/s, <see cref="WriteCombinedReads"/>). The
+/// mapping is steered onto the 4 GiB line the allocation would get by holding the rest of the address space around
+/// CreateHeap (<see cref="AddressSpaceHolds"/>), which is when the driver maps it. Windows refuses the game's VirtualFree
+/// and VirtualProtect there, as on memory imported in place. A heap that cannot be made or lands elsewhere leaves the
+/// allocation to VirtualAlloc as before.
+/// </summary>
+internal sealed unsafe class BarHeapMemory
+{
+    /// <summary>Allocations under this stay system memory: the driver gives smaller heaps from a mapping it has, which cannot be steered.</summary>
+    public const ulong MinimumBytes = 32UL << 20;
+
+    /// <summary>ID3D12Device::CreateHeap, CreatePlacedResource; ID3D12Resource::Map, Unmap (d3d12.h).</summary>
+    private const int CreateHeapSlot = 28;
+    private const int CreatePlacedResourceSlot = 29;
+    private const int MapSlot = 8;
+    private const int UnmapSlot = 9;
+
+    /// <summary>D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS, D3D12_HEAP_FLAG_ALLOW_WRITE_WATCH.</summary>
+    private const int OnlyBuffers = 0xC0;
+    private const int WriteWatch = 0x800;
+
+    /// <summary>D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_TEXTURE_LAYOUT_ROW_MAJOR, D3D12_RESOURCE_STATE_COMMON.</summary>
+    private const int UnorderedAccess = 0x4;
+    private const int RowMajor = 1;
+    private const int CommonState = 0;
+
+    /// <summary>The heap's alignment and the unit its size is rounded to (D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT).</summary>
+    private const ulong Alignment = 0x10000;
+
+    private const int MebibyteShift = 20;
+
+    private static readonly Guid HeapIid = new("6b3b2502-6e51-45b3-90ee-9884265e8df3");
+    private static readonly Guid ResourceIid = new("696442be-a72e-4059-bc79-5b5c98040fad");
+
+    private readonly object _gate = new();
+    private readonly Dictionary<nint, (nint Buffer, ulong Bytes)> _heaps = [];
+    private readonly Func<nint> _device;
+    private readonly LoaderLog _log;
+    private long _bytes;
+    private (nint Base, ulong Bytes)[] _ranges = [];
+
+    /// <summary><paramref name="device"/> gives the desktop device, making it when the game has not yet; 0 when there is none.</summary>
+    public BarHeapMemory(Func<nint> device, LoaderLog log)
+    {
+        _device = device;
+        _log = log;
+    }
+
+    /// <summary>Whether such memory lives in GPU upload heaps (<c>--bar-graphics-memory</c>).</summary>
+    public static bool Enabled { get; set; }
+
+    /// <summary>The runtime's heaps, for the texture reads (<see cref="Contains"/>); null when off.</summary>
+    public static BarHeapMemory? Active { get; private set; }
+
+    /// <summary>Bytes of game memory in GPU upload heaps.</summary>
+    public long Bytes => Interlocked.Read(ref _bytes);
+
+    /// <summary>Makes this the active one when the option is on.</summary>
+    public void Activate()
+    {
+        if (Enabled)
+        {
+            Active = this;
+        }
+    }
+
+    /// <summary>The buffer over the heap mapped at <paramref name="allocation"/>, and its size; false for other memory.</summary>
+    public bool TryGet(nint allocation, out nint buffer, out ulong bytes)
+    {
+        lock (_gate)
+        {
+            bool found = _heaps.TryGetValue(allocation, out var heap);
+            (buffer, bytes) = heap;
+
+            return found;
+        }
+    }
+
+    /// <summary>Whether [<paramref name="address"/>, + <paramref name="bytes"/>) touches a GPU upload heap's mapping; no lock.</summary>
+    [HotPath]
+    public static bool Contains(nint address, ulong bytes)
+    {
+        var active = Active;
+
+        if (active is null)
+        {
+            return false;
+        }
+
+        foreach (var (start, length) in Volatile.Read(ref active._ranges))
+        {
+            if ((ulong)address < (ulong)start + length && (ulong)address + bytes > (ulong)start)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// <paramref name="size"/> zeroed bytes on a 4 GiB line in a GPU upload heap; 0 when the allocation is too small, there
+    /// is no device or no GPU upload heaps, the driver refuses or its mapping lands elsewhere: the caller then allocates as
+    /// before.
+    /// </summary>
+    public nint Allocate(nuint size)
+    {
+        nint device = 0;
+
+        if (size >= MinimumBytes)
+        {
+            device = _device();
+        }
+
+        if (device == 0 || !GpuUploadHeaps.Supported(device))
+        {
+            return 0;
+        }
+
+        ulong bytes = ((ulong)size + Alignment - 1) & ~(Alignment - 1);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        lock (_gate)
+        {
+            nint target = Target(bytes);
+
+            if (target == 0)
+            {
+                return 0;
+            }
+
+            var held = AddressSpaceHolds.Take(target, bytes);
+            nint mapped = Create(device, bytes, out nint heap, out nint buffer);
+            AddressSpaceHolds.Release(held);
+
+            if (mapped != target)
+            {
+                Discard(mapped, buffer, heap, bytes, target, held.Count);
+
+                return 0;
+            }
+
+            _heaps[target] = (buffer, bytes);
+            Volatile.Write(ref _ranges, [.. _heaps.Select(h => (h.Key, h.Value.Bytes))]);
+            Interlocked.Add(ref _bytes, (long)bytes);
+            _log.Info($"  [d3d12_xs] --bar-graphics-memory: {bytes >> MebibyteShift} MiB of write-combined graphics memory at 0x{target:x} live in video memory (a GPU upload heap mapped there; {held.Count} holds, {watch.ElapsedMilliseconds} ms)");
+
+            return target;
+        }
+    }
+
+    /// <summary>The place the plain allocation would get: a 4 GiB line, reserved and freed again at once.</summary>
+    private static nint Target(ulong bytes)
+    {
+        nint process = Kernel32.GetCurrentProcess();
+        nint target = AlignedReservations.Allocate(process, (nuint)bytes, Win32Constants.MemReserve, Win32Constants.PageNoAccess);
+
+        if (target == 0 || Kernel32.VirtualFree(target, 0, Win32Constants.MemRelease) == 0)
+        {
+            return 0;
+        }
+
+        return target;
+    }
+
+    private void Discard(nint mapped, nint buffer, nint heap, ulong bytes, nint target, int holds)
+    {
+        if (mapped != 0)
+        {
+            ((delegate* unmanaged<nint, uint, void*, void>)ComObject.Slot(buffer, UnmapSlot))(buffer, 0, null);
+            _log.Warn($"[d3d12_xs] --bar-graphics-memory: the heap of 0x{bytes:x} bytes was mapped at 0x{mapped:x}, not 0x{target:x} ({holds} holds): system memory instead");
+        }
+
+        if (buffer != 0)
+        {
+            ComObject.Release(buffer);
+        }
+
+        if (heap != 0)
+        {
+            ComObject.Release(heap);
+        }
+    }
+
+    /// <summary>The heap, its buffer and the buffer's CPU mapping; 0 when a step fails.</summary>
+    private nint Create(nint device, ulong bytes, out nint heap, out nint buffer)
+    {
+        buffer = 0;
+        var description = new HeapDescription
+        {
+            SizeInBytes = bytes,
+            Properties = new HeapProperties { Type = GpuUploadHeaps.GpuUpload, CreationNodeMask = 1, VisibleNodeMask = 1 },
+            Alignment = Alignment,
+            Flags = OnlyBuffers | WriteWatch,
+        };
+        Guid heapIid = HeapIid;
+        nint created = 0;
+        var createHeap = (delegate* unmanaged<nint, HeapDescription*, Guid*, nint*, int>)ComObject.Slot(device, CreateHeapSlot);
+        int hr = createHeap(device, &description, &heapIid, &created);
+
+        // Write-watched where the driver allows it, so the CPU's writes to the game's mapped textures there can be asked for.
+        if (HResult.Failed(hr))
+        {
+            description.Flags = OnlyBuffers;
+            hr = createHeap(device, &description, &heapIid, &created);
+        }
+
+        heap = created;
+
+        if (HResult.Failed(hr))
+        {
+            _log.Warn($"[d3d12_xs] --bar-graphics-memory: no GPU upload heap of 0x{bytes:x} bytes: {HResult.Format(hr)}");
+
+            return 0;
+        }
+
+        return PlaceAndMap(device, heap, bytes, out buffer);
+    }
+
+    private nint PlaceAndMap(nint device, nint heap, ulong bytes, out nint buffer)
+    {
+        var description = new ResourceDescription { Dimension = ResourceDescription.BufferDimension, Width = bytes, Height = 1, DepthOrArraySize = 1, MipLevels = 1, SampleCount = 1, Layout = RowMajor, Flags = UnorderedAccess };
+        Guid resourceIid = ResourceIid;
+        nint placed = 0;
+        var create = (delegate* unmanaged<nint, nint, ulong, ResourceDescription*, int, void*, Guid*, nint*, int>)ComObject.Slot(device, CreatePlacedResourceSlot);
+        int hr = create(device, heap, 0, &description, CommonState, null, &resourceIid, &placed);
+        buffer = placed;
+
+        if (HResult.Failed(hr))
+        {
+            _log.Warn($"[d3d12_xs] --bar-graphics-memory: no buffer over the heap of 0x{bytes:x} bytes: {HResult.Format(hr)}");
+
+            return 0;
+        }
+
+        nint mapped = 0;
+        hr = ((delegate* unmanaged<nint, uint, void*, nint*, int>)ComObject.Slot(placed, MapSlot))(placed, 0, null, &mapped);
+
+        if (HResult.Failed(hr))
+        {
+            _log.Warn($"[d3d12_xs] --bar-graphics-memory: the heap of 0x{bytes:x} bytes does not map: {HResult.Format(hr)}");
+
+            return 0;
+        }
+
+        return mapped;
+    }
+
+    /// <summary>D3D12_HEAP_DESC (d3d12.h).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct HeapDescription
+    {
+        public ulong SizeInBytes;
+        public HeapProperties Properties;
+        public ulong Alignment;
+        public int Flags;
+    }
+}

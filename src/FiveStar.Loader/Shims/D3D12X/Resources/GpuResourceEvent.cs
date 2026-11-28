@@ -155,4 +155,7 @@ internal enum GpuResourceEvent
 
     /// <summary>A CPU-mapped texture converted once that no guard saw written since its refresh: not read at the frame check.</summary>
     WatchedGuarded,
+
+    /// <summary>A CPU-mapped texture outside XMem pages that write watch saw unwritten since the last frame check: not read.</summary>
+    WatchedUnwritten,
 }

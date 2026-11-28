@@ -234,6 +234,7 @@ internal sealed unsafe class GpuTextures : IDisposable
         }
 
         texture.MarkPages(0, texture.Size);
+        texture.MarkCause(TextureRefreshCauses.View);
         Writes.Add(texture);
         Counters.Add(GpuResourceEvent.ViewCheckQueued);
     }
@@ -522,6 +523,16 @@ internal sealed unsafe class GpuTextures : IDisposable
             return;
         }
 
+        // In video memory the CPU reads through the BAR (--bar-graphics-memory): a plain read runs at about 50 MB/s.
+        if (BarHeapMemory.Contains((nint)source, texture.Size))
+        {
+            byte* copy = KernelCopy(texture.Size);
+            WriteCombinedReads.Copy(source, copy, texture.Size);
+            Fill(device, texture, copy);
+
+            return;
+        }
+
         // A watched texture's memory can be unmapped by another thread while it is read every frame: a plain read
         // faulted (an AccessViolation the guard cannot catch, boot v3), so its bytes are copied through the kernel first.
         if (throughKernel)
@@ -596,6 +607,7 @@ internal sealed unsafe class GpuTextures : IDisposable
         long upload = System.Diagnostics.Stopwatch.GetTimestamp();
         bool uploaded = Uploader.Upload(device, texture, source);
         TextureRefreshStats.AddUpload(upload, texture.Size);
+        TextureRefreshCauses.Whole(texture.Size);
 
         if (uploaded)
         {
@@ -641,6 +653,12 @@ internal sealed unsafe class GpuTextures : IDisposable
     /// </summary>
     public void MarkWritten(ulong address, ulong bytes)
     {
+        MarkWritten(address, bytes, TextureRefreshCauses.Reported);
+    }
+
+    /// <summary>As <see cref="MarkWritten(ulong, ulong)"/>, for <paramref name="cause"/> (<see cref="TextureRefreshCauses"/>).</summary>
+    public void MarkWritten(ulong address, ulong bytes, int cause)
+    {
         if (AddressWatch.Touches(address, bytes))
         {
             NoteWritten(address, bytes);
@@ -659,6 +677,7 @@ internal sealed unsafe class GpuTextures : IDisposable
             ulong start = Math.Max(address, texture.Address) - texture.Address;
             ulong end = Math.Min(address + bytes, texture.Address + texture.Size) - texture.Address;
             texture.MarkPages(start, end);
+            texture.MarkCause(cause);
 
             if (Memory.MemoryCensus.Active is not null)
             {
@@ -693,7 +712,7 @@ internal sealed unsafe class GpuTextures : IDisposable
     }
 
     /// <summary>
-    /// Before a submission: the textures <see cref="MarkWritten"/> named are current (the refresh worker did most of
+    /// Before a submission: the textures <see cref="MarkWritten(ulong, ulong)"/> named are current (the refresh worker did most of
     /// them meanwhile; this thread takes the rest and waits for the ones in progress).
     /// </summary>
     public void RefreshWritten(nint device)
@@ -793,8 +812,38 @@ internal sealed unsafe class GpuTextures : IDisposable
         Registry.Advance(frame);
         Placed.Trim();
         DumpStates(frame);
+        var textures = WatchedToRefresh();
 
+        // Checked page by page against their page hashes, only the changed subresources uploaded, here on the submitting
+        // thread in parallel: the game has finished writing this frame's bytes (a video plane, the glyph cache) by its
+        // submission. On the refresh worker they were read while the decoder wrote the next frame, and a Bink video
+        // showed a band of another frame across it.
+        TextureRefreshCauses.Frame(frame);
+
+        foreach (var texture in textures)
+        {
+            TextureRefreshStats.AddWatched();
+            texture.MarkPages(0, texture.Size);
+            texture.MarkCause(TextureRefreshCauses.Watched);
+
+            // The CPU maps it: its writes are expected, not unreported (the memory census).
+            if (Memory.MemoryCensus.Active is not null)
+            {
+                texture.MarkReported(0, texture.Size);
+            }
+        }
+
+        Parallel.ForEach(textures, new ParallelOptions { MaxDegreeOfParallelism = TextureRefreshWorker.SettleThreads }, texture => Writes.RefreshNow(device, texture));
+    }
+
+    /// <summary>
+    /// The CPU-mapped textures the frame check reads: every registered one, except, with <c>--texture-convert-once</c>,
+    /// those guarded and unwritten and those outside XMem pages write watch saw unwritten.
+    /// </summary>
+    private List<GpuTexture> WatchedToRefresh()
+    {
         var textures = new List<GpuTexture>();
+        var outsideXMem = new List<GpuTexture>();
         int retired = 0;
 
         foreach (var texture in Volatile.Read(ref _watched))
@@ -812,6 +861,11 @@ internal sealed unsafe class GpuTextures : IDisposable
                 // Converted once: guarded, and no CPU write since its last refresh, so its bytes are as uploaded.
                 Counters.Add(GpuResourceEvent.WatchedGuarded);
             }
+            else if (texture.Fill == TextureFillReason.NotXMem && !texture.HasDirty)
+            {
+                // Outside XMem pages: read only when write watch saw a page of it written since the last frame check.
+                outsideXMem.Add(texture);
+            }
             else if (!texture.GpuWritten && texture.Layout.PlaneCount == 1)
             {
                 textures.Add(texture);
@@ -823,23 +877,16 @@ internal sealed unsafe class GpuTextures : IDisposable
             Forget();
         }
 
-        // Checked page by page against their page hashes, only the changed subresources uploaded, here on the submitting
-        // thread in parallel: the game has finished writing this frame's bytes (a video plane, the glyph cache) by its
-        // submission. On the refresh worker they were read while the decoder wrote the next frame, and a Bink video
-        // showed a band of another frame across it.
-        foreach (var texture in textures)
-        {
-            TextureRefreshStats.AddWatched();
-            texture.MarkPages(0, texture.Size);
+        var written = WatchedWrites.Written(outsideXMem);
 
-            // The CPU maps it: its writes are expected, not unreported (the memory census).
-            if (Memory.MemoryCensus.Active is not null)
-            {
-                texture.MarkReported(0, texture.Size);
-            }
+        for (int i = written.Count; i < outsideXMem.Count; i++)
+        {
+            Counters.Add(GpuResourceEvent.WatchedUnwritten);
         }
 
-        Parallel.ForEach(textures, new ParallelOptions { MaxDegreeOfParallelism = TextureRefreshWorker.SettleThreads }, texture => Writes.RefreshNow(device, texture));
+        textures.AddRange(written);
+
+        return textures;
     }
 
     /// <summary>Drops the watched textures no longer registered (retired): they were walked every frame for good.</summary>

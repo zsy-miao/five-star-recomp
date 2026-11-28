@@ -89,6 +89,24 @@ internal sealed class GpuTexture
     /// <summary>Whether the self-check found its bytes changed once with nothing reported; a second time makes it polled.</summary>
     public volatile bool Suspect;
 
+    /// <summary>The causes (<see cref="TextureRefreshCauses"/>) that marked its pages since its last refresh.</summary>
+    private int _causes;
+
+    /// <summary>The present it was last uploaded at by a partial refresh (<see cref="TextureRefreshCauses"/>); long.MinValue for none.</summary>
+    public long UploadedFrame = long.MinValue;
+
+    /// <summary>Notes why its pages were marked.</summary>
+    public void MarkCause(int cause)
+    {
+        Interlocked.Or(ref _causes, cause);
+    }
+
+    /// <summary>The causes noted since the last call, cleared.</summary>
+    public int TakeCauses()
+    {
+        return Interlocked.Exchange(ref _causes, 0);
+    }
+
     /// <summary>Whether it is converted once.</summary>
     public bool Converted => Fill == TextureFillReason.Converted;
 

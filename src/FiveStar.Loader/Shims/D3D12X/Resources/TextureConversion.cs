@@ -297,11 +297,11 @@ internal sealed class TextureConversion
             _ = WriteGuards.Arm(page);
         }
 
-        _textures.MarkWritten((ulong)page, GpuTexture.PageBytes);
+        _textures.MarkWritten((ulong)page, GpuTexture.PageBytes, TextureRefreshCauses.Guard);
 
         if (alias != 0)
         {
-            _textures.MarkWritten((ulong)alias, GpuTexture.PageBytes);
+            _textures.MarkWritten((ulong)alias, GpuTexture.PageBytes, TextureRefreshCauses.Guard);
         }
     }
 

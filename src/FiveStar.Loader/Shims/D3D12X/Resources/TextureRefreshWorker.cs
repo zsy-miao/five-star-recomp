@@ -8,7 +8,7 @@ using FiveStar.Loader.Shims.Xg;
 namespace FiveStar.Loader.Shims.D3D12X.Resources;
 
 /// <summary>
-/// Refreshes the textures memory changed under (<see cref="GpuTextures.MarkWritten"/>: a DirectStorage write, a page
+/// Refreshes the textures memory changed under (<see cref="GpuTextures.MarkWritten(ulong, ulong)"/>: a DirectStorage write, a page
 /// mapped) page by page and off the submitting thread. A texture's written pages are read and hashed one by one
 /// against <see cref="GpuTexture.PageHashes"/>; only the subresources (mips, slices) a changed page lies in are
 /// detiled and uploaded, read whole from memory. A background thread takes the textures as they are marked; a
@@ -304,6 +304,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
             _textures.Conversion.BeforeRead(texture);
             var dirty = texture.TakeDirty();
             var reported = texture.TakeReported();
+            int causes = texture.TakeCauses();
 
             if (dirty is null)
             {
@@ -312,7 +313,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
 
             if (texture.PageHashes is not null && texture.UploadedHash != 0)
             {
-                RefreshPages(device, texture, dirty, reported);
+                RefreshPages(device, texture, dirty, reported, causes);
 
                 return;
             }
@@ -323,7 +324,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
     }
 
     /// <summary>Reads the written pages, and uploads the subresources a changed one lies in.</summary>
-    private void RefreshPages(nint device, GpuTexture texture, ulong[] dirty, ulong[]? reported)
+    private void RefreshPages(nint device, GpuTexture texture, ulong[] dirty, ulong[]? reported, int causes)
     {
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
         ulong bytes = 0;
@@ -381,10 +382,10 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
         }
 
         TextureRefreshStats.AddRead(start, bytes);
-        Upload(device, texture, buffer, affected, fresh, changed);
+        Upload(device, texture, buffer, affected, fresh, changed, causes);
     }
 
-    private void Upload(nint device, GpuTexture texture, byte* buffer, bool[] affected, ulong[] fresh, bool[] changed)
+    private void Upload(nint device, GpuTexture texture, byte* buffer, bool[] affected, ulong[] fresh, bool[] changed, int causes)
     {
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
         bool uploaded = _textures.Uploader.Upload(device, texture, buffer, affected);
@@ -395,6 +396,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
             texture.PageHashes = fresh;
             texture.UploadedHash = Combined(fresh);
             _textures.Counters.Add(GpuResourceEvent.UploadPartial);
+            TextureRefreshCauses.Uploaded(texture, causes, UploadedBytes(texture, affected));
 
             return;
         }
@@ -514,6 +516,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
 
         texture.Suspect = true;
         texture.MarkPages(0, texture.Size);
+        texture.MarkCause(TextureRefreshCauses.SelfCheck);
         Add(texture);
     }
 
@@ -532,6 +535,14 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
 
         byte* memory = _source.Find(address, length);
         nuint done = 0;
+
+        // Video memory read through the BAR (--bar-graphics-memory): streaming loads, as a plain read runs at about 50 MB/s.
+        if (memory != null && BarHeapMemory.Contains((nint)memory, length))
+        {
+            WriteCombinedReads.Copy(memory, buffer + offset, length);
+
+            return;
+        }
 
         if (memory == null || Kernel32.ReadProcessMemory(Kernel32.GetCurrentProcess(), (nint)memory, buffer + offset, (nuint)length, &done) == 0 || done != (nuint)length)
         {

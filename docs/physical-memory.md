@@ -315,6 +315,46 @@ measured on an RTX 4090 with a scratch program:
 GPU accesses are counted where the shim records them; addresses programs compute are not seen. The GPU-only alias of
 a page counts at its CPU page.
 
+### What the census of w481 found
+
+Load and about 60 s of the world on an RTX 4090 (`fivestar memory census`, blocks with a count):
+
+| Use | MiB | Mostly |
+|---|---|---|
+| CPU to GPU | 2,212 | the 2.2 GiB graphics heap (0x2404): written by the CPU every scan, read and written by the GPU |
+| GPU only | 3,375 | the 1.6 GiB write-combined XMem range (0x2404 pages) and guarded streaming blocks the CPU never touched |
+| CPU reads | 92 | the streaming range and the 100 MiB GPU pool piece |
+| Reads unknown | 7,751 | streaming blocks never guarded; the 1.17 GiB coherent heap (0x22004), written by the CPU every scan |
+| Idle | 10,046 | the pool's first mapping, the GPU-only alias, idle commits |
+
+Texture memory: of 32,465 guarded blocks holding textures, the game's CPU wrote 133. 4,265 blocks changed under
+textures with no reported write; all but one had been written by DirectStorage (a frame mapped at several addresses was
+reported at its last one only, since fixed for `--texture-convert-once`).
+
+## Homes by attribute
+
+Every block has one home, its only copy, so a wrong home costs speed and never correctness. Homes are chosen when the
+game reserves or commits memory, from the attributes it asks for:
+
+| The game asks for | Home | Why |
+|---|---|---|
+| CPU write-combined, GPU access (0x2404, 0x1404, 0x8404) | video memory the CPU writes through the BAR, mapped at the game's address (`--bar-graphics-memory`) | the CPU writes it combined and does not read it back (a CPU read of write-combined memory is slow on any machine); the GPU reads it 25 to 280 times faster there |
+| CPU cached (0x4, 0x2004, 0x22004, 0x1004) | system memory, in place (today's path) | the CPU reads it at full speed; the census saw the CPU read the 0x1004 piece |
+
+Measured for the BAR home (RTX 4090, a scratch program): a GPU upload heap's CPU mapping is made at CreateHeap, and
+holding the rest of the address space around that call puts it at the address the game would get, for every size from
+32 MiB to 3 GiB (150 ms for 2.2 GiB); smaller heaps come from a mapping the driver already has and cannot be steered.
+CPU writes there reach the GPU at the next ExecuteCommandLists with no other sync (no mismatch in 1M samples per round),
+GPU writes are seen after the fence. The CPU writes the mapping at 5.9 GB/s with memcpy and reads it at 50 MB/s (1.2 GB/s
+with streaming loads, which our texture fills use). Windows refuses VirtualProtect, decommit and release on the mapping,
+as on memory imported in place, so the game's own VirtualFree cannot pull it from under the GPU (a CUSTOM heap's
+mapping can be decommitted: the lane-drvheap prototype's GPU page fault fits that). Adjacent ranges of one address range
+can have different homes (64 MiB pieces of BAR, CUSTOM, section view and VirtualAlloc, each read and written by both).
+
+Done: the game's committed write-combined memory (the 2.2 GiB heap). Not yet: write-combined XMem frames (the 1.6 GiB
+range, the GPU pool's pieces), which need the page store to give such a reservation's frames from a GPU upload heap
+mapped at the reservation (in w481 each of its frames was mapped once).
+
 ## Unknown
 
 - The meaning of `xmemFlags` and of the page-allocation flags (0x180, 0x280, 0x380); whether pages must be physically

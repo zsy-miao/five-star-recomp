@@ -22,6 +22,9 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
     /// <summary>The standard PAGE_* protection; the bits above are cache and PAGE_GRAPHICS_* (GPU) attributes.</summary>
     private const uint StandardProtectionMask = 0xFF;
 
+    /// <summary>winnt.h PAGE_WRITECOMBINE: the CPU writes the memory combined and is not meant to read it.</summary>
+    private const uint PageWriteCombine = 0x400;
+
     private readonly LoaderLog _log;
     private readonly nint _process;
     private readonly XMemPageStore _pages;
@@ -52,6 +55,12 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
     public GraphicsAllocations Graphics { get; } = new();
 
     /// <summary>
+    /// Allocates graphics memory the game commits as CPU write-combined with GPU access, at an address of the system's
+    /// choice, by size; 0 leaves it to VirtualAlloc. Set with <c>--bar-graphics-memory</c> (<see cref="D3D12X.BarHeapMemory"/>).
+    /// </summary>
+    public Func<nuint, nint>? WriteCombinedGraphicsMemory { get; set; }
+
+    /// <summary>
     /// <c>void* XMemVirtualAlloc(void* address, SIZE_T size, DWORD allocationType, uint64 xmemFlags, DWORD protect)</c>.
     /// MEM_RESERVE_PLACEHOLDER makes a placeholder the game splits itself; MEM_64K_PAGES without MEM_COMMIT makes a
     /// mappable reservation (in an existing placeholder with MEM_REPLACE_PLACEHOLDER); anything else is VirtualAlloc
@@ -74,7 +83,8 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
         }
         else
         {
-            result = Allocate(address, size, allocationType, protect, census is not null);
+            // Write-watched for the census, and for the CPU-mapped textures convert-once checks only when written.
+            result = Allocate(address, size, allocationType, protect, census is not null || D3D12X.Resources.TextureConversion.Enabled);
             PlainAllocations.Add(result);
             Graphics.Add(result, size, allocationType, protect);
             census?.Allocations.Add((ulong)result, size, "commit", allocationType, xmemFlags, protect);
@@ -734,6 +744,13 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
             return KernelBase.VirtualAlloc2(_process, address, size, type | MemoryConstants.MemReplacePlaceholder, protection, null, 0);
         }
 
+        nint bar = BarMemory(address, size, allocationType, protect);
+
+        if (bar != 0)
+        {
+            return bar;
+        }
+
         if (watched && (type & Win32Constants.MemReserve) != 0)
         {
             return AllocateWatched(address, size, type, protection);
@@ -745,6 +762,24 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
         }
 
         return Kernel32.VirtualAlloc(address, size, type, protection);
+    }
+
+    /// <summary>
+    /// Committed memory the CPU writes combined and the GPU may use, at an address of the system's choice, from
+    /// <see cref="WriteCombinedGraphicsMemory"/>: the console's GPU-side memory, which the game does not read back with the
+    /// CPU. 0 for anything else, or when it declines.
+    /// </summary>
+    private nint BarMemory(nint address, nuint size, uint allocationType, uint protect)
+    {
+        var allocate = WriteCombinedGraphicsMemory;
+
+        if (allocate is null || address != 0 || (allocationType & Win32Constants.MemCommit) == 0 || (protect & PageWriteCombine) == 0
+            || (protect & StandardProtectionMask) != Win32Constants.PageReadWrite || GraphicsAllocations.Classify(allocationType, protect) == GraphicsAccess.None)
+        {
+            return 0;
+        }
+
+        return allocate(size);
     }
 
     /// <summary>A range reserved with MEM_WRITE_WATCH and noted for the census's scans; as before when the kernel refuses the flag.</summary>

@@ -513,6 +513,9 @@ internal sealed record HostOptions
     /// <summary>Read-only textures over XMem pages are converted once and refreshed only at reported or guarded writes (<c>--texture-convert-once</c>).</summary>
     public bool TextureConvertOnce { get; set; }
 
+    /// <summary>Write-combined graphics memory the game commits lives in GPU upload heaps at its address (<c>--bar-graphics-memory</c>).</summary>
+    public bool BarGraphicsMemory { get; set; }
+
     /// <summary>The texture states are written to this file at this present (<c>--texture-state-dump &lt;file&gt;@&lt;present&gt;</c>); null when off.</summary>
     public (string Path, long Present)? TextureStateDump { get; set; }
 
