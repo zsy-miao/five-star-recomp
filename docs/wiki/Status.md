@@ -11,16 +11,17 @@ GTA VI does not run yet. Updated 28 November 2026.
   - Surface colour: right for most surfaces since textures the game still uses are no longer retired by their
     neighbours. Characters and clothing draw when the skinned passes are not skipped. Open: hair, vehicle bodies,
     some odd colours.
-  - Lighting: sun with cascade shadows, sky, and a stand-in ambient term now reach the frame. The prologue yard
-    reads as the game's sunset scene. The bars of sunlight on shadowed walls are gone: the stand-in of the held
-    ray-traced sun-shadow passes wrote "lit" over the cascade shadow textures as well as its own outputs. Wrong:
-    in some runs sunlit ground in the yard shows tile-edged dark bands (from the cascade path: no ray-traced
-    classification runs in those frames); tile-shaped
-    sun on hair; no ray-traced distant shadows or leak plugging; lamps with shadow slots are dark,
-    skinned bodies are held, some black blocks.
+  - Lighting: sun with cascade shadows, sky, and a stand-in ambient term reach the frame; the prologue cell and
+    yard read as the game's sunset scene, the figure lit and textured. Fixed on 28 November: the blocky 16-px bands
+    of sun and shadow (a tile-list program counted lanes per 32-lane half on NVIDIA, so about half the tiles were
+    never lit), and many pixel shaders reading the wrong interpolant (the console numbers only the inputs a shader
+    reads). Open: no ray-traced distant shadows or leak plugging, some ped shadow casters skipped at first use.
+  - Hair: no longer explodes. At every present we released the game's cross-queue memory waits, about 85% of them
+    before their writer had run, so hair and exposure passes read half-written memory (the red wash). A wait whose
+    writer is already submitted now holds; this also made frames faster (median 497 to 359 ms in the cell scene).
+    Open: detached clumps, orange 16-px motion-blur tiles from saturated velocities.
   - Post-processing: the posterized rings and most of the smear are gone since a translator fix for literal
-    samplers (about 39,000 sample sites read an arbitrary sampler from the heap). Velocity infinities are open.
-  - Exposure: not re-checked since lighting shades.
+    samplers. Velocity: a blit restores saturated values into the velocity target each frame; being traced.
 - **Device loss (NVIDIA):** fixed in one 14-minute boot. The driver gave the device up inside `ExecuteCommandLists`
   when an internal shader table passed its 512 MiB maximum (no timeout, no GPU fault). A third of the table was the
   driver's background recompiles; the loader now turns those off (`--driver-background-work` turns them on), and
@@ -33,9 +34,10 @@ GTA VI does not run yet. Updated 28 November 2026.
 - **Frozen PROLOGUE card: fixed (27 November).** A translator bug made one cascade-shadow compute program write its
   lists over the start of a graphics heap, which holds the quad the final composite draws. With the fix the game
   shows the prologue yard as live 3D past the card, still wrongly lit.
-- **Translation output changed again (28 November):** the prologue now loads every user register some path reads
-  before writing (129 programs change, 48 of them cascade shadows), so shaders are translated and compiled again on
-  the next run (hours on a first run). The build also no longer embeds the checkout path, so one shader cache serves
+- **Translation output changed again (28 November, twice):** prologue registers, pixel-shader inputs, packed f16
+  and 64-bit constants, denormal min/max, lane-counting programs pinned to 64 lanes, and 333 whole-wave mesh
+  programs now native (any-lane exchange, capped at 48). Shaders are translated and compiled again on the next run
+  (hours on a first run; `--warm-load-cached` helps on a cold driver cache). The build also no longer embeds the checkout path, so one shader cache serves
   every checkout; before, a new checkout started cold, stalled at first-use compiles and tripped the game's own 30 s
   hang watchdog.
 - **`--clamp-enhanced-barriers` fixed (28 November):** on compute lists it named a vertex scope the runtime refuses,
@@ -49,12 +51,12 @@ GTA VI does not run yet. Updated 28 November 2026.
 | Problem | Next step |
 |---|---|
 | Lighting pass shades almost no pixels | find why its depth-equal test fails; then directional light and ambient inputs |
-| Velocity target holds infinities | a divide by a zero previous-frame w; not traced yet |
+| Velocity target holds infinities | a blit restores last frame's saturated values; finding what its source view resolves to |
 | Driver shader table has about 160 MiB of headroom | smaller translated shaders |
-| Character depth pass (LinearDepthSkin) too slow to run | held; it costs ~800 ms GPU a frame when let through |
-| GPU writes to game memory in system RAM are slow | video-memory copies; a finer address map |
-| Dark bands on sunlit ground | tiles the game hands to ray-traced sun shadows read "in shadow"; make them use the cascade shadows |
-| Orange streaks through hair; magenta lines on the ground | not traced yet |
+| Character depth pass (LinearDepthSkin) too slow to run | held; 333 of its mesh programs now run native, the rest need fewer exchanges |
+| GPU writes to game memory in system RAM are slow | video-memory homes by allocation attributes (`--bar-graphics-memory`, parked: device hang) |
+| Orange 16-px tiles over hair and figure | from saturated velocities (above) |
+| Magenta lines in the yard | the game's own fill of a decoration atlas that never receives real tiles; not traced further yet |
 | Ray tracing | not built; those passes are held and stand-ins fill some outputs |
 ![Progress](progress.svg)
 
