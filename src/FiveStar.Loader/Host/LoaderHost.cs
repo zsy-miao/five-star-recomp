@@ -472,7 +472,7 @@ internal sealed class LoaderHost
 
         ApplyBindingOptions();
 
-        Shims.D3D12X.RetireWaits.Enable(_options.RetireWaitsAllQueues, _log);
+        Shims.D3D12X.RetireWaits.Enable(_options.RetireWaitsAllQueues, _options.SerializeQueues, _log);
         Shims.D3D12X.ListSplits.Enabled = _options.SplitAtWaits;
         Diagnostics.UnmanagedGuard.LogTo(_log.Error);
 

@@ -12,6 +12,8 @@ namespace FiveStar.Loader.Shims.D3D12X;
 /// still writes to it. With this on, a submission holding a 64-bit memory wait (slot 74, <see cref="MemoryWaits"/>)
 /// first waits on the GPU (desktop queue Wait) for every other queue's work submitted so far. Each such wait is also
 /// logged, every <see cref="LogEvery"/>, with each queue's signalled and completed shim fence values.
+/// <c>--serialize-queues</c> makes every submission wait so, whatever it holds: a coarse test of whether a picture
+/// fault comes from cross-queue ordering (the game's async compute then runs as if on one queue).
 /// </summary>
 internal static unsafe class RetireWaits
 {
@@ -33,10 +35,19 @@ internal static unsafe class RetireWaits
     /// <summary>Whether submissions with a slot-74 wait also wait for the other queues.</summary>
     public static bool Enabled { get; private set; }
 
-    public static void Enable(bool enabled, LoaderLog log)
+    /// <summary>Whether every submission waits for the other queues (<c>--serialize-queues</c>).</summary>
+    public static bool Serialize { get; private set; }
+
+    public static void Enable(bool enabled, bool serialize, LoaderLog log)
     {
         Enabled = enabled;
+        Serialize = serialize;
         _log = log;
+
+        if (serialize)
+        {
+            log.Warn("[queues] --serialize-queues: every submission waits on the GPU for every other queue's submitted work");
+        }
     }
 
     /// <summary>A queue that got its shim fence (<see cref="ListSubmissions"/>).</summary>
@@ -97,11 +108,14 @@ internal static unsafe class RetireWaits
         _log?.Info($"  [retire] wait #{count}: 0x{value:x} to 0x{address:x}; queues (signalled/completed):{Describe()}; {Interlocked.Read(ref _waits)} cross-queue waits so far");
     }
 
-    /// <summary>Before <paramref name="queue"/> runs <paramref name="lists"/>: waits for the other queues when one holds a retire write.</summary>
+    /// <summary>
+    /// Before <paramref name="queue"/> runs <paramref name="lists"/>: waits for the other queues when one holds a retire
+    /// write, or always with <see cref="Serialize"/>.
+    /// </summary>
     [HotPath]
     public static void BeforeExecute(XboxQueueObject* queue, nint* lists, uint count)
     {
-        if (!Enabled || !HoldsRetireWrite(lists, count))
+        if (!Serialize && (!Enabled || !HoldsRetireWrite(lists, count)))
         {
             return;
         }
