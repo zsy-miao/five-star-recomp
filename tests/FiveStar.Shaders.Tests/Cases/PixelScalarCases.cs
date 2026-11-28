@@ -25,6 +25,7 @@ public static class PixelScalarCases
             Carries(),
             SaluCarry64(),
             Median(),
+            SignedMinMax3(),
             Cube(),
         ];
     }
@@ -231,6 +232,19 @@ public static class PixelScalarCases
             [F(IsaFloat.Median(1, 3, 2)), unchecked((uint)IsaFloat.Median(-5L, 7, 0)), (uint)IsaFloat.Median(5L, 0xFFFFFFFF, 3), F(1), 0xFFFFFFFF,
              F(IsaFloat.Median(-3, 1, 2))],
             F(1), F(3), F(2), unchecked((uint)-5), 7, 0, 5, 0xFFFFFFFF, 3);
+    }
+
+    // The signed three-operand forms (the compiler folds max(max(a, b), c) of ints into them).
+    private static PixelCase SignedMinMax3()
+    {
+        const string Program = """
+            v_mov_b32 v10, s2
+            v_min3_i32 v20, s0, s1, v10
+            v_max3_i32 v21, s0, s1, v10
+            v_max3_i32 v22, -16, s1, v10
+            """;
+
+        return PixelCase.Uniform("min3_max3_i32", Program, [0x80000000, 5, 5], unchecked((uint)-7), 5, 0x80000000);
     }
 
     // (id, sc, tc, ma) for each face, and the x = y = z tie (z wins).
