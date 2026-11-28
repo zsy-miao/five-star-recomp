@@ -243,6 +243,17 @@ pages. A texture is either converted (filled when made, refreshed only when a wr
   guard saw written since its last refresh (`WatchedGuarded`), and refreshes one that was, still on the submitting
   thread (the worker leaves their marks to it).
 
+- **CPU-mapped textures outside XMem pages** (a glyph cache, small tables) are read at the frame check only when write
+  watch saw a page of them written since the last check (`WatchedUnwritten` otherwise): the game's commits are made
+  with MEM_WRITE_WATCH with the option, and textures sharing a page are asked in one read-and-reset of their pages.
+- **One upload a frame**: a partial refresh of a texture already uploaded by one in this frame waits for the next,
+  its marks kept (`UploadDeferred`), so a stream written in chunks costs one upload a frame.
+
+Uploads by cause are on the sample line with or without the option (`TextureRefreshCauses`): in w486 (the option off,
+prologue to the first world frames) reported writes caused 21.3 GB of partial uploads, the frame checks of CPU-mapped
+textures 10.3 GB, view checks 2.6 GB, whole fills 16.9 GB, and 21,800 partial uploads re-sent a texture already
+uploaded that frame.
+
 Polled instead: textures in memory the game commits itself (imported in place, where VirtualProtect is refused),
 GPU-written ones, those a GPU write the lists name reaches (a copy, a UAV view, a bottom-of-pipe write), one with a page
 it cannot guard or gave up guarding, and one the self-check catches twice. The self-check reads
