@@ -33,6 +33,7 @@ internal static unsafe class WriteGuards
 
     /// <summary>winnt.h PAGE_READONLY, PAGE_READWRITE.</summary>
     private const uint ReadOnly = 0x02;
+    private const uint ReadWrite = 0x04;
 
     // rcx is EXCEPTION_POINTERS. Jumps to the end are rel32 (0F 8x), their displacements set by EntryCode.
     private static readonly byte[] IsWriteFault =
@@ -202,6 +203,36 @@ internal static unsafe class WriteGuards
         }
 
         Interlocked.Increment(ref _armed);
+
+        return true;
+    }
+
+    /// <summary>
+    /// Takes the guard off the page at <paramref name="page"/> before the kernel writes it (a file read into it): read-write
+    /// first, then its bit, so a CPU write in between does not fault unarmed. False when it was not armed.
+    /// </summary>
+    public static bool Disarm(nint page)
+    {
+        ulong low = *(ulong*)(Header + LowOffset);
+        ulong offset = (ulong)page - low;
+
+        if (!Ready || (ulong)page < low || offset >= *(ulong*)(Header + SpanOffset))
+        {
+            return false;
+        }
+
+        ulong index = offset >> PageShift;
+        ulong* bitmap = *(ulong**)(Header + BitmapOffset);
+        ulong bit = 1UL << (int)(index % BitsPerWord);
+
+        if ((Volatile.Read(ref bitmap[index / BitsPerWord]) & bit) == 0)
+        {
+            return false;
+        }
+
+        uint old;
+        _ = Kernel32.VirtualProtect((nint)((ulong)page & ~(PageBytes - 1)), (nuint)PageBytes, ReadWrite, &old);
+        Interlocked.And(ref bitmap[index / BitsPerWord], ~bit);
 
         return true;
     }

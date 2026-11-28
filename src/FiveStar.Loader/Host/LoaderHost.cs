@@ -96,6 +96,15 @@ internal sealed class LoaderHost
             }
         }
 
+        // The file-read shims only clear texture write guards off the buffers the kernel writes (--texture-convert-once).
+        if (!_options.TextureConvertOnce)
+        {
+            foreach (string shim in KernelWriteShims.Names)
+            {
+                _runtime.Shims.Disable(shim);
+            }
+        }
+
         foreach (string spec in _options.DisabledShims)
         {
             if (!_runtime.Shims.Disable(spec))

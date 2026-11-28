@@ -193,6 +193,49 @@ internal sealed class TextureConversion
     }
 
     /// <summary>
+    /// The kernel is about to write [<paramref name="address"/>, + <paramref name="bytes"/>) (a file read into it, a CPU
+    /// address): guarded pages there are made writable, so the read does not fail with ERROR_NOACCESS, and the textures
+    /// over them are polled from now on, as their memory is written where no guard sees it.
+    /// </summary>
+    public static void KernelWrites(ulong address, ulong bytes)
+    {
+        var active = Active;
+
+        if (active is null || address == 0 || bytes == 0)
+        {
+            return;
+        }
+
+        for (ulong page = address & ~(GpuTexture.PageBytes - 1); page < address + bytes; page += GpuTexture.PageBytes)
+        {
+            if (WriteGuards.Disarm((nint)page))
+            {
+                active.KernelWrote((nint)page);
+            }
+        }
+    }
+
+    private void KernelWrote(nint page)
+    {
+        nint alias = _memory.GpuAlias(page);
+
+        foreach (var texture in _textures.Registry.Overlapping((ulong)page, GpuTexture.PageBytes))
+        {
+            Demote(texture, TextureFillReason.KernelWrite);
+        }
+
+        if (alias == 0)
+        {
+            return;
+        }
+
+        foreach (var texture in _textures.Registry.Overlapping((ulong)alias, GpuTexture.PageBytes))
+        {
+            Demote(texture, TextureFillReason.KernelWrite);
+        }
+    }
+
+    /// <summary>
     /// The CPU wrote guarded pages since the last drain: each is armed again first (a later write faults again), then
     /// the textures over it are marked written. A full ring marks every converted texture whole.
     /// </summary>

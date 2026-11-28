@@ -29,4 +29,7 @@ internal enum TextureFillReason
 
     /// <summary>The self-check found bytes that changed twice with no write reported or guarded.</summary>
     SelfCheck,
+
+    /// <summary>A file read writes into its pages: the kernel's write would fail on a guard, so the guard is taken off.</summary>
+    KernelWrite,
 }

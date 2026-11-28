@@ -243,9 +243,10 @@ view, a bottom-of-pipe write), one with a page it cannot guard, and one the self
 hashes at upload: new bytes with no write waiting refresh the texture and make it suspect; a suspect one found so again
 is polled. `--texture-state-dump <file>@<present>` writes every texture's state.
 
-Limits: a kernel write into a guarded page (a ReadFile into it) fails instead of faulting; none is known to reach texture
-memory (DirectStorage writes through the store's views). A frame the game maps at several addresses is guarded where
-textures are.
+The kernel's writes do not fault: a guarded page a file read would write fails the read (ERROR_NOACCESS). With the
+option the game's ReadFile and ReadFileEx pass through `KernelWriteShims`, which first make the buffer's guarded pages
+writable and the textures over them polled (`KernelWrite`); a read that still fails so is warned once. Other system
+calls that write game memory are not covered; DirectStorage writes through the store's views.
 
 ### Trade-offs and limits
 
