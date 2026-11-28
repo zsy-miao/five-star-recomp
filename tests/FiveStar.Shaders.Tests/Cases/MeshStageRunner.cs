@@ -386,16 +386,7 @@ public sealed partial class MeshStageRunner
                 .Replace("s_lshr_b32 s21, s8, 12", "s_lshr_b32 s21, s50, 12", StringComparison.Ordinal);
         }
 
-        if (variant == UserSgprJoin)
-        {
-            source = Program.Replace("s_mov_b32 m0, s8", UserSgprJoinCounts, StringComparison.Ordinal);
-        }
-
-        if (variant == AnyLane)
-        {
-            source = Program.Replace(RoundTrip, string.Empty, StringComparison.Ordinal).Replace("s_mov_b32 m0, s8", AnyLaneCounts, StringComparison.Ordinal);
-        }
-
+        source = CountsSource(variant, source);
         var userSgprs = 4;
 
         if (variant is Probe or ProbeSupersteps)
@@ -422,6 +413,22 @@ public sealed partial class MeshStageRunner
         }
 
         return ShaderWorkbench.Translate(program);
+    }
+
+    /// <summary>The source of a variant that only changes how the counts are set (<see cref="UserSgprJoin"/>, <see cref="AnyLane"/>); else <paramref name="source"/>.</summary>
+    private static string CountsSource(string variant, string source)
+    {
+        if (variant == UserSgprJoin)
+        {
+            return Program.Replace("s_mov_b32 m0, s8", UserSgprJoinCounts, StringComparison.Ordinal);
+        }
+
+        if (variant == AnyLane)
+        {
+            return Program.Replace(RoundTrip, string.Empty, StringComparison.Ordinal).Replace("s_mov_b32 m0, s8", AnyLaneCounts, StringComparison.Ordinal);
+        }
+
+        return source;
     }
 
     /// <summary>

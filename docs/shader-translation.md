@@ -250,8 +250,10 @@ SCC end as the loop leaves them. A branch on "any lane" of a mask whose lanes ho
 (`AnyLaneExchange`) becomes a tagged groupshared maximum of every thread's bit (`vw_any_put`), a yield, and a branch on
 the console wave's result (`vw_any_get`); when the analysis then finds a yield on a path only a window takes, the
 branch on "any lane" leading there (an s_cbranch_execz, say) is exchanged too. Of the 1,486 mesh programs of the corpus
-with a floor of 64 after the first-lane exchange, 348 drop to 4: 55 with waterfall loops, 293 with any-lane exchanges
-(9 to 120 sites, median 22, one group barrier each time one runs). Left: 461 branch on a VCC held as an integer,
+with a floor of 64 after the first-lane exchange, 333 drop to 4: 55 with waterfall loops, 278 with any-lane exchanges
+(9 to 42 sites, median 22, one group barrier each time one runs). A program that would need more than 48 keeps its
+whole-wave form: NVIDIA's compiler took 126 s on an MS_VS_Transform_e74ae427 pipeline with 100 and had not ended after
+6 minutes (17 GB) on one with 120, which held the game behind it (w410). Left: 461 branch on a VCC held as an integer,
 251 on `!vw_any(active)`, 237 first-lane effects, 135 on masks whose lanes are not the console's, 22 on SCC; none of the
 61 `MSNC_VS_LinearDepthSkin` programs moves (046d1655 ends on a branch on SCC set from `vw_any`).
 

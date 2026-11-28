@@ -15,6 +15,13 @@ internal static partial class ProgramTranslator
 
     /// <summary>The most branches one program adds to its any-lane exchanges for exchanges on a window's own path.</summary>
     private const int MaxWidenings = 64;
+
+    /// <summary>
+    /// The most any-lane exchanges a program keeps; one with more keeps its whole-wave form. NVIDIA's compiler took
+    /// 126 s on a pipeline of MS_VS_Transform_e74ae427 with 100 and did not end in 6 minutes (17 GB) on one with 120,
+    /// which held the game's lighting pipelines behind it (boot w410); none of 48 or fewer took 20 s.
+    /// </summary>
+    private const int MaxAnyLaneExchanges = 48;
     private const int Hex = 16;
 
     /// <summary>Translates <paramref name="instructions"/> as <paramref name="stage"/>; a copy shader is emitted as a function.</summary>
@@ -157,13 +164,14 @@ internal static partial class ProgramTranslator
     /// <summary>
     /// The program translated again with <paramref name="exchanges"/>; while the analysis then finds an exchange on a
     /// path only a window takes (a branch on "any lane" of a mask, such as s_cbranch_execz, that it otherwise leaves to
-    /// each window), with that branch exchanged as well (Waves.AnyLaneExchange.Enclosing). Null when it does not pass.
+    /// each window), with that branch exchanged as well (Waves.AnyLaneExchange.Enclosing). Null when it does not pass
+    /// or would take more than <see cref="MaxAnyLaneExchanges"/>.
     /// </summary>
     private static TranslationState? Widened(Func<TranslationState> create, ExchangeSites exchanges, bool waterfalls)
     {
         var any = new Dictionary<long, int>(exchanges.AnyLane);
 
-        for (var round = 0; round < MaxWidenings; round++)
+        for (var round = 0; round < MaxWidenings && any.Count <= MaxAnyLaneExchanges; round++)
         {
             var (again, passes, why) = Attempt(create, exchanges with { AnyLane = any }, waterfalls);
 
