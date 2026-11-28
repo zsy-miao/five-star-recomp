@@ -88,6 +88,16 @@ internal sealed partial class ProgramEmitter
             lines[0] = string.Join("\n", header);
         }
 
+        if (_state.ComputeLanes)
+        {
+            lines[0] = "#define VW_COMPUTE_LANES 1\n" + lines[0];
+        }
+
+        if (_state.ComputeWindows is not null)
+        {
+            lines[0] = WaveOps.NarrowerLine(_state.ComputeWindows) + "\n" + lines[0];
+        }
+
         if (_state.Supersteps)
         {
             // Written into the program, not included: the headers every program includes stay as they are.

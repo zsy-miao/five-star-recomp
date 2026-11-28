@@ -109,6 +109,12 @@ internal sealed class BodyWriter
         {
             // The wave32 variant of a wave64 program (HlslTranslator.GroupWaveVariant) runs the group as the wave.
             lines.AddRange(["#if VW_GROUP_WAVE", "  vw_begin(in_gi);", "#endif"]);
+
+            if (_state.ComputeLanes)
+            {
+                // Console waves are consecutive group indices: lane numbers on any hardware wave (VW_COMPUTE_LANES).
+                lines.Add($"  {WaveOps.GroupLane} = in_gi & (VW_WAVE - 1u);");
+            }
         }
 
         if (stage == ShaderStage.Geometry)

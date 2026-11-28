@@ -87,9 +87,45 @@ internal sealed partial class WindowStatement
     /// <summary>Reads or writes memory other threads see without a barrier: LDS, or a store or atomic.</summary>
     public bool IsShared { get; private init; }
 
+    /// <summary>
+    /// Runs only on active lanes, as a compound may: <c>if (active) </c> or <c>if (active &amp;&amp; c) { .. }</c> (after an
+    /// atomic's result temporary), every <c>else</c> of it again on active lanes only.
+    /// </summary>
+    public bool IsActiveGuarded { get; private set; }
+
+    /// <summary>Braces the statement opens and does not close (an atomic's guard continues on the next line).</summary>
+    public int OpenBraces { get; private set; }
+
+    /// <summary>Reads groupshared memory (<c>g_lds</c>).</summary>
+    public bool ReadsLds { get; private set; }
+
+    /// <summary>Writes groupshared memory (<c>g_lds[..] = </c>).</summary>
+    public bool WritesLds { get; private set; }
+
+    /// <summary>An atomic on groupshared memory (atomics on one location commute).</summary>
+    public bool IsLdsAtomic { get; private set; }
+
     public static WindowStatement Parse(string line)
     {
-        return Cached(ref _parsed, line, ParseText);
+        return Cached(ref _parsed, line, text => Annotated(ParseText(text)));
+    }
+
+    /// <summary>The statement with its groupshared accesses and its guard on active lanes.</summary>
+    private static WindowStatement Annotated(WindowStatement statement)
+    {
+        var text = statement.Text;
+
+        if (text.Contains("g_lds[", StringComparison.Ordinal))
+        {
+            statement.IsLdsAtomic = LdsAtomicPattern().IsMatch(text);
+            statement.WritesLds = LdsWritePattern().IsMatch(text);
+            statement.ReadsLds = !statement.IsLdsAtomic && LdsReadPattern().Count(text) > LdsWritePattern().Count(text);
+        }
+
+        statement.OpenBraces = text.Count(c => c == '{') - text.Count(c => c == '}');
+        statement.IsActiveGuarded = ActiveGuardPattern().IsMatch(text) && !UnguardedElsePattern().IsMatch(text);
+
+        return statement;
     }
 
     /// <summary>The variables an expression reads: names that are not functions, members or keywords.</summary>
@@ -302,6 +338,21 @@ internal sealed partial class WindowStatement
 
     [GeneratedRegex(@"\bg_lds\[|\b\w*(?:Store|Atomic|Interlocked)\w*\s*\(")]
     private static partial Regex SharedPattern();
+
+    [GeneratedRegex(@"\bg_lds\[")]
+    private static partial Regex LdsReadPattern();
+
+    [GeneratedRegex(@"\bg_lds\[(?:[^\[\]]|\[[^\[\]]*\])*\]\s*=(?!=)")]
+    private static partial Regex LdsWritePattern();
+
+    [GeneratedRegex(@"\bInterlocked\w*\(\s*g_lds\[")]
+    private static partial Regex LdsAtomicPattern();
+
+    [GeneratedRegex(@"^(?:uint _?\w+ = 0; )?if \(active(?:\) | && )")]
+    private static partial Regex ActiveGuardPattern();
+
+    [GeneratedRegex(@"\belse\b(?! if \(active[) ])")]
+    private static partial Regex UnguardedElsePattern();
 
     [GeneratedRegex(@"(?<![\w.])([A-Za-z_]\w*)\b(?!\s*\()")]
     private static partial Regex NamePattern();

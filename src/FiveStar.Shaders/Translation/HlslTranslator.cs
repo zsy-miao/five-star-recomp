@@ -3,6 +3,7 @@
 
 using System.Text.RegularExpressions;
 using FiveStar.Shaders.Analysis;
+using FiveStar.Shaders.Translation.Core;
 using FiveStar.Shaders.Translation.Stages;
 
 namespace FiveStar.Shaders.Translation;
@@ -133,7 +134,11 @@ public static partial class HlslTranslator
     /// store to the same slot. cascadeshadows_classify~CS_WriteRasterClassificationResults so lost about half the tiles
     /// of its lists and left slots of an earlier frame (w457: 824 of 1,643 valid tiles in no list, 61 stale entries),
     /// and those tiles kept the clear's shadow: blocky bands of sunlight in the cell and the yard. Without 64-lane waves
-    /// the pinned program runs as its superstep form.
+    /// the pinned program runs as its superstep form. A wave64 program whose group of 33 to 64 threads is one console
+    /// wave is pinned to 64 when 32-lane hardware waves would give other results (<see cref="NeedsWholeWave"/>): it counts
+    /// lanes or reads a ballot as an integer, or the window analysis in its compute form finds another reason; it then
+    /// runs as its group-wave variant on GPUs without 64-lane waves. Any other wave64 program left unpinned reads its lane
+    /// numbers from the group index (VW_COMPUTE_LANES), the console's on any hardware wave.
     /// </summary>
     internal static string PinWaveSize(string hlsl, int? waveSize, int groupThreads)
     {
@@ -141,8 +146,9 @@ public static partial class HlslTranslator
     }
 
     /// <summary>
-    /// Whether <paramref name="hlsl"/> holds the wave64 pin only because it counts or ranks a wave's lanes into LDS
-    /// (<see cref="PinWaveSize"/>): without a wave32 variant such a program stays unpinned, as before that rule, since a
+    /// Whether <paramref name="hlsl"/> holds the wave64 pin only because it counts or ranks a wave's lanes into LDS, or
+    /// needs its whole console wave in a group of one (<see cref="PinWaveSize"/>): without a wave32 variant such a
+    /// program stays unpinned, as before those rules, since a
     /// GPU without 64-lane waves refuses a pinned program and its work would be lost (vfx_triangleClip's
     /// CS_CollectTriangles has no superstep form).
     /// </summary>
@@ -186,15 +192,28 @@ public static partial class HlslTranslator
 
         var dependence = WaveUsageAnalyzer.Dependence(hlsl);
         bool lds = pin == Wave64 && hlsl.Contains(GroupsharedLds, StringComparison.Ordinal);
-        bool sharesLds = lds && groupThreads is > Wave32 and <= Wave64;
+        bool oneWave = pin == Wave64 && groupThreads is > Wave32 and <= Wave64;
+        bool sharesLds = lds && oneWave;
         bool aggregatesWaves = countsWaves && lds && groupThreads > Wave64 && WaveAggregatePattern().IsMatch(hlsl, entry);
+        bool wholeWave = countsWaves && oneWave && dependence != WaveDependence.Agnostic && NeedsWholeWave(hlsl, entry);
 
-        if (!sharesLds && !aggregatesWaves && dependence != WaveDependence.LaneIndexed && (dependence == WaveDependence.Agnostic || pin != Wave32))
+        if (!sharesLds && !aggregatesWaves && !wholeWave && dependence != WaveDependence.LaneIndexed && (dependence == WaveDependence.Agnostic || pin != Wave32))
         {
             return hlsl;
         }
 
         return hlsl.Insert(entry, $"[WaveSize({pin})]\n");
+    }
+
+    /// <summary>
+    /// A wave64 program whose group of 33 to 64 threads is one console wave: whether 32-lane hardware waves would give
+    /// other results, as it counts lanes or reads a ballot as an integer (each hardware wave sees only its half), or the
+    /// window analysis finds another reason (<see cref="WaveOps.NarrowerLine"/>; a branch on "any lane" that a half
+    /// without active lanes may not skip, a first-lane read of a value that differs between the halves).
+    /// </summary>
+    private static bool NeedsWholeWave(string hlsl, int entry)
+    {
+        return WholeWaveBitsPattern().IsMatch(hlsl, entry) || hlsl.AsSpan(0, entry).Contains(WaveOps.NarrowerPrefix, StringComparison.Ordinal);
     }
 
     private static int GroupThreads(ShaderProgram program)
@@ -232,6 +251,10 @@ public static partial class HlslTranslator
     /// <summary>A count of a wave's lanes (s_bcnt1 of a lane mask) or a lane's rank in a mask (v_mbcnt).</summary>
     [GeneratedRegex(@"\bvw_count\(|\bvw_lane\(\) < 32 \?")]
     private static partial Regex WaveAggregatePattern();
+
+    /// <summary>A count of a wave's lanes or a ballot read as an integer.</summary>
+    [GeneratedRegex(@"\b(?:vw_count|vw_ballot)\(")]
+    private static partial Regex WholeWaveBitsPattern();
 
     [GeneratedRegex(@"\b(vw_read|vw_ballot|vw_any|vw_count|readfirstlane)\(")]
     private static partial Regex GroupWaveCallPattern();

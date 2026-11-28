@@ -39,10 +39,16 @@ internal static class WaveOps
         return $"// program wave {wave}; console results on hardware waves >= {floor} lanes";
     }
 
-    /// <summary>The second header line of a mesh program that needs its whole console wave: the first reason found.</summary>
+    /// <summary>The start of <see cref="NarrowerLine"/>.</summary>
+    public const string NarrowerPrefix = "// narrower hardware waves differ: ";
+
+    /// <summary>
+    /// The header line of a mesh program that needs its whole console wave, or of a wave64 compute program that 32-lane
+    /// hardware waves would give other results: the first reason found.
+    /// </summary>
     public static string NarrowerLine(string reason)
     {
-        return $"// narrower hardware waves differ: {reason}";
+        return NarrowerPrefix + reason;
     }
 
     /// <summary>The second header line of a fast-waves mesh program (TranslationOptions.FastWaves): approximate below its console wave, and why.</summary>

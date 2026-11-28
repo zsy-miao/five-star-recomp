@@ -17,9 +17,20 @@ internal sealed class StatementTransfer
         _threads = threads;
     }
 
+    // Compute: braces still open of a compound guarded by EXEC (an atomic continues its guard on the next line).
+    private int _guardDepth;
+
     /// <summary>Applies one statement; null, or why its effect may not be the console's.</summary>
     public string? Apply(WindowStatement statement)
     {
+        var guarded = statement.IsGuarded;
+
+        if (_state.Compute)
+        {
+            guarded |= _guardDepth > 0 || statement.IsActiveGuarded;
+            _guardDepth = _guardDepth > 0 || statement.IsActiveGuarded ? Math.Max(0, _guardDepth + statement.OpenBraces) : 0;
+        }
+
         if (statement.Parts.Count > 0)
         {
             // A compound of assignments (the halves of a 64-bit result): each keeps the facts an assignment keeps.
@@ -33,7 +44,7 @@ internal sealed class StatementTransfer
 
         if (statement.Kind is StatementKind.Effect or StatementKind.Other)
         {
-            return Opaque(statement);
+            return Opaque(statement, guarded);
         }
 
         if (statement.Kind == StatementKind.Guarded)
@@ -139,13 +150,13 @@ internal sealed class StatementTransfer
     /// not an effect (a resource query, a load chosen by a class switch) assigns is uniform when everything it reads
     /// is, as an assignment's value; an effect's results (an atomic's old value) are each lane's own.
     /// </summary>
-    private string? Opaque(WindowStatement statement)
+    private string? Opaque(WindowStatement statement, bool isGuarded)
     {
         var calls = statement.Calls.Where(call => !statement.IsAllocation || call != AllocationProbe).ToList();
         var window = calls.Any(call => ValueRules.IsWindowCall(call, _state));
         var exact = ValueRules.IsExact(statement.Reads, calls, _state);
         var held = !window && statement.Reads.All(name => _state.Get(name).IsHeld);
-        var guardedHeld = statement.IsGuarded && _state.Get(WindowNames.Active).IsExact && held;
+        var guardedHeld = isGuarded && _state.Get(WindowNames.Active).IsExact && held;
         var (uniform, allUniform) = (false, false);
 
         string? reason = null;
@@ -161,7 +172,7 @@ internal sealed class StatementTransfer
 
             // A guarded write leaves the inactive lanes' values: equal on all lanes only when all are active.
             // A switch with if (active) inside each case is guarded too.
-            var guarded = statement.IsGuarded || statement.Reads.Contains(WindowNames.Active);
+            var guarded = isGuarded || statement.Reads.Contains(WindowNames.Active);
             allUniform = uniform && (!guarded || _state.Get(WindowNames.Active).Full)
                 && statement.Reads.All(name => _state.Get(name).AllUniform == ValueFact.AllBits);
         }

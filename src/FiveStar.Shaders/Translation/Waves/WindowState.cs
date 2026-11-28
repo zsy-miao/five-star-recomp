@@ -20,18 +20,25 @@ internal sealed class WindowState
         _facts = new Dictionary<string, ValueFact>(StringComparer.Ordinal);
     }
 
-    private WindowState(Dictionary<string, ValueFact> facts, bool allocated, bool phaseTwo, bool fastWaves)
+    private WindowState(Dictionary<string, ValueFact> facts, bool allocated, bool phaseTwo, bool fastWaves, bool compute)
     {
         _facts = new Dictionary<string, ValueFact>(facts, StringComparer.Ordinal);
         Allocated = allocated;
         PhaseTwo = phaseTwo;
         FastWaves = fastWaves;
+        Compute = compute;
     }
 
     /// <summary>
     /// Fast waves (TranslationOptions.FastWaves): each hardware wave's <c>readfirstlane</c> is taken for its console wave's.
     /// </summary>
     public bool FastWaves { get; init; }
+
+    /// <summary>
+    /// A compute program's windows (WindowAnalysis.Compute): a statement guarded by EXEC in a compound
+    /// (<see cref="WindowStatement.IsActiveGuarded"/>) runs only on active lanes, as one under <c>if (active)</c>.
+    /// </summary>
+    public bool Compute { get; init; }
 
     /// <summary>GS_ALLOC_REQ ran on every path here.</summary>
     public bool Allocated { get; set; }
@@ -60,12 +67,12 @@ internal sealed class WindowState
     /// <summary>The same facts read without fast waves.</summary>
     public WindowState Strict()
     {
-        return new WindowState(_facts, Allocated, PhaseTwo, false);
+        return new WindowState(_facts, Allocated, PhaseTwo, false, Compute);
     }
 
     public WindowState Clone()
     {
-        return new WindowState(_facts, Allocated, PhaseTwo, FastWaves);
+        return new WindowState(_facts, Allocated, PhaseTwo, FastWaves, Compute);
     }
 
     /// <summary>Weakens this state to what also holds in <paramref name="other"/>; true when anything changed.</summary>

@@ -8,8 +8,8 @@ namespace FiveStar.Shaders.Translation.Waves;
 /// <summary>The translated blocks as a graph, with the variables live on entry to each block.</summary>
 internal sealed class WindowGraph
 {
-    // The node every End block passes control to.
-    private const int ProgramEnd = int.MinValue;
+    /// <summary>The node every End block passes control to (a join where paths meet only at the end).</summary>
+    public const int ProgramEnd = int.MinValue;
 
     private readonly Dictionary<int, WindowBlock> _blocks = [];
     private readonly Dictionary<int, HashSet<string>> _liveIn = [];

@@ -428,6 +428,9 @@ void PtrStoreN(uint lo, uint hi, uint4 v, uint n) {
 // exchanges through groupshared memory with a barrier, so it is right on any hardware wave, but every thread of the
 // group must reach every operation: the translated control flow is group-uniform because each branch condition is
 // one of these operations, and the translator rejects programs that call one under a per-lane condition.
+// VW_COMPUTE_LANES (compute, wave64, not pinned): the lane number comes from SV_GroupIndex (g_vw_lane = in_gi & 63, a
+// console wave being 64 consecutive threads) and ballots put a narrower hardware wave's bits at those lanes; any, count
+// and readfirstlane stay the hardware wave's own. Lane numbers are then the console's on any hardware wave.
 #ifndef VW_WAVE
 #define VW_WAVE 64
 #endif
@@ -440,7 +443,10 @@ void PtrStoreN(uint lo, uint hi, uint4 v, uint n) {
 #ifndef VW_GROUP_WAVE
 #define VW_GROUP_WAVE 0
 #endif
-#if VW_GROUP_LANES || VW_GROUP_WAVE
+#ifndef VW_COMPUTE_LANES
+#define VW_COMPUTE_LANES 0
+#endif
+#if VW_GROUP_LANES || VW_GROUP_WAVE || VW_COMPUTE_LANES
 static uint g_vw_lane;
 #endif
 #if VW_GROUP_WAVE
@@ -474,7 +480,7 @@ uint2 vw_group_ballot(bool c) {
 #endif
 
 uint vw_lane() {
-#if VW_GROUP_LANES || VW_GROUP_WAVE
+#if VW_GROUP_LANES || VW_GROUP_WAVE || VW_COMPUTE_LANES
     return g_vw_lane;
 #elif VW_EMULATE
     return WaveGetLaneIndex() & (VW_WAVE - 1u);
@@ -520,6 +526,13 @@ uint2 vw_ballot(bool c) {   // lane mask in program lanes (y = lanes 32..63)
     return vw_group_ballot(c);
 #endif
     uint4 b = WaveActiveBallot(c);
+#if VW_COMPUTE_LANES && !VW_EMULATE && !VW_GROUP_WAVE
+    // A narrower hardware wave holds program lanes s .. s + WaveGetLaneCount() - 1 (all its bits are in b.x).
+    if (WaveGetLaneCount() >= VW_WAVE) return b.xy;
+    uint s = g_vw_lane - WaveGetLaneIndex();
+    if (s == 0u) return uint2(b.x, 0u);
+    return s >= 32u ? uint2(0u, b.x << (s - 32u)) : uint2(b.x << s, b.x >> (32u - s));
+#endif
 #if VW_EMULATE
     if (!VW_GROUP_LANES && WaveGetLaneCount() <= VW_WAVE) return b.xy;
     uint o = vw_origin();
