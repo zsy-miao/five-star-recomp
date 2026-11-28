@@ -961,7 +961,7 @@ internal sealed unsafe class StandInPipelines
         _kinds[(nint)standIn] = kind;
         string classified = names ?? what;
         bool essential = kind != HeldKind && EssentialPipelines.Matches(classified);
-        bool lighting = kind != HeldKind && !essential && EssentialPipelines.IsLighting(classified);
+        bool lighting = kind != HeldKind && !essential && EssentialPipelines.WaitsLong(classified);
 
         lock (_gate)
         {

@@ -12,7 +12,8 @@ namespace FiveStar.Loader.Shims.D3D12X.Pipelines;
 /// pipeline on the spot and waits up to <see cref="Limit"/>, outside every first-use budget (<see cref="StandInPipelines"/>).
 /// Lighting (<see cref="Lighting"/>, on unless <c>--no-lighting-waits</c>): the cascade shadows, shadow masks, tiled
 /// lighting, TL_PS, exposure, bloom and tone map wait up to <see cref="LightingLimit"/>. Which of them were stand-ins
-/// decided the frame: w120 skipped the main cascade draw and washed out, w119 did not.
+/// decided the frame: w120 skipped the main cascade draw and washed out, w119 did not. One-shot passes
+/// (<see cref="IsOneShot"/>) wait as long, whatever <c>--no-lighting-waits</c> says: their result is never redone.
 /// </summary>
 internal static class EssentialPipelines
 {
@@ -30,6 +31,15 @@ internal static class EssentialPipelines
         @"CascadeShadows_draw|shadowmask~|deferred_tiled~|tiled_lighting~|TL_PS_|avgLuminanceCompute~|PS_CalculateExposure|PS_ResetExposure|Bloom|ToneMap",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+    /// <summary>
+    /// One-shot passes: the game runs them once and keeps the result, so work skipped while a stand-in is lost for the
+    /// whole boot. The ped decoration bake (BakeDecorations) and the runtime BC compressors (texturecompression~): w454
+    /// first used a bake pipeline at present 724 still unbuilt, and w452 skipped 10 dispatches of CS_CompressBC7Mip0.
+    /// </summary>
+    private static readonly Regex OneShotPattern = new(
+        @"BakeDecorations|texturecompression~",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
     /// <summary>Whether the lighting pipelines wait at first use (off with <c>--no-lighting-waits</c>).</summary>
     public static bool Lighting { get; set; } = true;
 
@@ -43,6 +53,18 @@ internal static class EssentialPipelines
     public static bool IsLighting(string name)
     {
         return Lighting && Named(name, LightingPattern);
+    }
+
+    /// <summary>Whether a pipeline named by its programs is a one-shot pass (<see cref="OneShotPattern"/>); waited for always.</summary>
+    public static bool IsOneShot(string name)
+    {
+        return Named(name, OneShotPattern);
+    }
+
+    /// <summary>Whether a first use waits up to <see cref="LightingLimit"/>: the lighting chain and the one-shot passes.</summary>
+    public static bool WaitsLong(string name)
+    {
+        return IsLighting(name) || IsOneShot(name);
     }
 
     private static bool Named(string name, Regex pattern)
