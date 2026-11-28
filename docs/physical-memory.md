@@ -355,7 +355,10 @@ Made but not working yet: the game's committed write-combined memory (the 2.2 Gi
 heap lands at the game's address on the game's own device (133 holds, 11 ms), and the device hangs about 25 s into the
 boot (DXGI_ERROR_DEVICE_HUNG in w485 and w487; DRED: no page fault, the texture uploader's next list not begun, every
 list of the game's queue done but one with no draw or dispatch). lane-drvheap's driver heap at the same GPU address
-died the same way 20 s in. Not yet: write-combined XMem frames (the 1.6 GiB
+died the same way 20 s in. In w489 the one buffer copy into the heap (68 bytes from a buffer over XMem pages) was
+recorded right before the removal, but the same copy (sizes, offsets, a 2.2 GiB upload heap, a buffer over an imported
+section view) completes standalone, as do copies within one such buffer, copies to and from imported memory and marker
+writes the CPU reads back through the BAR. Parked until the cause is found. Not yet: write-combined XMem frames (the 1.6 GiB
 range, the GPU pool's pieces), which need the page store to give such a reservation's frames from a GPU upload heap
 mapped at the reservation (in w481 each of its frames was mapped once).
 

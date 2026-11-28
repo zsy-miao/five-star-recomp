@@ -35,8 +35,10 @@ internal static class TextureRefreshStats
     /// <summary>An upload (detile, record and submit) that started at <paramref name="start"/>, of <paramref name="bytes"/> bytes of memory.</summary>
     public static void AddUpload(long start, ulong bytes)
     {
-        Interlocked.Add(ref _uploadTicks, Stopwatch.GetTimestamp() - start);
+        long ticks = Stopwatch.GetTimestamp() - start;
+        Interlocked.Add(ref _uploadTicks, ticks);
         Interlocked.Add(ref _bytesUploaded, (long)bytes);
+        TextureUploadFrames.Add(ticks, bytes);
     }
 
     /// <summary>A submission waited for refreshes from <paramref name="start"/>.</summary>
