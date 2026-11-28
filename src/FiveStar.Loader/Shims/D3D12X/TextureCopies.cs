@@ -63,6 +63,7 @@ internal static unsafe class TextureCopies
             }
 
             GpuBreadcrumbs.Before(self, RecordedCommand.CopyBuffer);
+            BarHeapMemory.Copy("CopyMemory", to.Resource, destination - to.GameAddress, from.Resource, source - from.GameAddress, bytes);
             nint inner = self->Inner;
             var copy = (delegate* unmanaged<nint, nint, ulong, nint, ulong, ulong, void>)ComObject.Slot(inner, DesktopCopyBufferRegion);
             copy(inner, to.Resource, destination - to.GameAddress, from.Resource, source - from.GameAddress, bytes);

@@ -45,6 +45,9 @@ internal sealed unsafe class BarHeapMemory
 
     private const int MebibyteShift = 20;
 
+    /// <summary>Copies touching a GPU upload heap logged in full.</summary>
+    private const long LoggedCopies = 64;
+
     private static readonly Guid HeapIid = new("6b3b2502-6e51-45b3-90ee-9884265e8df3");
     private static readonly Guid ResourceIid = new("696442be-a72e-4059-bc79-5b5c98040fad");
 
@@ -54,6 +57,8 @@ internal sealed unsafe class BarHeapMemory
     private readonly LoaderLog _log;
     private long _bytes;
     private (nint Base, ulong Bytes)[] _ranges = [];
+    private nint[] _buffers = [];
+    private long _copies;
 
     /// <summary><paramref name="device"/> gives the desktop device, making it when the game has not yet; 0 when there is none.</summary>
     public BarHeapMemory(Func<nint> device, LoaderLog log)
@@ -115,6 +120,57 @@ internal sealed unsafe class BarHeapMemory
     }
 
     /// <summary>
+    /// A buffer copy the lists record: the first <see cref="LoggedCopies"/> that read or write a GPU upload heap's buffer
+    /// are logged with both sides (w488's device hang stopped at such a copy), then their count at every power of two.
+    /// </summary>
+    [HotPath]
+    public static void Copy(string kind, nint destination, ulong destinationOffset, nint source, ulong sourceOffset, ulong bytes)
+    {
+        var active = Active;
+
+        if (active is null || (!active.IsBuffer(destination) && !active.IsBuffer(source)))
+        {
+            return;
+        }
+
+        long count = Interlocked.Increment(ref active._copies);
+
+        if (count <= LoggedCopies || (count & (count - 1)) == 0)
+        {
+            active.LogCopy(count, kind, destination, destinationOffset, source, sourceOffset, bytes);
+        }
+    }
+
+    private void LogCopy(long count, string kind, nint destination, ulong destinationOffset, nint source, ulong sourceOffset, ulong bytes)
+    {
+        _log.Info($"  [d3d12_xs] --bar-graphics-memory: copy {count} ({kind}): 0x{bytes:x} bytes from 0x{source:x}+0x{sourceOffset:x}{Side(source)} to 0x{destination:x}+0x{destinationOffset:x}{Side(destination)}");
+    }
+
+    private string Side(nint resource)
+    {
+        if (IsBuffer(resource))
+        {
+            return " (the GPU upload heap)";
+        }
+
+        return string.Empty;
+    }
+
+    [HotPath]
+    private bool IsBuffer(nint resource)
+    {
+        foreach (var buffer in Volatile.Read(ref _buffers))
+        {
+            if (buffer == resource)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// <paramref name="size"/> zeroed bytes on a 4 GiB line in a GPU upload heap; 0 when the allocation is too small, there
     /// is no device or no GPU upload heaps, the driver refuses or its mapping lands elsewhere: the caller then allocates as
     /// before.
@@ -159,6 +215,7 @@ internal sealed unsafe class BarHeapMemory
 
             _heaps[target] = (buffer, bytes);
             Volatile.Write(ref _ranges, [.. _heaps.Select(h => (h.Key, h.Value.Bytes))]);
+            Volatile.Write(ref _buffers, [.. _heaps.Values.Select(h => h.Buffer)]);
             Interlocked.Add(ref _bytes, (long)bytes);
             _log.Info($"  [d3d12_xs] --bar-graphics-memory: {bytes >> MebibyteShift} MiB of write-combined graphics memory at 0x{target:x} live in video memory (a GPU upload heap mapped there; {holds} holds, {watch.ElapsedMilliseconds} ms; device 0x{device:x})");
 

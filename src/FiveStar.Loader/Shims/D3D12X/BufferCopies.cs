@@ -35,6 +35,7 @@ internal static unsafe class BufferCopies
             nint desktopDestination = Desktop(destination, ref destinationOffset);
             nint desktopSource = Desktop(source, ref sourceOffset);
             GpuBreadcrumbs.Before(self, RecordedCommand.CopyBuffer);
+            BarHeapMemory.Copy("CopyBufferRegion", desktopDestination, destinationOffset, desktopSource, sourceOffset, bytes);
 
             if (NullAddressCheck.DropsCopy(self, desktopDestination, destinationOffset, desktopSource, sourceOffset, bytes))
             {

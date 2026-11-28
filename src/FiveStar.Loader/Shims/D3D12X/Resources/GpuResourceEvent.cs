@@ -158,4 +158,7 @@ internal enum GpuResourceEvent
 
     /// <summary>A CPU-mapped texture outside XMem pages that write watch saw unwritten since the last frame check: not read.</summary>
     WatchedUnwritten,
+
+    /// <summary>A partial refresh held back to the next frame: the texture was already uploaded in this one (<c>--texture-convert-once</c>).</summary>
+    UploadDeferred,
 }

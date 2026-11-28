@@ -39,6 +39,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
     private readonly GpuTextures _textures;
     private readonly GameMemorySource _source;
     private readonly ConcurrentDictionary<GpuTexture, byte> _marked = new();
+    private readonly ConcurrentDictionary<GpuTexture, byte> _deferred = new();
     private readonly AutoResetEvent _signal = new(false);
     private readonly ManualResetEventSlim _idle = new(true);
     private readonly object _startGate = new();
@@ -219,7 +220,38 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
     private void Drain(nint device)
     {
         // On SettleThreads threads: reading, hashing and detiling run outside the uploader's lock.
-        Parallel.ForEach(_marked.Keys, new ParallelOptions { MaxDegreeOfParallelism = SettleThreads }, texture => Take(device, texture));
+        Parallel.ForEach(_marked.Keys, new ParallelOptions { MaxDegreeOfParallelism = SettleThreads }, texture => TakeOrDefer(device, texture));
+    }
+
+    /// <summary>
+    /// <c>--texture-convert-once</c>: a texture already uploaded by a partial refresh this frame waits for the next one,
+    /// its marks kept, so a stream written in chunks costs one upload a frame (w486 made 21,800 partial uploads of a
+    /// texture already uploaded that frame). The frame check puts them back (<see cref="NextFrame"/>).
+    /// </summary>
+    private void TakeOrDefer(nint device, GpuTexture texture)
+    {
+        if (TextureConversion.Active is not null && texture.UploadedFrame == TextureRefreshCauses.CurrentFrame && _marked.TryRemove(texture, out _))
+        {
+            Interlocked.Decrement(ref _queued);
+            _deferred.TryAdd(texture, 0);
+            _textures.Counters.Add(GpuResourceEvent.UploadDeferred);
+
+            return;
+        }
+
+        Take(device, texture);
+    }
+
+    /// <summary>A new frame: the textures held back for having been uploaded in the last one are queued again.</summary>
+    public void NextFrame()
+    {
+        foreach (var texture in _deferred.Keys)
+        {
+            if (_deferred.TryRemove(texture, out _))
+            {
+                Add(texture);
+            }
+        }
     }
 
     /// <summary>Refreshes <paramref name="texture"/> if it is still queued; it counts as in progress before it leaves the queue.</summary>

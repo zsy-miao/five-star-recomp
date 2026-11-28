@@ -819,6 +819,7 @@ internal sealed unsafe class GpuTextures : IDisposable
         // submission. On the refresh worker they were read while the decoder wrote the next frame, and a Bink video
         // showed a band of another frame across it.
         TextureRefreshCauses.Frame(frame);
+        Writes.NextFrame();
 
         foreach (var texture in textures)
         {

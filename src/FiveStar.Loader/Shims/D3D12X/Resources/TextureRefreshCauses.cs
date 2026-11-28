@@ -34,6 +34,9 @@ internal static class TextureRefreshCauses
     private static long _repeats;
     private static long _frame;
 
+    /// <summary>The present count <see cref="Frame"/> set last.</summary>
+    public static long CurrentFrame => Volatile.Read(ref _frame);
+
     /// <summary>The present count, for repeats; set once a frame.</summary>
     public static void Frame(long frame)
     {
