@@ -1040,6 +1040,10 @@ internal sealed class CommandLineParser
                 _options.TextureConvertOnce = true;
 
                 return true;
+            case "--no-texture-convert-once":
+                _options.TextureConvertOnce = false;
+
+                return true;
             case "--bar-graphics-memory":
                 _options.BarGraphicsMemory = true;
 

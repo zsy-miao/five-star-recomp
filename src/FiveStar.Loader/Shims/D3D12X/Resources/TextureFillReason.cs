@@ -9,7 +9,7 @@ internal enum TextureFillReason
     /// <summary>Converted once: refreshed only when a write is reported or guarded.</summary>
     Converted,
 
-    /// <summary><c>--texture-convert-once</c> is off.</summary>
+    /// <summary>Convert-once is off (<c>--no-texture-convert-once</c>).</summary>
     Off,
 
     /// <summary>The GPU writes the texture (render target, depth, UAV) or copied into it: never filled from memory.</summary>

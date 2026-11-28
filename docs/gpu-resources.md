@@ -220,7 +220,7 @@ flowchart LR
 
 ### Converted once
 
-`--texture-convert-once` (`TextureConversion`, off by default) replaces the view check for read-only textures over XMem
+Convert-once (`TextureConversion`, on by default; `--no-texture-convert-once` turns it off) replaces the view check for read-only textures over XMem
 pages. A texture is either converted (filled when made, refreshed only when a write is reported or caught) or polled
 (the paths above), and the class decides every change with a reason (`TextureFillReason`). The writes it follows:
 
@@ -245,7 +245,7 @@ pages. A texture is either converted (filled when made, refreshed only when a wr
 
 - **CPU-mapped textures outside XMem pages** (a glyph cache, small tables) are read at the frame check only when write
   watch saw a page of them written since the last check (`WatchedUnwritten` otherwise): the game's commits are made
-  with MEM_WRITE_WATCH with the option, and textures sharing a page are asked in one read-and-reset of their pages.
+  with MEM_WRITE_WATCH while convert-once is on, and textures sharing a page are asked in one read-and-reset of their pages.
 - **One upload a frame**: a partial refresh of a texture already uploaded by one in this frame waits for the next,
   its marks kept (`UploadDeferred`), so a stream written in chunks costs one upload a frame.
 

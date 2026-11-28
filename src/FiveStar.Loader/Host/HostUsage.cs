@@ -261,9 +261,10 @@ internal static class HostUsage
                                  30 s and at the end (fivestar memory census <file> prints it; docs/physical-memory.md)
           --memory-census-guards <n>  with it, one mapped XMem page in n is guarded at a time to see CPU reads and
                                  writes (default 64; 0 none)
-          --texture-convert-once  read-only textures over XMem pages are converted when made and when their memory
-                                 is written (DirectStorage, page maps, CPU writes caught by write guards), not checked
-                                 at every view; a sampled self-check makes a texture whose bytes changed unseen polled
+          --no-texture-convert-once  read-only textures over XMem pages are checked at every view again; by default
+                                 they are converted when made and when their memory is written (DirectStorage, page
+                                 maps, CPU writes caught by write guards), and a sampled self-check makes a texture
+                                 whose bytes changed unseen polled
           --texture-state-dump <file>@<present>  every texture's state (converted, or why polled) at that present
           --bar-graphics-memory  graphics memory the game commits write-combined (its 2.2 GiB graphics heap) lives in
                                  video memory the CPU writes through the resizable BAR, mapped at the game's address

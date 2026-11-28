@@ -9,8 +9,8 @@ using FiveStar.Loader.Memory;
 namespace FiveStar.Loader.Shims.D3D12X.Resources;
 
 /// <summary>
-/// <c>--texture-convert-once</c>: a read-only texture over XMem pages is converted from the game's bytes when it is
-/// made and again only when its memory is written, instead of being read and hashed at every view (about 1.5 to 2.6 GB
+/// Convert-once (on by default, <c>--no-texture-convert-once</c> turns it off): a read-only texture over XMem pages is
+/// converted from the game's bytes when it is made and again only when its memory is written, instead of being read and hashed at every view (about 1.5 to 2.6 GB
 /// a 30 s window while the world loads, w481). The writes it is told of: DirectStorage requests (at every address
 /// their frames are mapped at, <see cref="XMemPhysicalMemory.ReportEveryMapping"/>), pages mapped under it, and CPU
 /// writes, caught by write guards on its pages (<see cref="WriteGuards"/>: armed before each read of its bytes, so a
@@ -50,7 +50,7 @@ internal sealed class TextureConversion
         _log = log;
     }
 
-    /// <summary>Whether textures are converted once (<c>--texture-convert-once</c>, off by default).</summary>
+    /// <summary>Whether textures are converted once (on by default; <c>--no-texture-convert-once</c> turns it off).</summary>
     public static bool Enabled { get; set; }
 
     /// <summary>The conversion of the runtime's textures, for the GPU-write hooks; null when off.</summary>
@@ -63,7 +63,7 @@ internal sealed class TextureConversion
         {
             Active = this;
             XMemPhysicalMemory.ReportEveryMapping = true;
-            _log.Info("  [texture fill] --texture-convert-once: read-only textures over XMem pages are converted when made and when their memory is written; views no longer check them");
+            _log.Info("  [texture fill] convert-once (--no-texture-convert-once turns it off): read-only textures over XMem pages are converted when made and when their memory is written; views no longer check them");
         }
     }
 

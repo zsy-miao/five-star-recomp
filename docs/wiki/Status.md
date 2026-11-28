@@ -34,7 +34,10 @@ GTA VI does not run yet. Updated 28 November 2026.
 - **Speed:** a world frame takes about 170-260 ms (260 with character bodies drawn). The GPU waits at barriers more than
   it computes: replayed alone the heaviest passes take microseconds. Batching the indirect-argument clamps saved
   about 25% of GPU time per frame in a matched scene and is on by default (`--no-indirect-batch` turns it off).
-  Game memory in video memory gains little (measured).
+  Game memory in video memory gains little (measured). Textures are now converted once by default (28 November):
+  a texture is converted when made and again only when its memory is written, instead of being re-read at every
+  use, which cut the texture bytes read on the way to the first world prompt from 132 to 74 GB with the same picture
+  (`--no-texture-convert-once` turns it off).
 - **Frozen PROLOGUE card: fixed (27 November).** A translator bug made one cascade-shadow compute program write its
   lists over the start of a graphics heap, which holds the quad the final composite draws. With the fix the game
   shows the prologue yard as live 3D past the card, still wrongly lit.

@@ -522,8 +522,8 @@ internal sealed record HostOptions
     /// <summary>With the census, one mapped XMem page in this many is guarded at a time (<c>--memory-census-guards</c>); 0 guards none.</summary>
     public int MemoryCensusGuards { get; set; } = Memory.CensusGuards.DefaultStride;
 
-    /// <summary>Read-only textures over XMem pages are converted once and refreshed only at reported or guarded writes (<c>--texture-convert-once</c>).</summary>
-    public bool TextureConvertOnce { get; set; }
+    /// <summary>Read-only textures over XMem pages are converted once and refreshed only at reported or guarded writes (on by default; <c>--no-texture-convert-once</c> turns it off).</summary>
+    public bool TextureConvertOnce { get; set; } = true;
 
     /// <summary>Write-combined graphics memory the game commits lives in GPU upload heaps at its address (<c>--bar-graphics-memory</c>).</summary>
     public bool BarGraphicsMemory { get; set; }
