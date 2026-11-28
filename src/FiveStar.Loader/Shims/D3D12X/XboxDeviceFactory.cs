@@ -60,6 +60,7 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
 
         MemorySource = new GameMemorySource(memory);
         Textures = new GpuTextures(MemorySource, Descriptions, log);
+        Textures.Conversion.Activate();
 
         SectionHeaps = new SectionHeaps(log);
         Binding.VramTwins.Log = log;

@@ -218,6 +218,35 @@ flowchart LR
   every byte must be committed and readable: an allocation committed in full answers at once (no VirtualQuery,
   which takes 4 ms in the game's heap). Anything else gets no texture.
 
+### Converted once
+
+`--texture-convert-once` (`TextureConversion`, off by default) replaces the view check for read-only textures over XMem
+pages. A texture is either converted (filled when made, refreshed only when a write is reported or caught) or polled
+(the paths above), and the class decides every change with a reason (`TextureFillReason`). The writes it follows:
+
+- **DirectStorage**: a write into a frame is reported at every address the frame is mapped at (before, only the last).
+  In w481's census 4,264 of the 4,265 blocks whose texture bytes changed unreported had been written by DirectStorage,
+  and its guards saw no game CPU write in 382 of the 383 that were guarded.
+- **Pages mapped** under the texture, as before.
+- **CPU writes**: write guards (`WriteGuards`). Each page of the texture is made read-only at its game address (a second
+  view of a section whose store view the GPU imports: VirtualProtect works there and the GPU is unaffected) before its
+  bytes are read. The first write raises an access violation that a native stub at the head of the fault handler
+  takes: it clears the page's bit in a bitmap, notes it, makes the page read-write and continues. Drains (at every
+  submission and on the refresh worker) arm the page again before marking it written, so a later write faults again
+  and one in between is in the bytes the refresh reads. Reads cost nothing. In w481 the game's CPU wrote 133 of
+  32,465 guarded texture blocks.
+
+Polled instead: textures in memory the game commits itself (imported in place, where VirtualProtect is refused), CPU-
+mapped textures (checked every frame anyway), GPU-written ones, those a GPU write the lists name reaches (a copy, a UAV
+view, a bottom-of-pipe write), one with a page it cannot guard, and one the self-check catches twice. The self-check reads
+16 pages of converted textures every 50 ms or less (round robin) on the refresh worker and compares them with their
+hashes at upload: new bytes with no write waiting refresh the texture and make it suspect; a suspect one found so again
+is polled. `--texture-state-dump <file>@<present>` writes every texture's state.
+
+Limits: a kernel write into a guarded page (a ReadFile into it) fails instead of faulting; none is known to reach texture
+memory (DirectStorage writes through the store's views). A frame the game maps at several addresses is guarded where
+textures are.
+
 ### Trade-offs and limits
 
 - Change detection is explicit (creation, slot 70, a frame check of mapped textures), not watched: `MEM_WRITE_WATCH` does not apply to mapped

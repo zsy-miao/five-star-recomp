@@ -23,6 +23,9 @@ internal sealed unsafe class GameMemorySource
         _memory = memory;
     }
 
+    /// <summary>The XMem pages this source reads.</summary>
+    public XMemPhysicalMemory Memory => _memory;
+
     /// <summary>A CPU pointer to <paramref name="size"/> readable bytes at console GPU address <paramref name="address"/>, or null.</summary>
     [HotPath]
     public byte* Find(ulong address, ulong size)

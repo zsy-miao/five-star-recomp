@@ -80,6 +80,30 @@ internal sealed class GpuTexture
     /// </summary>
     public long UnmappedCharge;
 
+    /// <summary>
+    /// Converted once (refreshed only at reported or guarded writes), or why it is polled (<see cref="TextureConversion"/>
+    /// decides every change).
+    /// </summary>
+    public volatile TextureFillReason Fill = TextureFillReason.Off;
+
+    /// <summary>Whether the self-check found its bytes changed once with nothing reported; a second time makes it polled.</summary>
+    public volatile bool Suspect;
+
+    /// <summary>Whether it is converted once.</summary>
+    public bool Converted => Fill == TextureFillReason.Converted;
+
+    /// <summary>Whether pages are marked written and wait for a refresh.</summary>
+    public bool HasDirty
+    {
+        get
+        {
+            lock (_dirtyGate)
+            {
+                return _dirty is not null;
+            }
+        }
+    }
+
     /// <summary>The frame (present count) a slot-70 view last queued the check of the texture's pages; long.MinValue for none.</summary>
     public long ViewCheckedFrame = long.MinValue;
 
@@ -162,6 +186,18 @@ internal sealed class GpuTexture
             _reported = null;
 
             return reported;
+        }
+    }
+
+    /// <summary>
+    /// Whether a reported write marked page <paramref name="page"/> since the last <see cref="TakeReported"/>: one that
+    /// came while a refresh read the page (w481's census counted those as unreported).
+    /// </summary>
+    public bool ReportedNow(int page)
+    {
+        lock (_dirtyGate)
+        {
+            return IsSet(_reported, page);
         }
     }
 

@@ -29,6 +29,7 @@ internal static unsafe class BufferCopies
             ListSegments.Of(self)->Commands++;
             IndirectGather.Wrote(self, IndirectGatherMiss.AfterCopy);
             Memory.MemoryCensus.Gpu(GameAddress(destination, destinationOffset), bytes, write: true);
+            Resources.TextureConversion.GpuWrote(GameAddress(destination, destinationOffset), bytes);
             Memory.MemoryCensus.Gpu(GameAddress(source, sourceOffset), bytes, write: false);
 
             nint desktopDestination = Desktop(destination, ref destinationOffset);

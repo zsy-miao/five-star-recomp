@@ -81,6 +81,7 @@ internal sealed unsafe class GpuTextures : IDisposable
         _descriptions = descriptions;
         _log = log;
         Writes = new TextureRefreshWorker(this, source);
+        Conversion = new TextureConversion(this, source.Memory, log);
         ReleasedViews = new ReleasedTextureViews(Views, Counters, log);
 
         Registry.Releasing = Released;
@@ -89,6 +90,9 @@ internal sealed unsafe class GpuTextures : IDisposable
         Registry.Unviewing = Unviewing;
         Registry.Held = texture => Views.Of(texture).Count > 0;
     }
+
+    /// <summary>Which textures are converted once and which are polled (<c>--texture-convert-once</c>).</summary>
+    public TextureConversion Conversion { get; }
 
     /// <summary>The views of textures about to be released, written again first (<see cref="ReleasedTextureViews"/>).</summary>
     public ReleasedTextureViews ReleasedViews { get; }
@@ -131,6 +135,7 @@ internal sealed unsafe class GpuTextures : IDisposable
 
         bool gpuWritten = (description->Flags & GpuWrittenFlags) != 0;
         var texture = Register(address, description, desktop, desc.Format, state, gpuWritten);
+        Conversion.BeforeRead(texture);
         Refresh(device, texture);
         ZeroIfUnfilled(device, texture);
 
@@ -190,6 +195,7 @@ internal sealed unsafe class GpuTextures : IDisposable
             Counters.Add(GpuResourceEvent.ViewCreatedUnmapped);
         }
 
+        Conversion.BeforeRead(texture);
         Refresh(device, texture);
         ZeroIfUnfilled(device, texture);
 
@@ -207,6 +213,14 @@ internal sealed unsafe class GpuTextures : IDisposable
     {
         if (texture.GpuWritten || texture.CopiedInto || texture.Watched || texture.Layout.PlaneCount != 1)
         {
+            return;
+        }
+
+        // Converted once: its writes are reported or guarded, so a view has nothing to check.
+        if (texture.Converted)
+        {
+            Counters.Add(GpuResourceEvent.ViewCheckConverted);
+
             return;
         }
 
@@ -744,7 +758,24 @@ internal sealed unsafe class GpuTextures : IDisposable
             Volatile.Write(ref _watched, [.. _watched, texture]);
         }
 
+        Conversion.Demote(texture, TextureFillReason.Mapped);
         _log.Detail($"  [d3d12_xs] texture at 0x{address:x} mapped by the CPU: checked for new bytes every frame ({_watched.Length} such)");
+    }
+
+    /// <summary><c>--texture-state-dump &lt;file&gt;@&lt;present&gt;</c>: the texture states at that present, once.</summary>
+    public static (string Path, long Present)? StateDump { get; set; }
+
+    private void DumpStates(long frame)
+    {
+        var dump = StateDump;
+
+        if (dump is null || dump.Value.Present != frame)
+        {
+            return;
+        }
+
+        StateDump = null;
+        Conversion.Dump(dump.Value.Path, frame);
     }
 
     /// <summary>
@@ -762,6 +793,8 @@ internal sealed unsafe class GpuTextures : IDisposable
         AddressWatch.Sample(_source, _log, frame);
         Registry.Advance(frame);
         Placed.Trim();
+        DumpStates(frame);
+
         var textures = new List<GpuTexture>();
         int retired = 0;
 
@@ -826,6 +859,7 @@ internal sealed unsafe class GpuTextures : IDisposable
         XgLayoutBuilder.Build(ToXg(description), out var layout);
         var texture = new GpuTexture(address, *description, desktop, format, state, gpuWritten, layout);
         ((delegate* unmanaged<nint, uint>)ComObject.Slot(desktop, AddRefSlot))(desktop);
+        Conversion.Registered(texture);
         Registry.Register(texture);
         AddressWatch.Made(address, texture.Size, description->Width, description->Height, description->Format);
 

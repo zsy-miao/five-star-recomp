@@ -25,6 +25,9 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
 
     private const int BitsPerWord = 64;
 
+    /// <summary>The self-check's pages per wake of the worker (at most 20 a second when idle: about 20 MiB/s read).</summary>
+    private const int SelfCheckPages = 16;
+
     /// <summary>
     /// Threads a submission refreshes the queued textures on: half the logical processors, at least one. The game's
     /// thread waits for the whole queue there anyway, and reading, hashing and detiling a texture run outside the
@@ -43,6 +46,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
     private nint _device;
     private int _busy;
     private int _queued;
+    private long _lastSelfCheck;
     private volatile bool _stopping;
 
     public TextureRefreshWorker(GpuTextures textures, GameMemorySource source)
@@ -69,6 +73,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
     public void Settle(nint device)
     {
         Start(device);
+        _textures.Conversion.DrainGuards();
 
         if (!WaitAtSubmit)
         {
@@ -199,11 +204,14 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
         while (!_stopping)
         {
             _signal.WaitOne(IdleMilliseconds);
+            _textures.Conversion.DrainGuards();
 
             if (Volatile.Read(ref _queued) > 0)
             {
                 Drain(Volatile.Read(ref _device));
             }
+
+            SelfCheck(Volatile.Read(ref _device));
         }
     }
 
@@ -286,6 +294,8 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
 
         lock (texture.RefreshGate)
         {
+            // Converted once: its pages are armed before they are read, so a CPU write after the read faults and is seen.
+            _textures.Conversion.BeforeRead(texture);
             var dirty = texture.TakeDirty();
             var reported = texture.TakeReported();
 
@@ -336,7 +346,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
             any |= changed[page];
 
             // The memory census: bytes that changed though no write was reported (only a view check found them).
-            if (changed[page] && !GpuTexture.IsSet(reported, page))
+            if (changed[page] && !GpuTexture.IsSet(reported, page) && !texture.ReportedNow(page))
             {
                 Memory.MemoryCensus.Note(texture.Address + offset, 1, Formats.Memory.CensusCounter.Unreported);
             }
@@ -411,6 +421,94 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
         }
 
         return bytes;
+    }
+
+    /// <summary>
+    /// <c>--texture-convert-once</c>'s self-check, between the worker's drains: up to <see cref="SelfCheckPages"/> pages
+    /// of converted textures (round robin) read again and compared with what was uploaded. New bytes with nothing
+    /// reported or guarded refresh the texture and make it suspect; a suspect texture found so again is polled.
+    /// </summary>
+    private void SelfCheck(nint device)
+    {
+        var conversion = _textures.Conversion;
+
+        long now = Environment.TickCount64;
+
+        if (TextureConversion.Active is null || device == 0 || now - _lastSelfCheck < IdleMilliseconds)
+        {
+            return;
+        }
+
+        _lastSelfCheck = now;
+        int pages = 0;
+
+        while (pages < SelfCheckPages && conversion.NextToCheck() is GpuTexture texture)
+        {
+            pages += texture.Pages;
+
+            if (Stale(texture))
+            {
+                Suspected(texture);
+            }
+            else
+            {
+                texture.Suspect = false;
+                _textures.Counters.Add(GpuResourceEvent.SelfChecked);
+            }
+
+            conversion.Checked(texture);
+        }
+    }
+
+    /// <summary>Whether a page of the texture differs from its hash at the last upload, with no write waiting to refresh it.</summary>
+    private bool Stale(GpuTexture texture)
+    {
+        lock (texture.RefreshGate)
+        {
+            var hashes = texture.PageHashes;
+
+            if (hashes is null || texture.UploadedHash == 0 || texture.HasDirty)
+            {
+                return false;
+            }
+
+            byte* buffer = GpuTextures.CopyBuffer(texture.Size);
+
+            for (int page = 0; page < hashes.Length; page++)
+            {
+                ReadPage(texture, page, buffer);
+                var (offset, length) = PageRange(texture, page);
+
+                if (ContentHash.Of(buffer + offset, length) != hashes[page])
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>The self-check found new bytes: unless a write was reported meanwhile, refreshed and suspect, or polled when suspect already.</summary>
+    private void Suspected(GpuTexture texture)
+    {
+        _textures.Conversion.DrainGuards();
+
+        if (texture.HasDirty)
+        {
+            return;
+        }
+
+        _textures.Counters.Add(GpuResourceEvent.SelfCheckStale);
+
+        if (texture.Suspect)
+        {
+            _textures.Conversion.Demote(texture, TextureFillReason.SelfCheck);
+        }
+
+        texture.Suspect = true;
+        texture.MarkPages(0, texture.Size);
+        Add(texture);
     }
 
     /// <summary>Copies page <paramref name="page"/> of the texture's memory into its place in <paramref name="buffer"/> (zeros where nothing is readable).</summary>

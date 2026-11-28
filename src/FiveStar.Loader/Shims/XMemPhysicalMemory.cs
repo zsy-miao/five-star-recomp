@@ -28,6 +28,7 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
     private readonly XMemReservationTable _reservations = new();
     private readonly List<(nint Address, nuint Size)> _placeholders = [];
     private readonly System.Collections.Concurrent.ConcurrentDictionary<ulong, nint> _frameAddresses = new();
+    private readonly Dictionary<ulong, List<nint>> _mappings = [];
     private XMemReservation? _lastCpuReservation;
     private Action<nint, ulong, ulong>? _pageChanged;
     private Action<nint, ulong>? _written;
@@ -286,7 +287,11 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
             int length = (int)Math.Min((ulong)data.Length, PageSize - inPage);
             data[..length].CopyTo(new Span<byte>((void*)(chunk.Window + (nint)(pageOffset + inPage)), length));
 
-            if (_frameAddresses.TryGetValue(frames[index], out nint mapped))
+            if (ReportEveryMapping)
+            {
+                NoteFrameWritten(frames[index], inPage, (ulong)length);
+            }
+            else if (_frameAddresses.TryGetValue(frames[index], out nint mapped))
             {
                 Volatile.Read(ref _written)?.Invoke(mapped + (nint)inPage, (ulong)length);
             }
@@ -495,6 +500,11 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
     {
         nint page = (nint)((ulong)address & ~(PageSize - 1));
 
+        if (ReportEveryMapping)
+        {
+            NoteMapping(page, previous, frame);
+        }
+
         if (previous != 0)
         {
             _frameAddresses.TryRemove(new KeyValuePair<ulong, nint>(previous, page));
@@ -504,6 +514,75 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
         {
             _frameAddresses[frame] = page;
         }
+    }
+
+    /// <summary>
+    /// <c>--texture-convert-once</c>: a DirectStorage write into a frame is reported at every address the frame is mapped
+    /// at, not only the last one (a pool page may be mapped at several; textures over the others kept their old bytes:
+    /// most of w481's unreported texture changes were in pages DirectStorage wrote).
+    /// </summary>
+    public static bool ReportEveryMapping { get; set; }
+
+    private void NoteMapping(nint page, ulong previous, ulong frame)
+    {
+        lock (_mappings)
+        {
+            if (previous != 0 && _mappings.TryGetValue(previous, out var old))
+            {
+                old.Remove(page);
+
+                if (old.Count == 0)
+                {
+                    _mappings.Remove(previous);
+                }
+            }
+
+            if (frame == 0)
+            {
+                return;
+            }
+
+            if (!_mappings.TryGetValue(frame, out var pages))
+            {
+                pages = [];
+                _mappings[frame] = pages;
+            }
+
+            if (!pages.Contains(page))
+            {
+                pages.Add(page);
+            }
+        }
+    }
+
+    private void NoteFrameWritten(ulong frame, ulong inPage, ulong length)
+    {
+        nint[] pages;
+
+        lock (_mappings)
+        {
+            if (!_mappings.TryGetValue(frame, out var mapped))
+            {
+                return;
+            }
+
+            pages = [.. mapped];
+        }
+
+        var written = Volatile.Read(ref _written);
+
+        foreach (nint page in pages)
+        {
+            written?.Invoke(page + (nint)inPage, length);
+        }
+    }
+
+    /// <summary>Whether the page at <paramref name="address"/> is mapped read-write at that address (an XMem view the CPU may write).</summary>
+    public bool IsReadWriteView(nint address)
+    {
+        var reservation = _reservations.Find(address);
+
+        return reservation is not null && reservation.FrameAt(address) != 0 && reservation.ViewProtection == Win32Constants.PageReadWrite;
     }
 
     private void CoalesceIfWhole(nint address, ulong size)
