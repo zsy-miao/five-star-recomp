@@ -43,4 +43,7 @@ public sealed record ShaderConfig
 
     /// <summary>Header offset of the copy-shader program block of a geometry program.</summary>
     public int? CopyShaderBlock { get; init; }
+
+    /// <summary>A vertex or mesh program's output signature register per parameter export (<see cref="ParamTable"/>).</summary>
+    public IReadOnlyList<int>? ParamRegisters { get; init; }
 }

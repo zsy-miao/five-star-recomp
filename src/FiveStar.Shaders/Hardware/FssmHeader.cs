@@ -123,11 +123,11 @@ public static class FssmHeader
             case HardwareStage.Pixel:
                 return config with { Pixel = PixelBlock.Decode(program, config.UserSgprs ?? 0) };
             case HardwareStage.Vertex:
-                return config with { Vertex = VertexBlock.Decode(program, flags) };
+                return config with { Vertex = VertexBlock.Decode(program, flags), ParamRegisters = ParamTable.Decode(program) };
             case HardwareStage.Compute:
                 return ComputeBlock.Apply(config, program);
             case HardwareStage.Ngg:
-                return config with { Ngg = NggBlock.Decode(program) };
+                return config with { Ngg = NggBlock.Decode(program), ParamRegisters = ParamTable.Decode(program) };
             case HardwareStage.Geometry:
                 return config with { CopyShaderBlock = CopyShaderBlockField };
             default:
