@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using FiveStar.Shaders.Translation.Core;
+using FiveStar.Shaders.Translation.Stages;
 
 namespace FiveStar.Shaders.Translation.Emitters;
 
@@ -33,7 +34,8 @@ internal sealed partial class InterpolationEmitter
         }
 
         var destination = OperandParser.Parse(match.Groups["dst"].Value);
-        var attribute = int.Parse(match.Groups["attr"].Value, CultureInfo.InvariantCulture);
+        // attrN numbers only the inputs the program reads; PSIn and attrN go by input register (PixelAttributes).
+        var attribute = PixelAttributes.InputIndex(_state.Config, _state.Signatures, int.Parse(match.Groups["attr"].Value, CultureInfo.InvariantCulture));
         var channel = match.Groups["chan"].Value;
         var high = match.Groups["high"].Success;
         var operation = op.Replace("_e32", string.Empty, StringComparison.Ordinal).Replace("_e64", string.Empty, StringComparison.Ordinal);
