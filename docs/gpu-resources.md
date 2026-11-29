@@ -231,8 +231,10 @@ pages. A texture is either converted (filled when made, refreshed only when a wr
 - **CPU writes**: write guards (`WriteGuards`). Each page of the texture is made read-only at its game address (a second
   view of a section whose store view the GPU imports: VirtualProtect works there and the GPU is unaffected) before its
   bytes are read. The first write raises an access violation that a native stub at the head of the fault handler
-  takes: the page's bit in a bitmap says it is guarded, so it makes the page read-write, notes it and continues. The
-  bit stays set, so two threads writing the page at once both take the fault (w482 lost the game when the first
+  takes: any write fault in the guarded range makes the page read-write, is noted and continues. It used to require the
+  page's bit in a bitmap, and an arming that raced a disarm of the same page left pages read-only without it: the game
+  died on a write into its own heap 80 to 90 s into the intro (w526, w580, w963, issue #64). Arming and disarming are
+  serialized now, and a drain counts a hit without a bit (`without a bit` in the sample line). The bit stays set, so two threads writing the page at once both take the fault (w482 lost the game when the first
   cleared it). Drains (at every submission and on the refresh worker) arm the page again before marking it written,
   when a converted texture is still over it, so a later write faults again and one in between is in the bytes the
   refresh reads. Arming a page still read-only costs nothing: every VirtualProtect stalls all cores for its TLB flush.
