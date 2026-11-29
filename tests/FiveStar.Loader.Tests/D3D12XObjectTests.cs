@@ -110,6 +110,41 @@ public sealed unsafe class D3D12XObjectTests
         Assert.Equal(0, Shims.D3D12X.ListQuerySlots.Dropped);
     }
 
+    /// <summary>
+    /// The hint slots (list 75, 101, 126, 142 and allocator 9) are accepted without a stub; a shading rate or a quad
+    /// sample mask the desktop list is not given is warned about once.
+    /// </summary>
+    [Fact]
+    public void The_hint_slots_are_accepted_and_a_value_that_is_not_set_is_warned_about_once()
+    {
+        const uint CoarseRate = 5;
+        const ulong HalfMask = 0x00FF00FF00FF00FF;
+
+        var log = new StringWriter();
+        using var test = TestRuntime.Create(log: log);
+        var device = new XboxDevice(test);
+        nint list = device.DirectList();
+        nint allocator = device.Allocator(XboxDevice.DirectType);
+
+        var rate =(delegate* unmanaged<nint, uint, void*, void>)XboxDevice.Vtable(list)[Shims.D3D12X.AcceptedHintSlots.ShadingRateSlot];
+        var mask = (delegate* unmanaged<nint, ulong, void>)XboxDevice.Vtable(list)[Shims.D3D12X.AcceptedHintSlots.QuadSampleMaskSlot];
+
+        ((delegate* unmanaged<nint, int, void>)XboxDevice.Vtable(list)[Shims.D3D12X.AcceptedHintSlots.ForceDepthOrderSlot])(list, 1);
+        ((delegate* unmanaged<nint, uint, uint, void>)XboxDevice.Vtable(list)[Shims.D3D12X.AcceptedHintSlots.DriverHintSlot])(list, 2, 1);
+        ((delegate* unmanaged<nint, nint, nint, void>)XboxDevice.Vtable(allocator)[Shims.D3D12X.AcceptedHintSlots.AllocatorCallbackSlot])(allocator, 0, 0);
+        rate(list, 0, null);
+        mask(list, ulong.MaxValue);
+        Assert.DoesNotContain("is not set on the desktop list", log.ToString(), StringComparison.Ordinal);
+
+        rate(list, CoarseRate, null);
+        rate(list, CoarseRate, null);
+        mask(list, HalfMask);
+
+        Assert.Equal(0, test.Runtime.Stubs.NotImplementedCallCount);
+        Assert.Single(log.ToString().Split('\n'), line => line.Contains("a shading rate of 0x5", StringComparison.Ordinal));
+        Assert.Single(log.ToString().Split('\n'), line => line.Contains("a quad sample mask of 0xff00ff00ff00ff", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Slot_133_places_a_buffer_on_the_game_s_own_pages()
     {
