@@ -10,9 +10,12 @@ namespace FiveStar.Loader.Memory;
 /// Write guards on 64 KiB pages of the game's views of XMem frames (<c>--texture-convert-once</c>). A guarded page has
 /// its bit set in a native bitmap over [low, low + span), and while armed it is read-only at its game address (a second,
 /// managed bitmap says which are). A CPU write there raises an access violation; <see cref="EntryCode"/>, the first
-/// bytes of the fault reporter's handler (before any managed code, as the writer may be our own C#), finds the page's
-/// bit, makes the page read-write with VirtualProtect, notes the page and Rip in a ring and continues the thread, so
-/// the write goes on. The bit stays set: two threads writing one page at once both take the fault (w482 lost the game
+/// bytes of the fault reporter's handler (before any managed code, as the writer may be our own C#), makes any page of
+/// the range it faults on read-write with VirtualProtect, notes the page and Rip in a ring and continues the thread, so
+/// the write goes on. It does not ask the page's bit: a page left read-only without it (an arming that raced a disarm
+/// of the same page, now serialized) passed the fault on, and the game died on a write into its own heap at 80 to 90 s
+/// (w526, w580, w963, issue #64); a drain counts such a page (<see cref="Unguarded"/>) and reports it written. The bit
+/// stays set: two threads writing one page at once both take the fault (w482 lost the game
 /// when the first cleared it). A drain (<see cref="Drain"/>) clears the page's read-only mark; arming it again
 /// (<see cref="Arm"/>) protects it again, and arming a page still read-only costs nothing, as every VirtualProtect
 /// stalls every core for its TLB flush. Reads cost nothing. The GPU and DirectStorage use the store's whole-section
@@ -53,7 +56,7 @@ internal static unsafe class WriteGuards
 
     /// <summary>Where the rel32 jumps lie in <see cref="IsWriteFault"/>, <see cref="IsGuarded"/> and <see cref="CallAndContinue"/>.</summary>
     private static readonly int[] FaultJumps = [9, 20];
-    private static readonly int[] GuardedJumps = [8, 18, 36];
+    private static readonly int[] GuardedJumps = [8, 18];
     private static readonly int[] CallJumps = [9];
 
     /// <summary><c>mov r8,imm64</c>: the header's address follows.</summary>
@@ -66,10 +69,6 @@ internal static unsafe class WriteGuards
         0x0F, 0x82, 0, 0, 0, 0,                         // jb past
         0x4D, 0x3B, 0x48, 0x10,                         // cmp r9,[r8+10h] (span)
         0x0F, 0x83, 0, 0, 0, 0,                         // jae past
-        0x49, 0xC1, 0xE9, 0x10,                         // shr r9,10h (page index)
-        0x4D, 0x8B, 0x50, 0x18,                         // mov r10,[r8+18h] (bitmap)
-        0x4D, 0x0F, 0xA3, 0x0A,                         // bt [r10],r9
-        0x0F, 0x83, 0, 0, 0, 0,                         // jnc past (not guarded: someone else's fault)
     ];
 
     private static readonly byte[] NoteAndUnprotect =
@@ -107,7 +106,11 @@ internal static unsafe class WriteGuards
 
     private static readonly byte* Header = (byte*)NativeMemory.AllocZeroed(HeaderBytes + ((nuint)RingEntries * EntryBytes));
     private static readonly object Gate = new();
+
+    /// <summary>Held while a page's bit, protection and read-only mark change together (<see cref="Arm"/>, <see cref="Disarm"/>).</summary>
+    private static readonly object Protect = new();
     private static ulong[] _readOnly = [];
+    private static long _unguarded;
     private static uint _seen;
     private static long _lost;
     private static long _hits;
@@ -129,11 +132,14 @@ internal static unsafe class WriteGuards
 
     public static long Refused => Interlocked.Read(ref _refused);
 
+    /// <summary>Hits on pages whose bit was clear at the drain: read-only without it, or disarmed since the write.</summary>
+    public static long Unguarded => Interlocked.Read(ref _unguarded);
+
     /// <summary>The header, for a test of <see cref="EntryCode"/>: count, low, span, bitmap, then at + 64 entries of 16 bytes.</summary>
     public static byte* HeaderStart => Header;
 
     /// <summary>
-    /// The handler's first instructions when <see cref="Enabled"/>, else none: a write access violation at a guarded page
+    /// The handler's first instructions when <see cref="Enabled"/>, else none: a write access violation in the range
     /// makes the page read-write, appends {address, Rip} to the ring and returns EXCEPTION_CONTINUE_EXECUTION; anything
     /// else, or a page VirtualProtect refuses, falls through to the code that follows, rcx unchanged.
     /// </summary>
@@ -213,18 +219,24 @@ internal static unsafe class WriteGuards
         }
 
         ulong* bitmap = *(ulong**)(Header + BitmapOffset);
-        Interlocked.Or(ref bitmap[index / BitsPerWord], bit);
-        uint old;
 
-        if (Kernel32.VirtualProtect((nint)((ulong)page & ~(PageBytes - 1)), (nuint)PageBytes, ReadOnly, &old) == 0)
+        // With a disarm of the same page between the bit and the protection, the page was left read-only without its bit.
+        lock (Protect)
         {
-            Interlocked.And(ref bitmap[index / BitsPerWord], ~bit);
-            Interlocked.Increment(ref _refused);
+            Interlocked.Or(ref bitmap[index / BitsPerWord], bit);
+            uint old;
 
-            return false;
+            if (Kernel32.VirtualProtect((nint)((ulong)page & ~(PageBytes - 1)), (nuint)PageBytes, ReadOnly, &old) == 0)
+            {
+                Interlocked.And(ref bitmap[index / BitsPerWord], ~bit);
+                Interlocked.Increment(ref _refused);
+
+                return false;
+            }
+
+            Interlocked.Or(ref readOnly, bit);
         }
 
-        Interlocked.Or(ref readOnly, bit);
         Interlocked.Increment(ref _armed);
 
         return true;
@@ -244,15 +256,18 @@ internal static unsafe class WriteGuards
         ulong bit = 1UL << (int)(index % BitsPerWord);
         ulong* bitmap = *(ulong**)(Header + BitmapOffset);
 
-        if ((Volatile.Read(ref bitmap[index / BitsPerWord]) & bit) == 0)
+        lock (Protect)
         {
-            return false;
-        }
+            if ((Volatile.Read(ref bitmap[index / BitsPerWord]) & bit) == 0)
+            {
+                return false;
+            }
 
-        uint old;
-        _ = Kernel32.VirtualProtect((nint)((ulong)page & ~(PageBytes - 1)), (nuint)PageBytes, ReadWrite, &old);
-        Interlocked.And(ref _readOnly[index / BitsPerWord], ~bit);
-        Interlocked.And(ref bitmap[index / BitsPerWord], ~bit);
+            uint old;
+            _ = Kernel32.VirtualProtect((nint)((ulong)page & ~(PageBytes - 1)), (nuint)PageBytes, ReadWrite, &old);
+            Interlocked.And(ref _readOnly[index / BitsPerWord], ~bit);
+            Interlocked.And(ref bitmap[index / BitsPerWord], ~bit);
+        }
 
         return true;
     }
@@ -287,6 +302,12 @@ internal static unsafe class WriteGuards
                 {
                     written(page);
                 }
+                else if (!Guarded(page))
+                {
+                    // A read-only page without its bit: let through, and its bytes may be a texture's.
+                    Interlocked.Increment(ref _unguarded);
+                    written(page);
+                }
             }
         }
     }
@@ -302,6 +323,19 @@ internal static unsafe class WriteGuards
         ulong bit = 1UL << (int)(index % BitsPerWord);
 
         return (Interlocked.And(ref _readOnly[index / BitsPerWord], ~bit) & bit) != 0;
+    }
+
+    /// <summary>Whether the page's bit is set.</summary>
+    internal static bool Guarded(nint page)
+    {
+        if (!Index(page, out ulong index))
+        {
+            return false;
+        }
+
+        ulong* bitmap = *(ulong**)(Header + BitmapOffset);
+
+        return (Volatile.Read(ref bitmap[index / BitsPerWord]) & (1UL << (int)(index % BitsPerWord))) != 0;
     }
 
     /// <summary>After a lost hit no read-only mark can be trusted: the next arming of each page protects it again.</summary>

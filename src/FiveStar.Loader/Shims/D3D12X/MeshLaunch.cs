@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using FiveStar.Graphics.Pipelines;
 using FiveStar.Loader.Native;
 using FiveStar.Shaders.Compilation;
@@ -40,10 +41,6 @@ internal static unsafe class MeshLaunch
     private const int SetUnorderedAccessSlot = 42;
     private const int DispatchMeshSlot = 79;
 
-    /// <summary>ID3D12Object GetPrivateData and SetPrivateData.</summary>
-    private const int GetPrivateDataSlot = 3;
-    private const int SetPrivateDataSlot = 4;
-
     private const string Profile = "as";
 
     // DXBC: chunk count @28, chunk offsets from @32; a chunk is its four-character code, its size, then its data.
@@ -55,8 +52,8 @@ internal static unsafe class MeshLaunch
     private const int StageField = 24;
     private const uint PsvCode = 0x30565350;
 
-    /// <summary>Marks a desktop pipeline that has the stage (its private data).</summary>
-    private static readonly Guid LaunchMark = new("5f3b8f0e-2a63-4d51-9f43-6b1c7b0d4a91");
+    /// <summary>The desktop pipelines made with the stage.</summary>
+    private static readonly ConcurrentDictionary<nint, byte> Launching = new();
 
     private static long _launched;
     private static long _fromClamp;
@@ -161,32 +158,36 @@ internal static unsafe class MeshLaunch
         return info[StageField] == (byte)DxilShaderKind.Mesh && BinaryPrimitives.ReadUInt32LittleEndian(info[PayloadField..]) == PayloadBytes;
     }
 
-    /// <summary>Notes that desktop <paramref name="pipeline"/> was made with the stage.</summary>
-    public static void Mark(nint pipeline)
+    /// <summary>
+    /// Notes whether desktop <paramref name="pipeline"/>, just created or loaded, was made with the stage; a pipeline
+    /// created later at the same address is noted again, so a released one's entry never outlives its address.
+    /// </summary>
+    public static void Note(nint pipeline, bool launches)
     {
         if (pipeline == 0)
         {
             return;
         }
 
-        uint one = 1;
-        Guid mark = LaunchMark;
-        _ = ((delegate* unmanaged<nint, Guid*, uint, void*, int>)ComObject.Slot(pipeline, SetPrivateDataSlot))(pipeline, &mark, sizeof(uint), &one);
+        if (launches)
+        {
+            Launching[pipeline] = 0;
+        }
+        else
+        {
+            Launching.TryRemove(pipeline, out _);
+        }
     }
 
-    /// <summary>Whether desktop <paramref name="pipeline"/> was made with the stage.</summary>
+    /// <summary>
+    /// Whether desktop <paramref name="pipeline"/> was made with the stage: asked of our own record, never of the object.
+    /// The private data this read before took a vtable slot of whatever the list set, and a pointer that was no live
+    /// pipeline faulted there (issue #64, an AccessViolationException in Has from SetPipelineState).
+    /// </summary>
+    [HotPath]
     public static bool Has(nint pipeline)
     {
-        if (pipeline == 0)
-        {
-            return false;
-        }
-
-        uint value = 0;
-        uint size = sizeof(uint);
-        Guid mark = LaunchMark;
-
-        return ((delegate* unmanaged<nint, Guid*, uint*, void*, int>)ComObject.Slot(pipeline, GetPrivateDataSlot))(pipeline, &mark, &size, &value) >= 0 && value == 1;
+        return pipeline != 0 && Launching.ContainsKey(pipeline);
     }
 
     /// <summary>

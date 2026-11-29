@@ -31,6 +31,9 @@ internal sealed unsafe class StandInPipelines
     /// <summary>Names listed in the summary's count of work skipped before later work of the same list ran.</summary>
     private const int SkipsShown = 4;
 
+    /// <summary>Builds again of a pipeline whose build failed out of memory.</summary>
+    public const int OutOfMemoryRetries = 2;
+
     /// <summary>The kind of a stand-in that never builds.</summary>
     private const string HeldKind = "held";
 
@@ -80,6 +83,7 @@ internal sealed unsafe class StandInPipelines
     /// <summary>How a built stand-in's pipeline is made again after it was given up, and the shader bytes of the built ones.</summary>
     private readonly Dictionary<nint, Func<PendingBuild?>> _again = [];
     private readonly Dictionary<nint, long> _bytes = [];
+    private readonly Dictionary<nint, int> _retries = [];
     private long _usedBytes;
     private long _evicted;
     private long _madeAgain;
@@ -97,6 +101,12 @@ internal sealed unsafe class StandInPipelines
         _vtable = StandInPipelineMethods.CreateVtable();
         _self = GCHandle.Alloc(this, GCHandleType.Weak);
     }
+
+    /// <summary>How long after a build failed out of memory it is queued again (<see cref="OutOfMemoryRetries"/> times at most).</summary>
+    public TimeSpan RetryDelay { get; init; } = DefaultRetryDelay;
+
+    /// <summary>The default <see cref="RetryDelay"/>.</summary>
+    public static readonly TimeSpan DefaultRetryDelay = TimeSpan.FromMinutes(2);
 
     /// <summary>The stand-ins a command list waits for at their first use instead of skipping their work; null for none.</summary>
     public PipelineWaits? Waits { get; init; } = PipelineWaits.Current;
@@ -274,8 +284,14 @@ internal sealed unsafe class StandInPipelines
 
         lock (_gate)
         {
+            // Released meanwhile (a build again after a failure is queued minutes later): its memory is gone.
+            if (!_live.Contains(standIn))
+            {
+                return;
+            }
+
             // A stand-in a command list set already goes first; one set later is promoted then (Promote).
-            queued = queue.Queue(build.Create, Volatile.Read(ref ((StandInPipelineObject*)standIn)->Used) == 1, Use(standIn));
+            queued =queue.Queue(build.Create, Volatile.Read(ref ((StandInPipelineObject*)standIn)->Used) == 1, Use(standIn));
 
             if (_work.TryGetValue(standIn, out var work))
             {
@@ -481,7 +497,8 @@ internal sealed unsafe class StandInPipelines
 
     /// <summary>
     /// The desktop pipeline behind <paramref name="pipeline"/>: the built pipeline of a stand-in (0 and
-    /// <paramref name="pending"/> while the driver works), any other pointer as it is.
+    /// <paramref name="pending"/> while the driver works), any other pointer as it is. One given up (Evict) or held since
+    /// its first read is pending: the pipeline read then is never handed out.
     /// </summary>
     [HotPath]
     public nint Desktop(nint pipeline, out bool pending)
@@ -501,6 +518,9 @@ internal sealed unsafe class StandInPipelines
         {
             return desktop;
         }
+
+        desktop = 0;
+        pending = true;
 
         // Used first, so a deferred stand-in started below queues its creation as urgent.
         bool firstUse = pending && Volatile.Read(ref standIn->Used) == 0 && Interlocked.Exchange(ref standIn->Used, 1) == 0;
@@ -687,6 +707,7 @@ internal sealed unsafe class StandInPipelines
             _waiting.Remove((nint)standIn);
             _work.Remove((nint)standIn);
             _again.Remove((nint)standIn);
+            _retries.Remove((nint)standIn);
 
             if (_bytes.Remove((nint)standIn, out long size) && standIn->Counted == 1 && standIn->Desktop != 0)
             {
@@ -997,12 +1018,7 @@ internal sealed unsafe class StandInPipelines
 
         if (HResult.Failed(built.Hr) || built.Pipeline == 0)
         {
-            lock (_gate)
-            {
-                _work.Remove(standIn);
-            }
-
-            _warnings.Warn($"late-{what}", $"[d3d12_xs] pipeline {what} failed after {took.TotalSeconds:F0} s: {HResult.Format(built.Hr)}; its draws and dispatches stay skipped");
+            Failed(standIn, built.Hr, what, took);
 
             return;
         }
@@ -1035,5 +1051,42 @@ internal sealed unsafe class StandInPipelines
         }
 
         ComObject.Release(built.Pipeline);
+    }
+
+    /// <summary>
+    /// A build that gave no pipeline: one out of memory is queued again after <see cref="RetryDelay"/>, up to
+    /// <see cref="OutOfMemoryRetries"/> times, as the memory was short at that moment (issue #64: three pipelines failed so
+    /// on a 64 GB machine and stayed skipped, the screen-probe lighting among them); any other failure is final.
+    /// </summary>
+    private void Failed(nint standIn, int hr, string what, TimeSpan took)
+    {
+        Func<PendingBuild?>? retry = null;
+        int attempt = 0;
+
+        lock (_gate)
+        {
+            _work.Remove(standIn);
+
+            if (hr == HResult.OutOfMemory && _live.Contains(standIn) && _again.TryGetValue(standIn, out var prepare))
+            {
+                attempt = _retries.GetValueOrDefault(standIn) + 1;
+
+                if (attempt <= OutOfMemoryRetries)
+                {
+                    _retries[standIn] = attempt;
+                    retry = prepare;
+                }
+            }
+        }
+
+        if (retry is null)
+        {
+            _warnings.Warn($"late-{what}", $"[d3d12_xs] pipeline {what} failed after {took.TotalSeconds:F0} s: {HResult.Format(hr)}; its draws and dispatches stay skipped");
+
+            return;
+        }
+
+        _warnings.Warn($"retry-{attempt}-{what}", $"[d3d12_xs] pipeline {what} failed after {took.TotalSeconds:F0} s: {HResult.Format(hr)}; built again in {RetryDelay.TotalSeconds:F0} s ({attempt} of {OutOfMemoryRetries}), its work skipped meanwhile");
+        _ = Task.Delay(RetryDelay).ContinueWith(_ => Queue(standIn, retry, Stopwatch.GetTimestamp()), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
     }
 }

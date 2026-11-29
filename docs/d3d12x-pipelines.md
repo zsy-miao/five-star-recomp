@@ -85,7 +85,10 @@ A stand-in is our own `ID3D12PipelineState` (`StandInPipelineObject`): a vtable,
 or the build does when it ends later. Slot 25 of the command list (SetPipelineState) sets the built pipeline; while
 it is not built the list sets nothing and drops its draws, dispatches and ExecuteIndirect calls until the next
 SetPipelineState (counted in the sample summary). A derive (slot 55) from a stand-in uses the description kept
-under the stand-in's address; the rectangle-list variant is made from the built pipeline.
+under the stand-in's address; the rectangle-list variant is made from the built pipeline. A build that fails with
+E_OUTOFMEMORY is queued again 2 minutes later, twice at most (`StandInPipelines.OutOfMemoryRetries`), since the
+memory was short at that moment; other failures are final. Whether a pipeline has the mesh launch stage is our own
+record (`MeshLaunch.Note`), never asked of the object a list sets.
 
 **Waiting by name.** `--wait-pipelines <part,...>` waits instead of skipping for a stand-in whose name holds one of the
 parts (case-insensitive): at its first SetPipelineState the recording thread waits for the build, which the first use

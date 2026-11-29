@@ -359,7 +359,7 @@ internal sealed class TextureConversion
         var reasons = Enum.GetValues<TextureFillReason>().Where(r => r != TextureFillReason.Converted && Interlocked.Read(ref _byReason[(int)r]) > 0)
             .Select(r => $"{r} {Interlocked.Read(ref _byReason[(int)r])}");
 
-        return $"; texture fill: {Interlocked.Read(ref _converted)} converted once, polled: {string.Join(", ", reasons)}; write guards: {WriteGuards.Armed} armed, {WriteGuards.Hits} hits ({WriteGuards.Lost} lost), {WriteGuards.Refused} refused";
+        return $"; texture fill: {Interlocked.Read(ref _converted)} converted once, polled: {string.Join(", ", reasons)}; write guards: {WriteGuards.Armed} armed, {WriteGuards.Hits} hits ({WriteGuards.Lost} lost, {WriteGuards.Unguarded} without a bit), {WriteGuards.Refused} refused";
     }
 
     /// <summary>Every registered texture with its state, as tab-separated text (<c>--texture-state-dump</c>).</summary>

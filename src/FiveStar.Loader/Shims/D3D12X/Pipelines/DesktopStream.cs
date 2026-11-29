@@ -249,9 +249,9 @@ internal sealed unsafe class DesktopStream : IDisposable
             Diagnostics.DriverShaderTables.NoteCreated(loaded: false);
         }
 
-        if (hr >= 0 && Launches)
+        if (hr >= 0)
         {
-            MeshLaunch.Mark(*result);
+            MeshLaunch.Note(*result, Launches);
         }
 
         if (hr >= 0)

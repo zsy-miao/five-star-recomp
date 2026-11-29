@@ -167,6 +167,67 @@ public sealed class ThreadStackCaptureTests
         Assert.False(found);
     }
 
+    /// <summary>
+    /// A thread that exited while its handle stays open keeps its TEB address, not its TEB: the capture gives no frames
+    /// instead of faulting on the TEB read (issue #64, an AccessViolationException in ThreadSnapshot.Stack).
+    /// </summary>
+    [Fact]
+    public void A_thread_that_exited_gives_no_frames_and_no_fault()
+    {
+        var modules = Modules();
+        uint id = 0;
+        using var started = new ManualResetEventSlim();
+        using var leave = new ManualResetEventSlim();
+        var leaver = new Thread(() =>
+        {
+            id = Kernel32.GetCurrentThreadId();
+            started.Set();
+            leave.Wait();
+        }) { IsBackground = true };
+
+        leaver.Start();
+        started.Wait();
+
+        // Held open so the id stays this thread's and OpenThread in the capture finds the exited thread.
+        nint held = Kernel32.OpenThread(0x0040, 0, id);
+        Assert.NotEqual(0, held);
+
+        try
+        {
+            leave.Set();
+            leaver.Join();
+            Thread.Sleep(100);
+
+            Assert.Equal(0, ThreadStackCapture.Capture(id, modules, new ulong[Frames]));
+        }
+        finally
+        {
+            _ = Kernel32.CloseHandle(held);
+        }
+    }
+
+    /// <summary>Our own snapshot workers are never read: an abandoned one is stuck in a suspend, and reading it got stuck in turn.</summary>
+    [Fact]
+    public void A_snapshot_worker_is_not_read()
+    {
+        var modules = Modules();
+        uint id = 0;
+        using var started = new ManualResetEventSlim();
+        var sleeper = new Thread(() =>
+        {
+            id = Kernel32.GetCurrentThreadId();
+            started.Set();
+            Thread.Sleep(Timeout.Infinite);
+        }) { IsBackground = true };
+
+        sleeper.Start();
+        started.Wait();
+        Assert.True(ThreadStackCapture.Capture(id, modules, new ulong[Frames]) >= 1);
+        uint worker = Process.GetCurrentProcess().Threads.Cast<ProcessThread>().Select(thread => (uint)thread.Id).First(ThreadSnapshot.IsWorker);
+
+        Assert.Equal(0, ThreadStackCapture.Capture(worker, modules, new ulong[Frames]));
+    }
+
     private static CodeRange[] Modules()
     {
         return [.. Process.GetCurrentProcess().Modules.Cast<ProcessModule>()

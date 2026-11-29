@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Five Star Recomp contributors.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using FiveStar.Loader.Codegen;
 using FiveStar.Loader.Native;
@@ -78,6 +79,7 @@ internal static unsafe class ThreadSnapshot
 
     private static readonly Lazy<nint> Code = new(Emit);
     private static readonly object Gate = new();
+    private static readonly ConcurrentDictionary<uint, byte> Workers = new();
     private static Worker? _worker;
 
     /// <summary>Reports a thread whose snapshot did not come back in time (the thread id); null reports nothing.</summary>
@@ -95,6 +97,14 @@ internal static unsafe class ThreadSnapshot
     /// </summary>
     public static long Take(nint thread, byte* context, byte* copy, long capacity)
     {
+        // Never one of our own workers: an abandoned one sits in a suspend or context read that does not come back, and
+        // a snapshot of it got stuck in turn, leaving a new abandoned worker each time (issue #64: three snapshot
+        // threads at 100 % in ntdll under --profile-threads).
+        if (IsWorker(Kernel32.GetThreadId(thread)))
+        {
+            return -1;
+        }
+
         var (stackBase, stackLimit) = Stack(thread);
 
         if (stackBase == 0)
@@ -189,7 +199,26 @@ internal static unsafe class ThreadSnapshot
             return (0, 0);
         }
 
-        return (*(ulong*)(teb + ThreadEnvironmentBlock.StackBase), *(ulong*)(teb + ThreadEnvironmentBlock.StackLimit));
+        // Read without touching the TEB: a thread that exited since OpenThread keeps its handle and its TEB address, but
+        // the TEB itself is gone, and reading it directly faulted the profiler (issue #64, an AccessViolationException
+        // in Stack at 326 s, likely a thread-pool thread that retired).
+        ulong stackBase = 0;
+        ulong stackLimit = 0;
+        nint process = Kernel32.GetCurrentProcess();
+
+        if (Kernel32.ReadProcessMemory(process, (nint)(teb + ThreadEnvironmentBlock.StackBase), &stackBase, sizeof(ulong), null) == 0
+            || Kernel32.ReadProcessMemory(process, (nint)(teb + ThreadEnvironmentBlock.StackLimit), &stackLimit, sizeof(ulong), null) == 0)
+        {
+            return (0, 0);
+        }
+
+        return (stackBase, stackLimit);
+    }
+
+    /// <summary>Whether <paramref name="threadId"/> is one of our snapshot workers, live or abandoned.</summary>
+    internal static bool IsWorker(uint threadId)
+    {
+        return Workers.ContainsKey(threadId);
     }
 
     private static nint Emit()
@@ -256,6 +285,8 @@ internal static unsafe class ThreadSnapshot
 
         private void Loop()
         {
+            Workers[Kernel32.GetCurrentThreadId()] = 0;
+
             while (true)
             {
                 nint arguments;
