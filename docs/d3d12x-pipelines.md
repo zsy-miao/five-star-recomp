@@ -107,15 +107,11 @@ Memory while builds wait (a cold story load queues thousands):
 | DXIL | `TranslatedProgramLibrary` keeps the most recently used programs up to 1 GiB and reads older ones again; rectangle-list recipes keep program names, not DXIL. A program's DXIL is native memory (`ProgramCode`), read from its file without a managed copy and freed by the finalizer once no library, recipe or pipeline stream holds the program; a stream points at it for pipeline creation instead of copying it. As managed arrays the ~475 MB sat on the large object heap, which the GC compacts with every thread stopped |
 | Build start | waits for the memory the compile is expected to take (`CompileBudget`, below), since one driver compile can take gigabytes; also the concurrency rule below |
 
-**Memory.** The story load asks for about 29,000 pipelines the warm cache did not hold (15,000 by 210 s, 14,000 more
-at 870 s); 16 build threads compiling them took the loader from 19 to 74 GB private on a 64 GB machine, and at 978 s
-the commit charge reached the commit limit (129.1 of 129.2 GB) and the process ended without a record. So a build
-thread starts a build only while the machine has 8 GB of commit and 4 GB of physical memory available plus 2 GB of
-each for every compile running, the new one included (`WarmMemoryGuard.RoomForBuild`, polled every 2 s): during the
-load that leaves one to a few compiles instead of 16. Commit counts with the growth Windows can still give the page
+**Memory.** A build thread starts a build only while the machine has 8 GB of commit and 4 GB of physical memory available plus 2 GB of
+each for every compile running, the new one included (`WarmMemoryGuard.RoomForBuild`, polled every 2 s).
+Commit counts with the growth Windows can still give the page
 files (PageFileGrowth): to the configured maximum, or three times the physical memory for a system-managed page
-file, within the free space of its drive less 16 GB. On a machine whose system-managed page file had shrunk to a
-82.6 GB limit, the limit alone parked 15 build threads while 16 to 28 GB of physical memory was free. 
+file, within the free space of its drive less 16 GB.
 
 **Compile budget.** That 2 GB per compile was far too little: the NVIDIA compiler grows a doubling arena per
 pipeline (1, 2, 4, 8 GB, [debugging.md](debugging.md#memory-map)), and six mesh-shader pipelines of 1 to 3 MB of DXIL

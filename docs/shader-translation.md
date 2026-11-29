@@ -271,19 +271,9 @@ have loops, 1,251 of them ten or more, whose iterations all count against one ca
 
 victory-gta6 caps each loop at 128 (pixel), 256 (vertex, mesh) and 4,096 (compute) and kills the lane at the cap. Those
 values can cut real loops (light lists, blur kernels); ours trade a little more GPU time for not doing so.
-`--trace-pool-stores` logs the first hit per program with the loop's number and the cap. The previous lanes' boot logs
-show hits only in programs reading wrong data (`CS_InitDepthPyramidWithCpuOcclusion3x3`, below). The caps are literals
-in the HLSL, so every cache keyed on the text or on the translator keys on them. In the story load, `InstanceCulling~CS_Prop_BatchCull` (counted loops that
-end when a counter equals a bound read from a buffer) and then `scattering_transmittance_system~CS_DensityShadowMapCheckerboard`
-(a ray march whose float step counter, incremented by 1.0, must reach a step count converted from a float) never
-finished. The guard turns such a hang into wrong output for that dispatch. In CS_DensityShadowMapCheckerboard and
-CS_SkyRadianceCache the cause was the translator: the loop's back edge read its saveexec mask as an integer an
-earlier load left (above, lane masks), so lanes still in the loop fell out of EXEC and never left it. With that fixed,
-`depth_pyramid~CS_InitDepthPyramidWithCpuOcclusion3x3` runs its loops as written and reaches the guard: dwords 2 and
-3 of its first constant buffer are 0, so its row and column bounds are `v_rcp` of 0 (+inf, converted to 0xffffffff).
-`MS_VS_PropFoliageDeferred_7cf79608` ran into the superstep round bound (boots w71 to w74b) for the same kind of reason:
-its loop ends a lane with `v_cmpx_eq_u32_sdwa s31, v85 src1_sel:BYTE_0` (counter == the count in byte 0), and the SDWA
-emitter took the first operand of a v_cmpx for a destination, so it compared the whole dword and the lane never left.
+The caps are literals in the HLSL, so every cache keyed on the text or on the translator keys on them. The guard
+turns a loop that never ends into wrong output for that dispatch instead of a hung GPU; a program that reaches it
+usually reads wrong data or was mistranslated.
 
 `s_getpc; s_add_u32/s_sub_u32; s_addc_u32/s_subb_u32; s_setpc` on one register pair is a long branch and becomes a
 static branch to the `s_getpc` address + 4 + C. Other `s_setpc`/`s_swappc` (indirect jumps) are not supported, except
