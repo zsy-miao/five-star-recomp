@@ -47,6 +47,13 @@ public sealed record TranslationOptions(bool StructuredControlFlow, bool PinWave
     public bool FastWaves { get; init; }
 
     /// <summary>
+    /// Any-lane exchange (on by default): a two-phase mesh program the window analysis holds back may exchange its
+    /// branches on "any lane" through groupshared memory to run natively on narrower waves (Waves.AnyLaneExchange). Off
+    /// (the loader's <c>--no-any-lane-exchange</c>, a test), such a program keeps its whole-wave floor and its superstep form.
+    /// </summary>
+    public bool AnyLaneExchange { get; init; } = true;
+
+    /// <summary>
     /// Typed image views (off by default): an image load, gather or store reads the view's component class from its
     /// T# record's dword 3 (bits 0-1: 0 float, 1 uint, 2 sint, which the loader writes with <c>--typed-image-views</c>) and
     /// declares the texture as <c>uint4</c> or <c>int4</c> for an integer view, whose bits a <c>float4</c> declaration

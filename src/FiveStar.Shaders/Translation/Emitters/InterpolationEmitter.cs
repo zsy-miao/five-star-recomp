@@ -95,6 +95,8 @@ internal sealed partial class InterpolationEmitter
         _operands.WriteHalf(destination, $"f32tof16(attr{half}{attribute}.{channel})", high: false);
     }
 
-    [GeneratedRegex(@"^(?<dst>v\d+),\s*(?<src>\S+),\s*attr(?<attr>\d+)\.(?<chan>[xyzw])(?<high>\s+high)?")]
+    // "high" follows the channel in a p1 (v_interp_p1ll_f16 v7, v0, attr3.x high) and the p1 result in a p2
+    // (v_interp_p2_f16 v30, v1, attr3.x, v7 high): both select the attribute's high f16.
+    [GeneratedRegex(@"^(?<dst>v\d+),\s*(?<src>\S+),\s*attr(?<attr>\d+)\.(?<chan>[xyzw])(?:,\s*[^,\s]+)?(?<high>\s+high)?")]
     private static partial Regex InterpolationPattern();
 }

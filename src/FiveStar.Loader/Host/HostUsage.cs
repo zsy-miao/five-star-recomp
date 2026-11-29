@@ -232,6 +232,7 @@ internal static class HostUsage
           --keep-waits-at-present  a present does not release the queues' pending memory waits (the 250 ms throttle still does)
           --present-wait-idle <ms>  memory waits held past a present go once no list was submitted this long (250)
           --watch-decorations    every 150 presents log the ped decoration atlas manager's queue, bake list and slots
+          --no-any-lane-exchange  mesh programs keep their whole-wave floor and superstep form (a test)
           --log-file-reads <text,...>  the sample line counts the DirectStorage requests of files whose path holds a text
           --no-window-guard      programs' stores and atomics through 32-bit pointers reach the descriptor window (by
                                  default they are dropped and counted per program at each captured present)
