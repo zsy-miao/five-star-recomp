@@ -89,6 +89,12 @@ internal static unsafe class MemoryWaits
     /// </summary>
     public static bool KeepAtPresent { get; set; }
 
+    /// <summary>
+    /// <c>--keep-all-waits</c> (a test): no release path lets a wait go unmet (present, present hold, throttle, CPU block,
+    /// present recorder); only the timeout ends a cycle, and the sample line's released-unmet counts stay 0 otherwise.
+    /// </summary>
+    public static bool KeepAll { get; set; }
+
     /// <summary>Waits recorded, met at submission, waited for on the GPU, released by the timeout, released for a CPU wait, and not kept.</summary>
     public static (long Recorded, long Held, long Deferred, long TimedOut, long ReleasedForCpu, long Dropped) Counts =>
         (Interlocked.Read(ref _recorded), Interlocked.Read(ref _held), Interlocked.Read(ref _deferred), Interlocked.Read(ref _timedOut), Interlocked.Read(ref _releasedForCpu), Interlocked.Read(ref _dropped));
@@ -342,6 +348,11 @@ internal static unsafe class MemoryWaits
     {
         int released = 0;
 
+        if (KeepAll)
+        {
+            return released;
+        }
+
         lock (Gate)
         {
             foreach (var (queue, state) in Queues)
@@ -375,6 +386,11 @@ internal static unsafe class MemoryWaits
     public static int ReleaseAll(WaitRelease reason)
     {
         int released = 0;
+
+        if (KeepAll)
+        {
+            return released;
+        }
 
         lock (Gate)
         {
@@ -423,6 +439,11 @@ internal static unsafe class MemoryWaits
     public static int ReleaseOn(nint inner)
     {
         int released = 0;
+
+        if (KeepAll)
+        {
+            return released;
+        }
 
         lock (Gate)
         {
@@ -510,6 +531,11 @@ internal static unsafe class MemoryWaits
     /// </summary>
     public static void ReleaseAhead(nint queue, ulong due)
     {
+        if (KeepAll)
+        {
+            return;
+        }
+
         lock (Gate)
         {
             if (Queues.TryGetValue(queue, out var state) && state.Pending.TryPeek(out var front) && Behind(front.Mark, due))
@@ -724,7 +750,7 @@ internal static unsafe class MemoryWaits
     /// </summary>
     private static void EndPresentHold(QueueWaits state)
     {
-        if (state.ReleaseNow || !state.Pending.TryPeek(out var front) || front.Ticket > state.PresentTicket)
+        if (KeepAll || state.ReleaseNow || !state.Pending.TryPeek(out var front) || front.Ticket > state.PresentTicket)
         {
             return;
         }

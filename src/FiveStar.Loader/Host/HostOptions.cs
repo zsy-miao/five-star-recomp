@@ -444,6 +444,9 @@ internal sealed record HostOptions
     /// <summary>Every submission waits for every other queue's submitted work (<c>--serialize-queues</c>).</summary>
     public bool SerializeQueues { get; set; }
 
+    /// <summary>No release path lets a memory wait go unmet; only the timeout does (<c>--keep-all-waits</c>, a test).</summary>
+    public bool KeepAllWaits { get; set; }
+
     /// <summary>A present leaves the queues' memory waits held (<c>--keep-waits-at-present</c>).</summary>
     public bool KeepWaitsAtPresent { get; set; }
 
