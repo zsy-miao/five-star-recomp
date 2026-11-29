@@ -26,6 +26,19 @@ public sealed record CensusAllocation(int Id, ulong Base, ulong Size, string Kin
     /// <summary>Whether the CPU writes it through write combining (no CPU reads expected).</summary>
     public bool IsWriteCombined => (Protect & WriteCombine) != 0;
 
+    /// <summary>PAGE_GRAPHICS_READWRITE, PAGE_GRAPHICS_EXECUTE_READWRITE: the GPU may write it.</summary>
+    public const uint GraphicsReadWrite = 0x2000;
+    public const uint GraphicsExecuteReadWrite = 0x10000;
+
+    /// <summary>PAGE_GRAPHICS_COHERENT: CPU-cached memory the GPU sees without a flush.</summary>
+    public const uint GraphicsCoherent = 0x20000;
+
+    /// <summary>Whether the game declared the GPU may write it.</summary>
+    public bool IsGpuWritable => (Protect & (GraphicsReadWrite | GraphicsExecuteReadWrite)) != 0;
+
+    /// <summary>Whether the game declared it CPU-cached and coherent with the GPU.</summary>
+    public bool IsCoherent => (Protect & GraphicsCoherent) != 0;
+
     /// <summary>Whether the game declared the GPU only reads it.</summary>
     public bool IsGpuReadOnly => (Protect & (GraphicsReadOnly | GraphicsExecuteRead)) != 0;
 }

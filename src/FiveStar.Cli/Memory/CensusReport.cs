@@ -35,6 +35,14 @@ internal sealed class CensusReport
         output.WriteLine();
         WriteUses(output);
         output.WriteLine();
+        WriteClasses(output);
+
+        output.WriteLine();
+        WriteHomes(output);
+        output.WriteLine();
+        WriteUnknown(output);
+
+        output.WriteLine();
         WriteAllocations(output, top);
 
         output.WriteLine();
@@ -69,6 +77,86 @@ internal sealed class CensusReport
 
         output.WriteLine("bytes by use");
         table.Write(output, Indent);
+    }
+
+    /// <summary>The classes the game declared at allocation against the uses counted, in MiB; then what the GPU wrote of each.</summary>
+    private void WriteClasses(TextWriter output)
+    {
+        var table = new TextTable(["class (pages from, CPU cache, GPU access)", "protect", "MiB", .. Uses.Select(use => use.ToString()), "GPU-written", "textures"]);
+
+        foreach (var group in _census.Blocks.GroupBy(b => (Class: CensusHomes.Class(AllocationOf(b)), Protect: AllocationOf(b)?.Protect ?? 0)).OrderByDescending(g => g.Count()))
+        {
+            var uses = group.GroupBy(b => CensusUses.Of(b, AllocationOf(b))).ToDictionary(g => g.Key, g => g.Count());
+            table.Row([
+                group.Key.Class, $"x{group.Key.Protect:x}", Blocks(group.Count()), .. Uses.Select(use => (object)Blocks(uses.GetValueOrDefault(use))),
+                Blocks(group.Count(b => b[CensusCounter.GpuWrite] > 0)), Blocks(group.Count(b => b[CensusCounter.Textures] > 0))]);
+        }
+
+        output.WriteLine("MiB by allocation class and use (blocks with a count)");
+        table.Write(output, Indent);
+    }
+
+    /// <summary>The home each used block would get (<see cref="CensusHomes"/>), with what the GPU writes and the CPU reads of it.</summary>
+    private void WriteHomes(TextWriter output)
+    {
+        var table = new TextTable("home", "MiB", "GPU-written", "CPU read seen", "reads unknown");
+
+        foreach (var group in _census.Blocks.GroupBy(b => CensusHomes.Of(b, AllocationOf(b))).OrderBy(g => g.Key))
+        {
+            table.Row(
+                group.Key,
+                Blocks(group.Count()),
+                Blocks(group.Count(b => b[CensusCounter.GpuWrite] > 0)),
+                Blocks(group.Count(b => b[CensusCounter.CpuRead] > 0)),
+                Blocks(group.Count(b => CensusUses.Of(b, AllocationOf(b)) == CensusUse.ReadsUnknown)));
+        }
+
+        output.WriteLine("MiB by home");
+        table.Write(output, Indent);
+    }
+
+    /// <summary>Why the reads of the <see cref="CensusUse.ReadsUnknown"/> blocks are unknown, and what each part holds.</summary>
+    private void WriteUnknown(TextWriter output)
+    {
+        var table = new TextTable("reads unknown because", "MiB", "textures", "CPU-written", "GPU-read", "GPU-written", "storage-written only");
+        var unknown = _census.Blocks.Where(b => CensusUses.Of(b, AllocationOf(b)) == CensusUse.ReadsUnknown);
+
+        foreach (var group in unknown.GroupBy(b => Why(AllocationOf(b))).OrderByDescending(g => g.Count()))
+        {
+            table.Row(
+                group.Key,
+                Blocks(group.Count()),
+                Blocks(group.Count(b => b[CensusCounter.Textures] > 0)),
+                Blocks(group.Count(b => b[CensusCounter.CpuWrite] > 0)),
+                Blocks(group.Count(b => b[CensusCounter.GpuRead] > 0)),
+                Blocks(group.Count(b => b[CensusCounter.GpuWrite] > 0)),
+                Blocks(group.Count(b => b[CensusCounter.StorageWrite] > 0 && b[CensusCounter.CpuWrite] == 0 && b[CensusCounter.GpuRead] == 0 && b[CensusCounter.GpuWrite] == 0)));
+        }
+
+        output.WriteLine("reads unknown, by cause (MiB)");
+        table.Write(output, Indent);
+    }
+
+    /// <summary>Why no CPU read could be seen in a block of <paramref name="allocation"/>.</summary>
+    private static string Why(CensusAllocation? allocation)
+    {
+        if (allocation is null)
+        {
+            return "outside every allocation (not followed)";
+        }
+
+        if (allocation.Kind == "commit")
+        {
+            return $"committed memory takes no guard once imported ({CensusHomes.Class(allocation)})";
+        }
+
+        return $"its pages were never armed ({CensusHomes.Class(allocation)})";
+    }
+
+    /// <summary>The MiB of <paramref name="blocks"/> blocks.</summary>
+    private static string Blocks(int blocks)
+    {
+        return MiB(blocks * (double)CensusBlock.Bytes);
     }
 
     private void WriteAllocations(TextWriter output, int top)

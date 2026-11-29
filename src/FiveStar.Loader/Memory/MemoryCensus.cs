@@ -203,7 +203,7 @@ internal sealed class MemoryCensus : IDisposable
             }
 
             File.Move(temporary, Path, overwrite: true);
-            _log.Detail($"  [memory census] {blocks.Count} blocks, {allocations.Count} allocations written to {Path}");
+            _log.Detail($"  [memory census] {blocks.Count} blocks, {allocations.Count} allocations written to {Path}; {XMemMemoryTypes.Summary}");
         }
     }
 

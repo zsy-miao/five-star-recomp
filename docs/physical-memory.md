@@ -313,7 +313,16 @@ measured on an RTX 4090 with a scratch program:
 | XMem pages at the game's address (a second view of a section whose store view is imported) | works, the GPU unaffected | none (a view) | CPU reads and writes, sampled by guards |
 
 GPU accesses are counted where the shim records them; addresses programs compute are not seen. The GPU-only alias of
-a page counts at its CPU page.
+a page counts at its CPU page. A page is guarded by its address: once in every `--memory-census-guards <n>` scans (2 s
+each), whatever else is mapped, so n = 16 guards every mapped page once in 32 s. XMemAlloc blocks of 1 MiB or more
+are ranges of the census too (`xmemalloc`), classed by the memory type in their attributes (`XMemMemoryTypes`, which
+also counts every XMemAlloc by type for the census's log line).
+
+The report also gives the bytes by the class the game declared at allocation (where the pages come from, the CPU
+cache mode, the GPU access) against the uses counted, with what the GPU wrote of each; the home each block would get
+(`CensusHomes`: write-combined memory behind the BAR whatever was counted, texture bytes in a desktop texture, memory
+only the GPU touched in video memory alone, the rest in system memory); and the blocks whose reads are unknown by
+cause.
 
 ### What the census of w481 found
 
@@ -330,6 +339,38 @@ Load and about 60 s of the world on an RTX 4090 (`fivestar memory census`, block
 Texture memory: of 32,465 guarded blocks holding textures, the game's CPU wrote 133. 4,265 blocks changed under
 textures with no reported write; all but one had been written by DirectStorage (a frame mapped at several addresses was
 reported at its last one only, since fixed for `--texture-convert-once`).
+
+### Classes and homes (boot whm5)
+
+Load and 70 s at the first prompt, guards on one page in 16, convert-once off (it shares the guards), MiB of blocks
+with a count. XMemAlloc is asked for memory types 0 and 7 only (22 calls, 95 MiB), so every graphics class is
+declared through XMemVirtualAlloc's protection:
+
+| Class the game declared | Protect | MiB | Idle | CPU to GPU | GPU only | CPU reads | Reads unknown | GPU-written | Under textures |
+|---|---|---|---|---|---|---|---|---|---|
+| streaming pages at their second mapping, cached | 0x4 | 10,049 | 204 | 37 | 2,428 | 703 | 6,678 | 12 | 8,477 |
+| the pool's first mapping, cached, GPU read-write | 0x2004 | 6,336 | 6,236 | 10 | 72 | 18 | 0 | 100 | 0 |
+| commits, cached coherent, GPU read-write | 0x22004 | 2,331 | 805 | 0 | 0 | 0 | 1,526 | 9 | 4 |
+| the graphics heap: commit, write-combined, GPU read-write | 0x2404 | 2,199 | 0 | 2,199 | 0 | 0 | 0 | 272 | 563 |
+| pages, write-combined, GPU read-write | 0x2404 | 1,664 | 64 | 2 | 1,598 | 0 | 0 | 455 | 1,145 |
+| pages, write-combined, GPU read-only | 0x8404 | 27 | 0 | 12 | 0 | 15 | 0 | 27 | 0 |
+| other commits and pages, cached | 0x2004, 0x4, 0x1004 | 80 | 30 | 0 | 0 | 4 | 46 | 0 | 37 |
+
+| Home (`CensusHomes`) | MiB | GPU-written | CPU read seen | Reads unknown |
+|---|---|---|---|---|
+| Video memory behind the BAR (declared write-combined) | 3,826 | 754 | 16 | 0 |
+| Video memory alone (only the GPU touched it while guarded) | 797 | 78 | 0 | 0 |
+| System memory in place | 2,448 | 36 | 282 | 2,145 |
+| Texture bytes (a desktop texture holds the copy the GPU reads) | 8,518 | 6 | 442 | 6,347 |
+
+What the unknown reads are (8,492 MiB): 6,678 MiB of streaming pages no guard reached, 6,306 of them under textures
+and 2,868 written by DirectStorage and nothing else; the game maps and unmaps these pages faster than a guard comes
+round (614,114 remaps over 160,786 blocks), and their home does not depend on the answer, since a texture's bytes
+are copied. 1,526 MiB are the coherent heaps, which take no guard once imported and which the game declared
+CPU-cached. 243 MiB lie outside every followed range and 46 MiB in small commits. Where guards did reach, the game's
+CPU reads streaming pages (703 MiB, 139,513 hits) and even the write-combined GPU read-only piece (15 of its 27 MiB),
+so neither can go to video memory alone. 754 of the 3,826 MiB that would live behind the BAR are written by the GPU
+(copies, bottom-of-pipe writes, unordered-access views named at record time).
 
 ## Homes by attribute
 

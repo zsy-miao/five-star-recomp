@@ -149,12 +149,11 @@ internal sealed unsafe class CensusGuards
     {
         Disarm();
         long scan = _scans++;
-        long index = 0;
         int stride = Math.Max(1, Stride);
 
         memory.VisitMappedPages((page, readOnly) =>
         {
-            if ((index++ + scan) % stride != 0)
+            if (!Sampled(page, scan, stride))
             {
                 return;
             }
@@ -172,6 +171,16 @@ internal sealed unsafe class CensusGuards
             _armed.Add((page, protection));
             blocks.Bump((ulong)page, CensusCounter.Armed);
         });
+    }
+
+    /// <summary>
+    /// Whether <paramref name="page"/> is guarded in scan <paramref name="scan"/>: by its address, so every page is
+    /// guarded once in <paramref name="stride"/> scans in a row whatever else is mapped. Its place among the mapped
+    /// pages, used before, moves whenever the game maps or unmaps a page below it.
+    /// </summary>
+    public static bool Sampled(nint page, long scan, int stride)
+    {
+        return (((ulong)page / XMemPhysicalMemory.PageSize) + (ulong)scan) % (ulong)stride == 0;
     }
 
     /// <summary>Counts the hits since the last drain: the game's reads and writes, and the loader's own accesses apart.</summary>

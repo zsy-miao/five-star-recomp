@@ -18,6 +18,9 @@ internal sealed unsafe class XMemAllocator
     /// <summary>Requests at or above this size go straight to VirtualAlloc (page granular, zeroed).</summary>
     private const ulong LargeAllocationThreshold = 64 * 1024;
 
+    /// <summary>Blocks from this size are ranges of the memory census (<c>--memory-census</c>).</summary>
+    private const ulong CensusThreshold = 1 << 20;
+
     // XALLOC_ATTRIBUTES fields (xmem.h).
     private const int PageSizeShift = 14;
     private const ulong PageSizeMask = 0x3;
@@ -91,11 +94,18 @@ internal sealed unsafe class XMemAllocator
         bool isVirtual = size >= LargeAllocationThreshold || ((attributes >> PageSizeShift) & PageSizeMask) != 0 || AlignmentFromAttributes(attributes) > LargeAllocationThreshold;
         nint block = AllocateBlock(size, attributes, isVirtual);
         Interlocked.Increment(ref _allocationCount);
+        XMemMemoryTypes.Note(size, attributes);
 
         if (block != 0)
         {
             _allocations[block] = new XMemAllocation(size, isVirtual);
             Interlocked.Add(ref _liveBytes, (long)size);
+        }
+
+        // The census follows the large blocks only: it looks every counted block up among its ranges.
+        if (isVirtual && block != 0 && size >= CensusThreshold)
+        {
+            Memory.MemoryCensus.Active?.Allocations.Add((ulong)block, size, "xmemalloc", 0, attributes, XMemMemoryTypes.Protection(XMemMemoryTypes.Of(attributes)));
         }
 
         if (_log.DetailEnabled)
