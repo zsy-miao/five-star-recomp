@@ -814,6 +814,8 @@ internal sealed unsafe class GpuTextures : IDisposable
 
         Volatile.Write(ref _device, device);
         AddressWatch.Sample(_source, _log, frame);
+        Diagnostics.DecorationWatch.Sample(_log, frame);
+
         Registry.Advance(frame);
         Placed.Trim();
         DumpStates(frame);

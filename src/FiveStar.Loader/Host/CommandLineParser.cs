@@ -166,7 +166,7 @@ internal sealed class CommandLineParser
                 return SetWatch(option);
             case "--watch-4g-lines":
                 return SetFourGiBLines();
-            case "--present-wait-idle" or "--log-file-reads":
+            case "--present-wait-idle" or "--log-file-reads" or "--watch-decorations":
                 return SetWaitIdleOrFileReads(option);
             case "--watch-movies" or "--break-line-writes":
                 return SetMoviesOrLineBreaks(option);
@@ -1235,6 +1235,13 @@ internal sealed class CommandLineParser
         if (option == "--log-file-reads")
         {
             _options.LogFileReads = Next();
+
+            return true;
+        }
+
+        if (option == "--watch-decorations")
+        {
+            _options.WatchDecorations = true;
 
             return true;
         }

@@ -485,6 +485,8 @@ internal sealed class LoaderHost
         Shims.D3D12X.MemoryWaits.KeepAtPresent = _options.KeepWaitsAtPresent;
         Shims.D3D12X.MemoryWaits.PresentIdleMilliseconds = _options.PresentWaitIdleMilliseconds;
         Shims.Storage.DStorageFactory.CountedFiles = _options.LogFileReads;
+
+        Diagnostics.DecorationWatch.Enabled = _options.WatchDecorations;
         Shims.D3D12X.ListSplits.Enabled = _options.SplitAtWaits;
         Diagnostics.UnmanagedGuard.LogTo(_log.Error);
 
