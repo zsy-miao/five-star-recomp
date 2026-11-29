@@ -68,6 +68,7 @@ internal static unsafe class IndirectBatchProgram
         static const uint MaxVertices = 1u << 24;
         static const uint MaxVertexInstances = 1u << 26;
         static const uint MaxGroupsPerDimension = 65535u;
+        static const uint WidestGroups = 65535u;
         static const uint MaxGroups = 1u << 20;
         static const uint ListBudget = 1u << 27;
         static const uint Tries = 1u << 20;
@@ -128,7 +129,7 @@ internal static unsafe class IndirectBatchProgram
                 if (!Charge(vertices * instances)) { Refuse(0u, tag, vertices * instances); instances = 0u; }
                 clamped.Store2(at, uint2(vertices, instances));
             } else if (kind == 2u) {
-                uint3 groups = min(asked, uint3(MaxGroupsPerDimension, MaxGroupsPerDimension, MaxGroupsPerDimension));
+                uint3 groups = min(asked, uint3(asked.x <= WidestGroups ? WidestGroups : MaxGroupsPerDimension, MaxGroupsPerDimension, MaxGroupsPerDimension));
                 if (groups.z != 0u && groups.x * groups.y > MaxGroups / groups.z) { Refuse(1u, tag, groups.x * groups.y); groups = uint3(0u, 0u, 0u); }
                 if (!Charge(groups.x * groups.y * groups.z * 64u)) { Refuse(0u, tag, groups.x * groups.y * groups.z); groups = uint3(0u, 0u, 0u); }
                 clamped.Store3(at, groups);
