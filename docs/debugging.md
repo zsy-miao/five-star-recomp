@@ -263,6 +263,33 @@ The report shows in three places:
 
 `--stability-gate` turns a hard row above 0 into exit code 4 for a boot that otherwise ended as asked (0 or 3).
 
+### The gate
+
+`fivestar stability <capture-dir>` turns one boot's capture folder into pass or fail. Exit code 0 needs both parts
+to pass; 1 otherwise.
+
+- **Rows.** A hard row of the folder's `stability.json` above 0 fails, and so does a file that says the boot did not
+  reach its end. A folder without the file (a boot of an older build) has its rows not checked.
+- **Frames (I10).** The `present-N.png` files are grouped into runs of consecutive presents
+  (`--script-capture-run`; a run shorter than 8 is left out). Two frames are compared in 24-pixel blocks by the mean
+  absolute difference per colour channel; a block above 12 is hot. In a run of a still scene each frame is compared
+  with the one before it, from the fifth frame on: the first readbacks of a run each wait for the presenting queue to
+  go idle, which takes the GPU's lag away and makes the picture jump once. A pair with more than 250 hot blocks (of
+  3,600 at 1920x1080) fails.
+
+| Option | Meaning |
+|---|---|
+| `--allow <I5,...>` | invariants whose hard rows are printed but do not fail: a known fault that is not fixed yet |
+| `--mask <file>` | rectangles left out of the comparison, one a line as `x y width height` in pixels, `#` starts a comment: what moves while the scene is still |
+| `--baseline <dir>` | the capture folder of an accepted boot. The runs whose scene moves are compared with the same run of that folder, frame by frame: each frame against the baseline frame at its place in the run, or the one within `--window` places (4) that differs least, since two boots do not reach a scene at the same present. A frame with more than `--max-hot-moving` hot blocks fails |
+| `--moving <n,...>` | the runs whose scene moves (1 is the first). Default: every run when there is a baseline, none without. Without a baseline a moving run is not checked |
+| `--block <n>`, `--hot <n>`, `--max-hot <n>`, `--skip <n>`, `--min-run <n>` | the block size (24), the hot threshold (12), the hot blocks a pair may have (250), the frames left out at the start of a run (4), the shortest run compared (8) |
+| `--pairs` | print every compared pair: its hot blocks and its worst block with its position |
+
+The thresholds come from three boots at the Move around prompt, where hair, cloth and the people in the yard move:
+two good ones had at most 163 hot blocks in a pair, the one with the flickering picture (a clamp fault) had more than
+250 in 24 of its 35 pairs and up to 2,190.
+
 ## Unknown
 
 - Aftermath: the summary's struct offsets are those of SDK 2026.3 (API version 0x21B); a release that reorders them
