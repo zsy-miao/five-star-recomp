@@ -33,6 +33,9 @@ internal static unsafe class CommandListBindingMethods
     public const int LastRootAddressSlot = 45;
     public const int ExecuteIndirectSlot = 61;
 
+    /// <summary>Command-list slot 129: DispatchMesh (0x14555E640, the game's direct mesh draw).</summary>
+    public const int DispatchMeshSlot = 129;
+
     /// <summary>Command-list slot 139: Reset with a third argument (0x142474cce).</summary>
     public const int ResetXSlot = 139;
 
@@ -52,6 +55,12 @@ internal static unsafe class CommandListBindingMethods
     private const int DesktopSetGraphicsRootConstantBufferView = 38;
     private const int DesktopExecuteIndirect = 59;
     private const int DesktopSetPipelineState = 25;
+
+    /// <summary>ID3D12GraphicsCommandList6::DispatchMesh; its bounds: 65,535 groups a dimension, 2^22 in all; a record's three counts.</summary>
+    private const int DesktopDispatchMesh = 79;
+    private const uint MaxMeshGroups = 65535;
+    private const ulong MaxMeshGroupsInAll = 1UL << 22;
+    private const uint MeshRecordDwords = 3;
 
     /// <summary>Root parameters of BindlessRootSignature: the user data and the mesh fallback table.</summary>
     private const uint UserDataParameter = BindlessRootSignature.UserDataParameter;
@@ -476,6 +485,100 @@ internal static unsafe class CommandListBindingMethods
         {
             UnmanagedGuard.Caught(exception, "CommandListBindingMethods.Dispatch");
         }
+    }
+
+    /// <summary>
+    /// Slot 129, DispatchMesh: a mesh draw whose group counts the game passes itself. Its mesh draw (0x14325B4F0) records
+    /// an ExecuteIndirect only inside a draw-list walk; outside one (the skinned batch flushed after a list whose entries
+    /// never changed state, 0x1427C23C0) it calls this. Unbound, those draws were lost: people with depth and no colour.
+    /// </summary>
+    [HotPath]
+    [UnmanagedCallersOnly]
+    public static void DispatchMesh(XboxObject* self, uint x, uint y, uint z)
+    {
+        try
+        {
+            if (PipelinePending(self, draw: true, writesTargets: true))
+            {
+                return;
+            }
+
+            if (x > MaxMeshGroups || y > MaxMeshGroups || z > MaxMeshGroups || (ulong)x * y * z > MaxMeshGroupsInAll)
+            {
+                MeshGroupsRefused(x, y, z);
+
+                return;
+            }
+
+            if (DepthTwins.Any)
+            {
+                CopyTwin(self);
+            }
+
+            Flush(self, false);
+            ListActivity.Of(self)->Draws++;
+            GpuBreadcrumbs.Before(self, MarkedKind.Draw, x, y, z);
+            BeforeWork(self, false);
+            ShimContext.Runtime.D3D12X.DrawTrace?.Draw(self, x, y * z);
+
+            nint pipeline = RectangleListState.Of(self)->Pipeline;
+            bool bounds = Pipelines.ClassDepthBounds.Before(self, pipeline);
+            RunMesh(self, x, y, z);
+            AfterBounds(self, bounds);
+            ShimContext.Runtime.D3D12X.DrawTrace?.AfterDraw(self);
+            IndirectGather.AfterWork(self, false, pipeline);
+        }
+        catch (Exception exception)
+        {
+            UnmanagedGuard.Caught(exception, "CommandListBindingMethods.DispatchMesh");
+        }
+    }
+
+    /// <summary>A direct mesh draw past the desktop's bounds is dropped; warned once.</summary>
+    private static void MeshGroupsRefused(uint x, uint y, uint z)
+    {
+        Bindings.Warnings.Warn("mesh-groups", $"[d3d12_xs] DispatchMesh({x}, {y}, {z}) is past the desktop's bounds; such draws are dropped");
+    }
+
+    /// <summary>
+    /// The mesh groups of a direct mesh draw: the desktop DispatchMesh, or on a pipeline with the mesh launch stage
+    /// (<see cref="MeshLaunch"/>) a launch of the counts as a record in the user-data ring, which the stage reads as a
+    /// clamped one. Dropped (counted) when the stage has no ring or budget to read.
+    /// </summary>
+    [HotPath]
+    private static void RunMesh(XboxObject* self, uint x, uint y, uint z)
+    {
+        nint inner = self->Inner;
+
+        if (ListActivity.Of(self)->Launches == 0)
+        {
+            ((delegate* unmanaged<nint, uint, uint, uint, void>)ComObject.Slot(inner, DesktopDispatchMesh))(inner, x, y, z);
+
+            return;
+        }
+
+        var ring = Bindings.Ring;
+        ulong budget = 0;
+
+        if (ring is not null)
+        {
+            budget = IndirectClamp.LaunchBudget(self);
+        }
+
+        if (ring is null || budget == 0)
+        {
+            MeshLaunch.Drop();
+
+            return;
+        }
+
+        uint* record = stackalloc uint[(int)MeshRecordDwords];
+        uint* count = record;
+        *count++ = x;
+        *count++ = y;
+        *count = z;
+
+        MeshLaunch.Record(inner, MeshLaunch.ClampedRecord, ring.Upload(record, MeshRecordDwords), budget);
     }
 
     /// <summary>Slot 61: (signature, max count, argument buffer, offset, count buffer, offset) with wrapped objects.</summary>

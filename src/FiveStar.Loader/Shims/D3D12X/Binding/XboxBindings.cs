@@ -130,6 +130,9 @@ internal sealed unsafe class XboxBindings
         List(objects, CommandListBindingMethods.DrawIndexedInstancedSlot, (nint)drawIndexed);
         List(objects, CommandListBindingMethods.DispatchSlot, (nint)dispatch);
         List(objects, CommandListBindingMethods.ExecuteIndirectSlot, (nint)indirect);
+
+        delegate* unmanaged<XboxObject*, uint, uint, uint, void> mesh = &CommandListBindingMethods.DispatchMesh;
+        List(objects, CommandListBindingMethods.DispatchMeshSlot, (nint)mesh);
     }
 
     private static void List(XboxObjects objects, int slot, nint handler)
