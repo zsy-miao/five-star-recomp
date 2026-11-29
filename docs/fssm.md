@@ -68,7 +68,10 @@ The parameter table names the register each `exp paramN` writes. It is not the N
 the dump's 8,754 vertex and mesh programs with a table: a register packed into an earlier parameter's high f16 halves
 has no entry (MS_VS_TransformD c5fd36bb: registers 1, 2, 3, 5, 6, register 4 in param2's halves), and a clip
 distance can be param0 as well as pos1 (MS_VS_TransformLit a21df8c7, the MirrorReflection programs). Entries are
-always in export order and their count is the field at 0x29C.
+always in export order and their count is the field at 0x29C. In the console pipeline cache's 11,400 VS/MS + PS pairs
+every register a pixel shader's interpolant table names has a param in its producer's table (the N-th rule missed 26,430
+of the 56,647 inputs), and each of the 13,207 inputs read as f16 halves sits at the same position among the non-system
+registers in both signatures, so halves numbered by that position link, however many registers are packed before them.
 
 ## Compute block (stage 6)
 
