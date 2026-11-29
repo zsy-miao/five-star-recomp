@@ -75,6 +75,12 @@ internal static class MemoryWaitReleases
     /// <summary>A release left a wait held because its writer was already submitted.</summary>
     public static void KeptForWriter() => Interlocked.Increment(ref _keptForWriter);
 
+    /// <summary>The waits not waited for so far: unreadable, not kept (<see cref="Diagnostics.StabilitySources"/>).</summary>
+    public static (long Unreadable, long NotKept) NotWaitedFor => (Interlocked.Read(ref _unreadable), Interlocked.Read(ref _notKept));
+
+    /// <summary>The waits released unmet for <paramref name="reason"/> so far.</summary>
+    public static long ReleasedBy(WaitRelease reason) => Read(reason);
+
     public static string Summary
     {
         get

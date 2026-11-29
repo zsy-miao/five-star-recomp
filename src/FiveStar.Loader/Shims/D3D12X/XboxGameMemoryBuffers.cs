@@ -70,6 +70,9 @@ internal sealed unsafe class XboxGameMemoryBuffers
     /// <summary>Bytes of the game's own memory covered by buffers (heaps over it, charged to the game's commit).</summary>
     public long CoveredBytes => Interlocked.Read(ref _coveredBytes);
 
+    /// <summary>The allocations and windows no buffer could cover (<see cref="CoverAttempts.Failed"/>).</summary>
+    public long CoverMisses => _tried.Failed;
+
     /// <summary>Whether <paramref name="resource"/> is a buffer this class made over memory the GPU may not write.</summary>
     public bool IsReadOnly(nint resource)
     {
