@@ -455,8 +455,8 @@ internal sealed record HostOptions
     /// <summary>Operations that would reach a null GPU address or read past their buffer are logged and dropped (<c>--check-null-addresses</c>).</summary>
     public bool CheckNullAddresses { get; set; }
 
-    /// <summary>UAVs of depth textures go to colour twins written back into the depth before draws (<c>--depth-twins</c>).</summary>
-    public bool DepthTwins { get; set; }
+    /// <summary>UAVs of depth textures go to colour twins written back into the depth before draws (on; <c>--no-depth-twins</c> turns it off).</summary>
+    public bool DepthTwins { get; set; } = true;
 
     /// <summary>Census lines of the render targets bound, cleared by the game and never cleared, and of GPU-written textures made over one another (<c>--target-clear-census</c>).</summary>
     public bool TargetClearCensus { get; set; }

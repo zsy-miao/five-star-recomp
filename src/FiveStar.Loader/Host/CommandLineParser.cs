@@ -844,8 +844,8 @@ internal sealed class CommandLineParser
                 _options.D3D12ProbeTraced = true;
 
                 return true;
-            case "--depth-twins":
-                _options.DepthTwins = true;
+            case "--depth-twins" or "--no-depth-twins":
+                _options.DepthTwins = option == "--depth-twins";
 
                 return true;
             case "--typeless-targets":

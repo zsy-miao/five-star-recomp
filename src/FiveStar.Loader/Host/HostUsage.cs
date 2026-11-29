@@ -230,8 +230,8 @@ internal static class HostUsage
           --check-null-addresses  root views, indirect argument and count buffers, bottom-of-pipe writes and buffer
                                  copies that would reach a null GPU address or read past their buffer are logged
                                  (the first 8 of each kind, with list and pipeline) and dropped
-          --depth-twins          UAVs of a depth texture's depth or stencil plane write a colour twin, copied into it
-                                 before the next draw that binds it (needs --mirror-table-records reach)
+          --no-depth-twins       UAVs of a depth texture's depth or stencil plane are null views; by default they write a
+                                 colour twin, copied into the depth before the next draw that binds it
           --target-clear-census  every 300 presents, the render targets bound in the frame before, how many the game cleared
                                  and those it never cleared; GPU-written textures made over one another's memory, once each
           --clear-targets-each-frame
