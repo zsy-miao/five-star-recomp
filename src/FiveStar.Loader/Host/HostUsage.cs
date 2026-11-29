@@ -111,8 +111,6 @@ internal static class HostUsage
                                  for those it cannot lower or dxil.dll rejects; dxc: dxc for all
           --pipeline-cache <dir> disk cache of built pipelines (default: <work-dir>\pipeline-cache)
           --no-pipeline-cache    build every pipeline anew and store none
-          --eager-pipelines      build every pipeline the cache lacks at creation; default: those earlier boots
-                                 used (pipelines-used.bin) at creation, the others when first set
           --warm-pipelines <shaders.rpf|blob>  no game: build the pipelines earlier boots asked for (first-use order),
                                  then every pipeline of the console pipeline cache, into the disk cache (with
                                  --shader-dir, --translated-dir), resuming where a run stopped

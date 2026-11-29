@@ -194,10 +194,6 @@ internal sealed class CommandLineParser
                 return SetWarmSplit(option);
             case "--warm-match":
                 return Add(_options.WarmMatches);
-            case "--eager-pipelines":
-                _options.EagerPipelines = true;
-
-                return true;
             case "--warm-used-only" or "--warm-load-cached":
                 return SetWarmFlag(option);
             case "--program-cache" or "--shader-overrides":

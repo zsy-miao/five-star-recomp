@@ -101,9 +101,6 @@ internal sealed record HostOptions
     /// </summary>
     public bool WarmLoadCached { get; set; }
 
-    /// <summary>Every pipeline the cache lacks is built at creation, not on first use.</summary>
-    public bool EagerPipelines { get; set; }
-
     /// <summary>The program cache folder of programs made on demand (<c>--program-cache</c>); null means the work folder's.</summary>
     public string? ProgramCache { get; set; }
 

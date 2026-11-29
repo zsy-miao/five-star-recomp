@@ -424,7 +424,7 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
         ShaderTableGuard.Attach(standIns, () => Objects.DesktopDevice, _log);
 
         var cache = OpenCache(device2);
-        var factory = new PipelineFactory(device2, root, library, new ProgramSignatures(programs!), warnings, rectangles, standIns, cache) { Journal = OpenJournal(), Lazy = !_pipelineFolders.EagerBuilds, OnDemand = onDemand };
+        var factory = new PipelineFactory(device2, root, library, new ProgramSignatures(programs!), warnings, rectangles, standIns, cache) { Journal = OpenJournal(), Lazy = true, OnDemand = onDemand };
 
         Binding.TableReaches.ProgramFolder = programs;
         Pipelines = new PipelineSlots(factory, warnings);

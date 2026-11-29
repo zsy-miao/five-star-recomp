@@ -168,7 +168,7 @@ internal static class HostComposition
 
         UnbuildablePipelines.OpenIn(cache);
         PipelineHost.Current = options.HostPipelines ? new PipelineHost(Environment.ProcessPath!) : null;
-        var folders = new PipelineFolders(options.ShaderDirectory, options.TranslatedDirectory, cache) { EagerBuilds = options.EagerPipelines };
+        var folders = new PipelineFolders(options.ShaderDirectory, options.TranslatedDirectory, cache);
 
         if (folders.Programs is not null && !options.NoOnDemand)
         {

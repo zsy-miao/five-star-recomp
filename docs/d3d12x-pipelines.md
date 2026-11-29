@@ -76,8 +76,7 @@ the logical processors):
 minutes of a cold boot, 32,000 more still queued), while a scene draws with few of them. So by default a pipeline the
 disk cache lacks is not built at creation: the game gets a stand-in at once, and the build is queued when a command
 list first sets the stand-in (SetPipelineState or a Reset with an initial pipeline). Pipelines an earlier boot used
-(the journal, [Warm-up](#warm-up)) are queued at creation instead, so they are ready by the time the game draws.
-`--eager-pipelines` builds every one at creation, as before. The sample summary counts the stand-ins deferred to first
+(the journal, [Warm-up](#warm-up)) are queued at creation instead, so they are ready by the time the game draws. The sample summary counts the stand-ins deferred to first
 use and how many of them were used.
 
 A stand-in is our own `ID3D12PipelineState` (`StandInPipelineObject`): a vtable, the desktop pipeline once built
@@ -148,7 +147,7 @@ program cache, else it is made. Code: `OnDemandPrograms`, `ProgramProducer`, `Pr
 flowchart LR
   create["creation (any slot)"] --> have{"every program in the translation or the program cache?"}
   have -->|"yes"| usual["as before: disk cache, or build (stand-in after 1 s)"]
-  have -->|"no"| stand["stand-in; start now (journal pipeline, --eager-pipelines) or on first use"]
+  have -->|"no"| stand["stand-in; start now (journal pipeline) or on first use"]
   stand --> make["worker: translate, pick the form, compile in-process"]
   make --> file["program cache: name.dxil"]
   file --> build["recipe and build as before"]
@@ -280,7 +279,7 @@ pipelines of the used set that a given run never asks for.
 Slot 86 streams and slot 55 derives are not in the console cache; the journal brings them to the warm-up.
 
 **Journal.** A boot appends every description whose pipeline a command list first sets (all five slots, derives
-included; with `--eager-pipelines` every description at creation) to `pipelines-used.bin` in the cache folder, once
+included) to `pipelines-used.bin` in the cache folder, once
 each, in first-use order across boots (`PipelineJournal`). A pipeline the disk cache answered is not seen at use, so it
 enters the journal on the first boot that has to build it (after a new translation). The idea of keeping the last
 run's pipelines and starting them during loading follows VIctory (THIRD_PARTY_NOTICES.md). A record
