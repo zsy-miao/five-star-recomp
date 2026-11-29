@@ -269,7 +269,7 @@ One line per option; the page in the last column has the mechanism. `fivestar-lo
 | `--skip-pipelines <text,...>`, `--no-draws` | none | pipelines that stay stand-ins; no pipeline at all (CPU frame only) | [pipelines](d3d12x-pipelines.md#option-details) |
 | `--driver-background-work`, `--no-shader-table-guard` | work off, guard on | the driver's background recompiles; the guard on its shader table | [pipelines](d3d12x-pipelines.md#option-details) |
 | `--raytracing`, `--raytracing-gpu`, `--rt-traversal` | off | the BVH builder's CPU paths; its pipeline inventory; run the traversal programs | [raytracing](raytracing.md) |
-| `--rt-ambient ...`, `--no-rt-stand-ins`, `--rt-stand-ins-reach` | scene share 1 | what stands in for held ray-tracing passes | [ray intersection](ray-intersection.md#option-details) |
+| `--rt-ambient ...`, `--no-rt-stand-ins`, `--rt-stand-ins-reach` | scene share 1 | what stands in for held ray-tracing passes | [RT stand-ins](rt-stand-ins.md#options) |
 
 ### Graphics behaviour
 

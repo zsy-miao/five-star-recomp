@@ -139,7 +139,7 @@ buffers, [D3D12.X shim](d3d12x-shim.md) for records, waits and submission.
 | A program translates or renders wrongly | [shader translation](shader-translation.md), [shader containers](shader-containers.md), [DXIL backend](dxil-backend.md) |
 | A pipeline is slow to build or missing | [pipelines](d3d12x-pipelines.md), [pipeline cache](pipeline-cache.md) |
 | A texture is wrong or stale | [GPU resources](gpu-resources.md), [textures](textures.md) |
-| Ray tracing | [raytracing](raytracing.md), [ray intersection](ray-intersection.md), [BVH builder](bvh-builder.md) |
+| Ray tracing | [raytracing](raytracing.md), [ray intersection](ray-intersection.md), [stand-ins](rt-stand-ins.md), [BVH builder](bvh-builder.md) |
 | Audio | [audio](audio.md), [audio runtime](audio-runtime.md), [xma](xma.md) |
 | A crash, a hang, a wrong picture | [debugging](debugging.md) |
 | Native AOT, status data | [aot](aot.md), [status](status/README.md) |
