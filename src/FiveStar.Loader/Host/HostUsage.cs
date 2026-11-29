@@ -76,8 +76,9 @@ internal static class HostUsage
           --wait-pipelines <name,...>
                                  a stand-in pipeline whose name holds one of these parts is waited for (up to 60 s, the
                                  game's hang watchdog paused) when a command list first sets it, instead of skipping its work
-          --typed-image-views    image loads, gathers and stores of integer views (UINT/SINT, the stencil plane) go through
-                                 uint4/int4 declarations chosen by a class the descriptor carries; part of the cache identity
+          --no-typed-image-views  image loads, gathers and stores of integer views (UINT/SINT, the stencil plane) read as
+                                 float4 again; by default they go through uint4/int4 declarations chosen by a class the
+                                 descriptor carries; part of the cache identity
           --trace-shadows        log each R9G9B9E5 shadow's first 6 copies: source, shadow, list, states, whether the
                                  list's type could record it, and what asked for it (a read, a stand-in's fill)
           --rt-ambient scene[:share[:tint]]|constant[:level]
@@ -85,7 +86,7 @@ internal static class HostUsage
                                  mean of the game's cached screen radiance, measured each frame, as a grey of its
                                  luminance (tint 0) or with its colour (tint 1); or a constant grey (0.6)
           --shared-exponent-programs <text,...>
-                                 with --typed-image-views, programs whose names hold a text filter sampled R9G9B9E5 light
+                                 programs whose names hold a text filter sampled R9G9B9E5 light
                                  in R32_UINT themselves (default indirect_diffuse_lighting~; each sample grows a lot)
           --typeless-targets     GPU-written R8G8B8A8/B8G8R8A8/B8G8R8X8/R8 UNORM textures made typeless, so a view in
                                  their sRGB or integer member reads as the game asked (off by default)

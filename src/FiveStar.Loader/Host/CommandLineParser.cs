@@ -832,8 +832,8 @@ internal sealed class CommandLineParser
     {
         switch (option)
         {
-            case "--typed-image-views":
-                _options.TypedImageViews = true;
+            case "--typed-image-views" or "--no-typed-image-views":
+                _options.TypedImageViews = option == "--typed-image-views";
 
                 return true;
             case "--shared-exponent-programs":

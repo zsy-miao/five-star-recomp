@@ -262,7 +262,7 @@ pipelines an amplification stage (a new DXIL key). Boot w115 ran `--mesh-launch`
 programs were made on demand (none in w113 without it, on the same cache), ready after 58 s on average, and it skipped
 3.3 million draws and dispatches against w113's 1.4 million. Warm with the boot's exact modes before the
 first boot of a new mode:
-`fivestar-loader --warm-pipelines <shaders.rpf> --warm-used-only --shader-dir <fssm> --program-cache <dir> --pipeline-cache <dir> --mesh-launch --typed-image-views --skip-pipelines <the boot's list> --warm-jobs 2 --min-free-memory 6 --max-commit 100 --log warm.log`
+`fivestar-loader --warm-pipelines <shaders.rpf> --warm-used-only --shader-dir <fssm> --program-cache <dir> --pipeline-cache <dir> --mesh-launch --skip-pipelines <the boot's list> --warm-jobs 2 --min-free-memory 6 --max-commit 100 --log warm.log`
 (with `fivestar run --warm`, put the same options after `--`).
 
 **The driver's own cache.** The driver keeps the machine code it compiles in a shader cache of its own, which appears

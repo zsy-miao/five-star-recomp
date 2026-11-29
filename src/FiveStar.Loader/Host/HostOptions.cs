@@ -116,8 +116,8 @@ internal sealed record HostOptions
     /// <summary><c>--shader-backend dxc</c>: programs made on demand compile with dxc instead of the DXIL backend.</summary>
     public bool DxcBackend { get; set; }
 
-    /// <summary>Integer texture views loaded, gathered and stored through integer declarations (<c>--typed-image-views</c>); part of the program cache identity.</summary>
-    public bool TypedImageViews { get; set; }
+    /// <summary>Integer texture views loaded, gathered and stored through integer declarations (on; <c>--no-typed-image-views</c> turns it off); part of the program cache identity.</summary>
+    public bool TypedImageViews { get; set; } = true;
 
     /// <summary>Each R9G9B9E5 shadow's first copies are logged with their states (<c>--trace-shadows</c>).</summary>
     public bool TraceShadows { get; set; }
@@ -132,7 +132,7 @@ internal sealed record HostOptions
     public float RtAmbientLevel { get; set; } = Shims.D3D12X.Binding.RtStandIns.AmbientLevel;
 
     /// <summary>
-    /// With <c>--typed-image-views</c>: the programs whose 2D samples filter shared-exponent light themselves, by name part
+    /// The programs whose 2D samples filter shared-exponent light themselves, by name part
     /// (<c>--shared-exponent-programs &lt;text,...&gt;</c>; TranslationOptions.SharedExponentPrograms). By default the indirect
     /// diffuse lighting's, which read the screen probes' R9G9B9E5 light; the filter costs too much DXIL to give every program.
     /// </summary>

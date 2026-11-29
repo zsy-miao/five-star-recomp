@@ -387,7 +387,7 @@ The other memory paths, the same way (opcodes counted in the corpus):
   the low dword; they are `uint64_t` typed atomics now (SM 6.6, the device's AtomicInt64OnTypedResource), on the
   R32G32_UINT view. The DXIL backend lowers them as an i64 `atomicBinOp` on a uint64_t texture, with the shader flags for 64-bit atomics on typed and descriptor-heap resources, as dxc does (`cs_image_atomic_64`; 679 alpha-prepass programs of the corpus); other 64-bit texel access it refuses.
 - Image loads, plain gathers and stores declare their texture `float4`, which leaves an integer view's bits undefined
-  (D3D12 matches the declaration to the view format). With `--typed-image-views` (`TranslationOptions.TypedImageViews`,
+  (D3D12 matches the declaration to the view format). With typed image views (the loader's default, `--no-typed-image-views` turns them off; `TranslationOptions.TypedImageViews`,
   part of the program cache identity) the loader writes each texture view's component class in dword 3 of its record
   (0 float, 1 uint, 2 sint: `ImageViewClasses`; the main depth's stencil plane, X32_TYPELESS_G8X24_UINT, by which the
   lighting classifies pixels, is uint), and the read or write branches on it to a `uint4` or `int4` declaration of the
