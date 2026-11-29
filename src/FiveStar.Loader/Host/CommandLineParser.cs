@@ -700,6 +700,14 @@ internal sealed class CommandLineParser
         return true;
     }
 
+    /// <summary><c>--snapshot-self-check &lt;N&gt;[,&lt;pipeline text&gt;...]</c>.</summary>
+    private bool SetSnapshotSelfCheck()
+    {
+        _options.SnapshotSelfCheck = Shims.D3D12X.DebugLayer.SnapshotSelfCheck.Parse(Next()) ?? throw new CommandLineException("--snapshot-self-check takes a count of 1 or more, then pipeline name texts, comma-separated");
+
+        return true;
+    }
+
     /// <summary><c>--frame-rate &lt;30|60|uncapped&gt;</c>.</summary>
     private bool SetFrameRate()
     {
@@ -754,6 +762,12 @@ internal sealed class CommandLineParser
                 return SetFrameRate();
             case "--check-view-liveness":
                 return SetViewLiveness();
+            case "--snapshot-self-check":
+                return SetSnapshotSelfCheck();
+            case "--indirect-work-budget":
+                _options.IndirectWorkBudget = uint.TryParse(Next(), NumberStyles.None, CultureInfo.InvariantCulture, out uint budget) && budget >= 1 ? budget : throw new CommandLineException("--indirect-work-budget takes a count of work items from 1 to 4294967295");
+
+                return true;
             case "--d3d12-nan-scan" or "--d3d12-nan-scan-dwords" or "--trace-exposure" or "--trace-views":
                 return SetNanScan(option);
             case "--capture-dispatch" or "--capture-dispatch-dir":

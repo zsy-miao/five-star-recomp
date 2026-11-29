@@ -189,6 +189,13 @@ internal static class HostUsage
                                  stretch between barriers after writes (a job table filled while recording)
           --no-indirect-batch    with --indirect-gather: a clamp pass for each ExecuteIndirect not gathered, as before
           --check-view-liveness  before each draw and dispatch, check the bound tables' views: released resources, wrong kinds
+          --indirect-work-budget <n>  work items the clamped indirect records of one recording may ask for (a vertex
+                                 instance 1, a compute group 64, a mesh group 128; default 134217728): records past
+                                 it run empty
+          --snapshot-self-check <n>[,<text>...]  for one draw, dispatch or ExecuteIndirect in n and every one whose pipeline
+                                 name holds a text: compare the loader's copies of title data (mirrored descriptor
+                                 records, user-data blocks, resolved addresses) with title memory at the work and at
+                                 submission, and count the indirect records the argument clamp ran empty
           --d3d12-nan-scan <t>   read back the inputs of draws whose pipeline contains t (comma-separated texts) and log
                                  those holding NaN or Inf
           --d3d12-nan-scan-dwords <offset>:<n>  also show n floats of every scanned buffer and CBV from that byte offset

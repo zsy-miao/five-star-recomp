@@ -36,10 +36,11 @@ internal static unsafe class IndirectGatherPrelude
     private const int SetShaderResourceSlot = 39;
     private const int SetUnorderedAccessSlot = 41;
 
-    /// <summary>The header constants of a pass (kind, stride, records) and the constants per record (source and slot offsets).</summary>
+    /// <summary>The header constants of a pass (kind, stride, records, tag) and the constants per record (source and slot offsets).</summary>
     private const int KindConstant = 0;
     private const int StrideConstant = 1;
     private const int RecordsConstant = 2;
+    private const int TagConstant = 3;
     private const uint ConstantsPerRecord = 2;
 
     private static readonly object Gate = new();
@@ -52,8 +53,12 @@ internal static unsafe class IndirectGatherPrelude
 
     public static long Passes { get; private set; }
 
-    /// <summary>Records the passes for the records of <paramref name="records"/> in <paramref name="segment"/> and runs them before the next work on <paramref name="gameQueue"/>.</summary>
-    public static void Run(nint device, nint gameQueue, List<GatherRecord> records, int segment)
+    /// <summary>
+    /// Records the passes for the records of <paramref name="records"/> in <paramref name="segment"/> and runs them before
+    /// the next work on <paramref name="gameQueue"/>. <paramref name="origin"/>: the list (a wrapper) and the queue's
+    /// number, for the counters <c>--snapshot-self-check</c> reads back.
+    /// </summary>
+    public static void Run(nint device, nint gameQueue, List<GatherRecord> records, int segment, (nint List, int Queue) origin = default)
     {
         lock (Gate)
         {
@@ -84,7 +89,7 @@ internal static unsafe class IndirectGatherPrelude
 
             ZeroBudgets(list);
             RecordPasses(list);
-            Release(list);
+            Release(list, origin);
             prelude.List.Close();
             queue.Submit(gameQueue, prelude);
             Count++;
@@ -108,10 +113,10 @@ internal static unsafe class IndirectGatherPrelude
         }
     }
 
-    /// <summary>The order passes take: by gather buffer, source buffer, kind and stride.</summary>
-    private static (long, long, int, uint) Key(GatherRecord record)
+    /// <summary>The order passes take: by gather buffer, source buffer, kind, stride and tag (0 unless <c>--snapshot-self-check</c> is on).</summary>
+    private static (long, long, int, uint, uint) Key(GatherRecord record)
     {
-        return (record.Target, record.Source, record.Kind, record.Stride);
+        return (record.Target, record.Source, record.Kind, record.Stride, record.Tag);
     }
 
     /// <summary>
@@ -149,16 +154,23 @@ internal static unsafe class IndirectGatherPrelude
     /// visible before the prelude ends, so the segment that reads the records (as arguments, or a copy) after it on the
     /// queue does not rely on the submission boundary alone (the gather test failed on an RX 7800 XT and passed elsewhere).
     /// </summary>
-    private static void Release(nint list)
+    private static void Release(nint list, (nint List, int Queue) origin)
     {
         nint last = 0;
 
         foreach (var record in Segment)
         {
-            if (record.Target != last)
+            if (record.Target == last)
             {
-                last = record.Target;
-                BarrierWriter.Transition(list, last, States.ResourceStates.UnorderedAccess, States.ResourceStates.Common);
+                continue;
+            }
+
+            last = record.Target;
+            BarrierWriter.Transition(list, last, States.ResourceStates.UnorderedAccess, States.ResourceStates.Common);
+
+            if (DebugLayer.IndirectRefusals.Enabled)
+            {
+                DebugLayer.IndirectRefusals.Gathered(list, last, origin.List, origin.Queue);
             }
         }
     }
@@ -182,6 +194,7 @@ internal static unsafe class IndirectGatherPrelude
             constants[KindConstant] = (uint)first.Kind;
             constants[StrideConstant] = first.Stride;
             constants[RecordsConstant] = (uint)(end - start);
+            constants[TagConstant] = first.Tag;
 
             for (int i = start; i < end; i++)
             {

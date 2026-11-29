@@ -38,6 +38,25 @@ internal sealed unsafe class UserDataRing
     /// <summary>The GPU address of the block this thread uploaded last: the user data of the draw it recorded last.</summary>
     public static ulong LastAddress => t_lastAddress;
 
+    /// <summary>Blocks taken so far (<c>--snapshot-self-check</c> measures how far the ring moved since a recording's first block).</summary>
+    public long Sequence => Interlocked.Read(ref _next);
+
+    /// <summary>
+    /// Whether the block at <paramref name="address"/> still starts with <paramref name="uploaded"/>
+    /// (<c>--snapshot-self-check</c>; a read of write-combined memory, slow).
+    /// </summary>
+    public bool Holds(ulong address, ReadOnlySpan<uint> uploaded)
+    {
+        ulong offset = address - _gpu;
+
+        if (offset >= (ulong)Blocks * BlockBytes || (uint)uploaded.Length > CommandListBindings.UserDataDwords)
+        {
+            return false;
+        }
+
+        return new ReadOnlySpan<uint>(_data + offset, uploaded.Length).SequenceEqual(uploaded);
+    }
+
     /// <summary>The offset of the block at <paramref name="address"/> in <see cref="Buffer"/>.</summary>
     public ulong Offset(ulong address)
     {

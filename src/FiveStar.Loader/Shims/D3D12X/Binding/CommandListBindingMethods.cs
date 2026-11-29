@@ -326,6 +326,11 @@ internal static unsafe class CommandListBindingMethods
         {
             ViewLiveness.Check(self, compute);
         }
+
+        if (SnapshotSelfCheck.Enabled)
+        {
+            SnapshotSelfCheck.Work(self, compute);
+        }
     }
 
     /// <summary>An unclamped ExecuteIndirect's pass timestamp, right before it runs (a clamped one's: <see cref="IndirectClamp.Record"/>).</summary>
@@ -507,7 +512,7 @@ internal static unsafe class CommandListBindingMethods
             }
 
             bool bounds = !dispatch && Pipelines.ClassDepthBounds.Before(self, RectangleListState.Of(self)->Pipeline);
-            RunIndirect(self, indirect, BufferCopies.Desktop(arguments, ref argumentOffset), argumentOffset, BufferCopies.Desktop(count, ref countOffset), countOffset);
+            RunIndirect(self, indirect, ArgumentBuffer(self, indirect, arguments, ref argumentOffset), argumentOffset, BufferCopies.Desktop(count, ref countOffset), countOffset);
             AfterBounds(self, bounds);
             ShimContext.Runtime.D3D12X.DrawTrace?.AfterIndirect(self);
 
@@ -527,6 +532,20 @@ internal static unsafe class CommandListBindingMethods
         {
             UnmanagedGuard.Caught(exception, "CommandListBindingMethods.ExecuteIndirect");
         }
+    }
+
+    /// <summary>The desktop buffer of an ExecuteIndirect's arguments, the offset moved to it; kept by <c>--snapshot-self-check</c>.</summary>
+    [HotPath]
+    private static nint ArgumentBuffer(XboxObject* self, IndirectCall call, nint arguments, ref ulong offset)
+    {
+        nint buffer = BufferCopies.Desktop(arguments, ref offset);
+
+        if (SnapshotSelfCheck.Enabled)
+        {
+            SnapshotSelfCheck.Arguments(self, call.ArgumentsAt, buffer, offset);
+        }
+
+        return buffer;
     }
 
     /// <summary>An ExecuteIndirect's reads of game memory: the memory census, and those from a GPU upload heap (<see cref="BarHeapMemory"/>).</summary>
@@ -1034,6 +1053,11 @@ internal static unsafe class CommandListBindingMethods
         IndirectGather.Reset(self);
         ShimContext.Runtime.D3D12X.DrawTrace?.Reset(self);
 
+        if (SnapshotSelfCheck.Enabled)
+        {
+            SnapshotSelfCheck.Reset(self);
+        }
+
         if (DepthTwinSides.Any)
         {
             DepthTwinSides.Forget((nint)self);
@@ -1328,6 +1352,11 @@ internal static unsafe class CommandListBindingMethods
             if (NullAddressCheck.DropsRing(self, address))
             {
                 return;
+            }
+
+            if (SnapshotSelfCheck.Enabled)
+            {
+                SnapshotSelfCheck.Uploaded(self, compute, address, ring);
             }
 
             int slot = compute ? DesktopSetComputeRootConstantBufferView : DesktopSetGraphicsRootConstantBufferView;

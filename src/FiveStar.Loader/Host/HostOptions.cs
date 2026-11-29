@@ -376,6 +376,12 @@ internal sealed record HostOptions
     /// <summary>Check the bound tables' views before each draw and dispatch (<c>--check-view-liveness</c>).</summary>
     public bool CheckViewLiveness { get; set; }
 
+    /// <summary>Work items a recording's clamped indirect records may ask for (<c>--indirect-work-budget</c>).</summary>
+    public uint IndirectWorkBudget { get; set; } = Shims.D3D12X.IndirectClamp.DefaultWorkBudget;
+
+    /// <summary>Compare the loader's copies of title data with title memory for one work in N and the named pipelines (<c>--snapshot-self-check</c>); null when off.</summary>
+    public (int Every, IReadOnlyList<string> Texts)? SnapshotSelfCheck { get; set; }
+
     /// <summary>Scan the inputs of draws whose pipeline contains this text for NaN and Inf (<c>--d3d12-nan-scan</c>); null when off.</summary>
     public string? NanScan { get; set; }
 

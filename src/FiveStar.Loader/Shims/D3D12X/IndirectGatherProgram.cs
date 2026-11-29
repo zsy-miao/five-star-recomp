@@ -17,7 +17,7 @@ internal static unsafe class IndirectGatherProgram
     /// <summary>Records per pass: the root signature holds 4 header and 2 per record constants, plus three root views (64 dwords at most).</summary>
     public const int RecordsPerPass = 26;
 
-    /// <summary>Root constants: kind, stride, records, unused, then source and slot offsets per record.</summary>
+    /// <summary>Root constants: kind, stride, records, the records' pipeline tag (<see cref="DebugLayer.IndirectRefusals"/>), then source and slot offsets per record.</summary>
     public const uint HeaderConstants = 4;
     public const uint Constants = HeaderConstants + (2 * RecordsPerPass);
 
@@ -36,7 +36,7 @@ internal static unsafe class IndirectGatherProgram
 
     private const string Source = """
         #define RS "RootConstants(num32BitConstants=56, b0), SRV(t0), UAV(u0), UAV(u1)"
-        cbuffer Gather : register(b0) { uint kind; uint stride; uint records; uint unused; uint4 offsets[13]; };
+        cbuffer Gather : register(b0) { uint kind; uint stride; uint records; uint tag; uint4 offsets[13]; };
         ByteAddressBuffer arguments : register(t0);
         RWByteAddressBuffer clamped : register(u0);
         RWByteAddressBuffer budget : register(u1);
@@ -61,10 +61,16 @@ internal static unsafe class IndirectGatherProgram
             }
             return false;
         }
+        void Refuse(uint reason, uint tag, uint asked) {
+            uint was;
+            budget.InterlockedAdd(4u + reason * 4u, 1u, was);
+            budget.InterlockedAdd(12u, 1u, was);
+            if (was < 30u) budget.Store2(16u + was * 8u, uint2((tag & 0x7fffffffu) | (reason << 31), asked));
+        }
         [RootSignature(RS)]
         [numthreads(64, 1, 1)]
         void main(uint3 id : SV_DispatchThreadID) {
-            if (kind == ZeroKind) { if (id.x == 0u) budget.Store(0, 0u); return; }
+            if (kind == ZeroKind) { if (id.x == 0u) budget.Store4(0, uint4(0u, 0u, 0u, 0u)); return; }
             if (id.x >= records) return;
             uint4 pair = offsets[id.x >> 1];
             uint from = (id.x & 1u) != 0u ? pair.z : pair.x;
@@ -74,18 +80,18 @@ internal static unsafe class IndirectGatherProgram
                 uint2 asked = arguments.Load2(from);
                 uint vertices = min(asked.x, MaxVertices);
                 uint instances = min(asked.y, MaxVertexInstances / max(vertices, 1u));
-                if (!Charge(vertices * instances)) instances = 0u;
+                if (!Charge(vertices * instances)) { Refuse(0u, tag, vertices * instances); instances = 0u; }
                 clamped.Store2(at, uint2(vertices, instances));
             } else if (kind == 2u) {
                 uint3 groups = min(arguments.Load3(from), uint3(MaxGroupsPerDimension, MaxGroupsPerDimension, MaxGroupsPerDimension));
-                if (groups.z != 0u && groups.x * groups.y > MaxGroups / groups.z) groups = uint3(0u, 0u, 0u);
-                if (!Charge(groups.x * groups.y * groups.z * 64u)) groups = uint3(0u, 0u, 0u);
+                if (groups.z != 0u && groups.x * groups.y > MaxGroups / groups.z) { Refuse(1u, tag, groups.x * groups.y); groups = uint3(0u, 0u, 0u); }
+                if (!Charge(groups.x * groups.y * groups.z * 64u)) { Refuse(0u, tag, groups.x * groups.y * groups.z); groups = uint3(0u, 0u, 0u); }
                 clamped.Store3(at, groups);
             } else {
                 uint3 groups = arguments.Load3(from);
-                if (groups.x > MaxGroupsPerDimension) groups = uint3(0u, 0u, 0u);
+                if (groups.x > MaxGroupsPerDimension) { Refuse(1u, tag, groups.x); groups = uint3(0u, 0u, 0u); }
                 groups = uint3(groups.x, min(groups.y, 1u), min(groups.z, 1u));
-                if (!Charge(groups.x * groups.y * groups.z * 128u)) groups = uint3(0u, 0u, 0u);
+                if (!Charge(groups.x * groups.y * groups.z * 128u)) { Refuse(0u, tag, groups.x); groups = uint3(0u, 0u, 0u); }
                 clamped.Store3(at, groups);
             }
         }
@@ -160,7 +166,7 @@ internal static unsafe class IndirectGatherProgram
 
     private static nint Compile()
     {
-        byte[] source = Encoding.ASCII.GetBytes(Source);
+        byte[] source = Encoding.ASCII.GetBytes(IndirectClamp.WithBudget(Source));
         byte[] entry = Encoding.ASCII.GetBytes("main\0");
         byte[] target = Encoding.ASCII.GetBytes("cs_5_1\0");
         byte[] name = Encoding.ASCII.GetBytes("indirect_gather\0");

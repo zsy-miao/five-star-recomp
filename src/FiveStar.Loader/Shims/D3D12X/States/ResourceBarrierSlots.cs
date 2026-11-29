@@ -83,6 +83,11 @@ internal static unsafe class ResourceBarrierSlots
                 Resources.SharedExponentAliases.Closed(inner);
             }
 
+            if (IndirectRefusals.Enabled)
+            {
+                IndirectRefusals.Closing(self);
+            }
+
             GpuBreadcrumbs.Close(self);
             GpuTimings.BeforeClose((nint)self, inner);
 

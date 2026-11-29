@@ -31,13 +31,13 @@ internal static unsafe class IndirectClamp
     public const int DispatchKind = 2;
     public const int MeshKind = 10;
 
-    /// <summary>Root parameters of the program: four constants, the arguments, the count, the copy.</summary>
+    /// <summary>Root parameters of the program: five constants, the arguments, the count, the copy, the budget.</summary>
     private const uint ConstantsParameter = 0;
     private const uint ArgumentsParameter = 1;
     private const uint CountParameter = 2;
     private const uint ClampedParameter = 3;
     private const uint BudgetParameter = 4;
-    private const uint Constants = 4;
+    private const uint Constants = 5;
     private const uint ZeroKind = 255;
     private const uint GroupThreads = 64;
 
@@ -65,8 +65,8 @@ internal static unsafe class IndirectClamp
     // whose work does not fit what is left of the list's budget runs empty and charges nothing; the charge is a
     // compare-exchange so the count never wraps. Kind 255 zeroes the list's counter.
     private const string Source = """
-        #define RS "RootConstants(num32BitConstants=4, b0), SRV(t0), SRV(t1), UAV(u0), UAV(u1)"
-        cbuffer Clamp : register(b0) { uint kind; uint stride; uint records; uint counted; };
+        #define RS "RootConstants(num32BitConstants=5, b0), SRV(t0), SRV(t1), UAV(u0), UAV(u1)"
+        cbuffer Clamp : register(b0) { uint kind; uint stride; uint records; uint counted; uint tag; };
         ByteAddressBuffer arguments : register(t0);
         ByteAddressBuffer countBuffer : register(t1);
         RWByteAddressBuffer clamped : register(u0);
@@ -92,10 +92,16 @@ internal static unsafe class IndirectClamp
             }
             return false;
         }
+        void Refuse(uint reason, uint tag, uint asked) {
+            uint was;
+            budget.InterlockedAdd(4u + reason * 4u, 1u, was);
+            budget.InterlockedAdd(12u, 1u, was);
+            if (was < 30u) budget.Store2(16u + was * 8u, uint2((tag & 0x7fffffffu) | (reason << 31), asked));
+        }
         [RootSignature(RS)]
         [numthreads(64, 1, 1)]
         void main(uint3 id : SV_DispatchThreadID) {
-            if (kind == ZeroKind) { if (id.x == 0u) budget.Store(0, 0u); return; }
+            if (kind == ZeroKind) { if (id.x == 0u) budget.Store4(0, uint4(0u, 0u, 0u, 0u)); return; }
             if (id.x >= records) return;
             uint at = id.x * stride;
             for (uint word = 0; word < stride; word += 4) clamped.Store(at + word, arguments.Load(at + word));
@@ -106,22 +112,28 @@ internal static unsafe class IndirectClamp
                 uint2 asked = arguments.Load2(at);
                 uint vertices = min(asked.x, MaxVertices);
                 uint instances = min(asked.y, MaxVertexInstances / max(vertices, 1u));
-                if (!Charge(vertices * instances)) instances = 0u;
+                if (!Charge(vertices * instances)) { Refuse(0u, tag, vertices * instances); instances = 0u; }
                 clamped.Store2(at, uint2(vertices, instances));
             } else if (kind == 2u) {
                 uint3 groups = min(arguments.Load3(at), uint3(MaxGroupsPerDimension, MaxGroupsPerDimension, MaxGroupsPerDimension));
-                if (groups.z != 0u && groups.x * groups.y > MaxGroups / groups.z) groups = uint3(0u, 0u, 0u);
-                if (!Charge(groups.x * groups.y * groups.z * 64u)) groups = uint3(0u, 0u, 0u);
+                if (groups.z != 0u && groups.x * groups.y > MaxGroups / groups.z) { Refuse(1u, tag, groups.x * groups.y); groups = uint3(0u, 0u, 0u); }
+                if (!Charge(groups.x * groups.y * groups.z * 64u)) { Refuse(0u, tag, groups.x * groups.y * groups.z); groups = uint3(0u, 0u, 0u); }
                 clamped.Store3(at, groups);
             } else {
                 uint3 groups = arguments.Load3(at);
-                if (groups.x > MaxGroupsPerDimension) groups = uint3(0u, 0u, 0u);
+                if (groups.x > MaxGroupsPerDimension) { Refuse(1u, tag, groups.x); groups = uint3(0u, 0u, 0u); }
                 groups = uint3(groups.x, min(groups.y, 1u), min(groups.z, 1u));
-                if (!Charge(groups.x * groups.y * groups.z * 128u)) groups = uint3(0u, 0u, 0u);
+                if (!Charge(groups.x * groups.y * groups.z * 128u)) { Refuse(0u, tag, groups.x); groups = uint3(0u, 0u, 0u); }
                 clamped.Store3(at, groups);
             }
         }
         """;
+
+    /// <summary>The line of the clamp programs that holds a recording's budget, replaced when <see cref="WorkBudget"/> is set.</summary>
+    private const string BudgetLine = "static const uint ListBudget = 1u << 27;";
+
+    /// <summary>The default of <see cref="WorkBudget"/>: 2^27 work items.</summary>
+    public const uint DefaultWorkBudget = 1u << 27;
 
     private static readonly object Gate = new();
     private static readonly Guid RootSignatureIid = new("c54a6b66-72df-4ee8-8be5-a946a1429214");
@@ -131,6 +143,18 @@ internal static unsafe class IndirectClamp
     private static nint _pipeline;
     private static bool _failed;
     private static long _clamped;
+
+    /// <summary>
+    /// The work items a recording's clamped records may ask for (<c>--indirect-work-budget</c>); the programs are compiled
+    /// with it at their first use.
+    /// </summary>
+    public static uint WorkBudget { get; set; } = DefaultWorkBudget;
+
+    /// <summary>A clamp program's source with <see cref="WorkBudget"/> as its budget.</summary>
+    public static string WithBudget(string source)
+    {
+        return source.Replace(BudgetLine, $"static const uint ListBudget = {WorkBudget}u;", StringComparison.Ordinal);
+    }
 
     /// <summary>ExecuteIndirect calls whose arguments were clamped.</summary>
     public static long Clamped => Interlocked.Read(ref _clamped);
@@ -195,7 +219,7 @@ internal static unsafe class IndirectClamp
             ClampBarriers.AfterZero(list, scratch);
         }
 
-        uint* constants = stackalloc uint[] { (uint)kind, stride, maxCount, counted };
+        uint* constants = stackalloc uint[] { (uint)kind, stride, maxCount, counted, IndirectRefusals.Tag(ListActivity.Of(self)->Pipeline) };
         ((delegate* unmanaged<nint, uint, uint, uint*, uint, void>)ComObject.Slot(list, SetConstantsSlot))(list, ConstantsParameter, Constants, constants, 0);
         ((delegate* unmanaged<nint, uint, uint, uint, void>)ComObject.Slot(list, DispatchSlot))(list, (maxCount + GroupThreads - 1) / GroupThreads, 1, 1);
         ClampBarriers.AfterClamp(list, scratch, launched);
@@ -282,7 +306,7 @@ internal static unsafe class IndirectClamp
     /// <summary>The zero pass of a budget counter (the list's first clamp in a buffer, or its first mesh launch).</summary>
     private static void DispatchZero(nint list)
     {
-        uint* zero = stackalloc uint[] { ZeroKind, 0, 0, 0 };
+        uint* zero = stackalloc uint[] { ZeroKind, 0, 0, 0, 0 };
         ((delegate* unmanaged<nint, uint, uint, uint*, uint, void>)ComObject.Slot(list, SetConstantsSlot))(list, ConstantsParameter, Constants, zero, 0);
         ((delegate* unmanaged<nint, uint, uint, uint, void>)ComObject.Slot(list, DispatchSlot))(list, 1, 1, 1);
     }
@@ -409,6 +433,12 @@ internal static unsafe class IndirectClamp
                 return false;
             }
 
+            // The counters of the outgrown buffer are read before the recording leaves it (--snapshot-self-check).
+            if (IndirectRefusals.Enabled && scratch->Buffer != 0 && scratch->Budget != 0)
+            {
+                IndirectRefusals.Scratch(self, scratch->Buffer, scratch->Budget - 1);
+            }
+
             // The outgrown buffer stays alive: commands already recorded may read it. The budget starts over in the new one.
             scratch->Buffer = grown;
             scratch->Bytes = size;
@@ -487,7 +517,7 @@ internal static unsafe class IndirectClamp
     /// <summary>The program compiled by d3dcompiler_47 (cs_5_1, its root signature inside); 0 when that fails.</summary>
     private static nint Compile()
     {
-        byte[] source = Encoding.ASCII.GetBytes(Source);
+        byte[] source = Encoding.ASCII.GetBytes(WithBudget(Source));
         byte[] entry = Encoding.ASCII.GetBytes("main\0");
         byte[] target = Encoding.ASCII.GetBytes("cs_5_1\0");
         byte[] name = Encoding.ASCII.GetBytes("indirect_clamp\0");
