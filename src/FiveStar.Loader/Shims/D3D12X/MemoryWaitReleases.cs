@@ -15,10 +15,10 @@ namespace FiveStar.Loader.Shims.D3D12X;
 /// </summary>
 internal static class MemoryWaitReleases
 {
-    private const int Shown = 6;
+    private const int Shown = 12;
 
     private static readonly long[] Released = new long[Enum.GetValues<WaitRelease>().Length];
-    private static readonly ConcurrentDictionary<nint, long> ByPipeline = new();
+    private static readonly ConcurrentDictionary<(nint Pipeline, WaitRelease Reason), long> ByPipeline = new();
     private static long _givenUp;
     private static long _unreadable;
     private static long _notKept;
@@ -32,7 +32,7 @@ internal static class MemoryWaitReleases
 
         if (pipeline != 0)
         {
-            ByPipeline.AddOrUpdate(pipeline, 1, (_, count) => count + 1);
+            ByPipeline.AddOrUpdate((pipeline, reason), 1, (_, count) => count + 1);
         }
     }
 
@@ -65,7 +65,7 @@ internal static class MemoryWaitReleases
             if (top.Length != 0)
             {
                 text.Append(" (released unmet, by waiting list: ");
-                text.AppendJoin(", ", top.Select(pair => string.Create(CultureInfo.InvariantCulture, $"{QueueProgress.PipelineName(pair.Key)} x{pair.Value}")));
+                text.AppendJoin(", ", top.Select(pair => string.Create(CultureInfo.InvariantCulture, $"{QueueProgress.PipelineName(pair.Key.Pipeline)} ({pair.Key.Reason}) x{pair.Value}")));
                 text.Append(')');
             }
 

@@ -222,8 +222,12 @@ internal static class HostUsage
           --empty-indirect-after-skip  a command list's ExecuteIndirects after a compute dispatch skipped for a stand-in run nothing
           --retire-waits-all-queues  a submission holding the game's retire write waits for every other queue
           --serialize-queues     every submission waits for every other queue's submitted work (cross-queue ordering test)
+          --keep-all-waits       no release lets a memory wait go unmet (present, throttle, CPU block, present recorder);
+                                 only the 5 s timeout ends a cycle (a test)
+          --keep-waits <reason,...>  those release paths keep their memory waits (Present, PresentHold, Throttle,
+                                 CpuBlock, PresentBlock; a test)
           --keep-waits-at-present  a present does not release the queues' pending memory waits (the 250 ms throttle still does)
-          --present-wait-idle <ms>  memory waits held past a present go once no list was submitted this long (20)
+          --present-wait-idle <ms>  memory waits held past a present go once no list was submitted this long (250)
           --log-file-reads <text,...>  the sample line counts the DirectStorage requests of files whose path holds a text
           --no-window-guard      programs' stores and atomics through 32-bit pointers reach the descriptor window (by
                                  default they are dropped and counted per program at each captured present)

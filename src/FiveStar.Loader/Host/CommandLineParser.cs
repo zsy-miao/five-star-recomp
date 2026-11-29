@@ -162,7 +162,7 @@ internal sealed class CommandLineParser
     {
         switch (option)
         {
-            case "--watch-transient" or "--watch-hang" or "--skip-compute-chains" or "--empty-indirect-after-skip" or "--retire-waits-all-queues" or "--serialize-queues" or "--keep-waits-at-present" or "--no-split-at-waits" or "--user-data-constants" or "--buffer-records-heap-index" or "--typed-buffer-views" or "--check-null-addresses" or "--no-window-guard" or "--trace-pool-stores" or "--watch-pool-pages":
+            case "--watch-transient" or "--watch-hang" or "--skip-compute-chains" or "--empty-indirect-after-skip" or "--retire-waits-all-queues" or "--serialize-queues" or "--keep-waits-at-present" or "--keep-all-waits" or "--no-split-at-waits" or "--user-data-constants" or "--buffer-records-heap-index" or "--typed-buffer-views" or "--check-null-addresses" or "--no-window-guard" or "--trace-pool-stores" or "--watch-pool-pages":
                 return SetWatch(option);
             case "--watch-4g-lines":
                 return SetFourGiBLines();
@@ -1075,6 +1075,10 @@ internal sealed class CommandLineParser
                 _options.BarGraphicsMebibytes = int.Parse(Next(), CultureInfo.InvariantCulture);
 
                 return true;
+            case "--keep-waits":
+                _options.KeepWaits = Next();
+
+                return true;
             case "--texture-state-dump":
                 _options.TextureStateDump = StateDump(Next());
 
@@ -1263,11 +1267,12 @@ internal sealed class CommandLineParser
         {
             _options.TracePoolStores = true;
         }
-        else if (option is "--retire-waits-all-queues" or "--serialize-queues" or "--keep-waits-at-present")
+        else if (option is "--retire-waits-all-queues" or "--serialize-queues" or "--keep-waits-at-present" or "--keep-all-waits")
         {
             _options.RetireWaitsAllQueues |= option == "--retire-waits-all-queues";
             _options.SerializeQueues |= option == "--serialize-queues";
             _options.KeepWaitsAtPresent |= option == "--keep-waits-at-present";
+            _options.KeepAllWaits |= option == "--keep-all-waits";
         }
         else if (option == "--watch-pool-pages")
         {

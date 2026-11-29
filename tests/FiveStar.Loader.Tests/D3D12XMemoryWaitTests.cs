@@ -94,8 +94,9 @@ public sealed unsafe class D3D12XMemoryWaitTests
 
     [Theory]
     [InlineData(5, 0, false, false)]
-    [InlineData(5, 19, false, false)]
-    [InlineData(5, 20, false, true)]
+    [InlineData(5, 20, false, false)]
+    [InlineData(5, 249, false, false)]
+    [InlineData(5, 250, false, true)]
     [InlineData(5, 500, true, false)]
     [InlineData(249, 0, true, false)]
     [InlineData(250, 0, true, true)]
@@ -105,9 +106,9 @@ public sealed unsafe class D3D12XMemoryWaitTests
     }
 
     [Fact]
-    public void Present_wait_idle_takes_positive_milliseconds_and_defaults_to_20()
+    public void Present_wait_idle_takes_positive_milliseconds_and_defaults_to_250()
     {
-        Assert.Equal(20, new FiveStar.Loader.Host.CommandLineParser([]).Parse().PresentWaitIdleMilliseconds);
+        Assert.Equal(250, new FiveStar.Loader.Host.CommandLineParser([]).Parse().PresentWaitIdleMilliseconds);
         Assert.Equal(60, new FiveStar.Loader.Host.CommandLineParser(["--present-wait-idle", "60"]).Parse().PresentWaitIdleMilliseconds);
         Assert.Throws<FiveStar.Loader.Host.CommandLineException>(() => new FiveStar.Loader.Host.CommandLineParser(["--present-wait-idle", "0"]).Parse());
         Assert.Equal("decorations_", new FiveStar.Loader.Host.CommandLineParser(["--log-file-reads", "decorations_"]).Parse().LogFileReads);
