@@ -14,6 +14,8 @@ public sealed unsafe class D3D12XObjectTests
     private const uint Marker = 0x12345678;
     private const int NotImplemented = unchecked((int)0x80004001);
     private const int HandlerResult = 0x5A5A;
+    private const nint SummaryFirst = 7;
+    private const nint SummarySecond = 9;
 
     [Fact]
     public void A_list_records_and_runs_through_the_xbox_queue_slots()
@@ -51,10 +53,10 @@ public sealed unsafe class D3D12XObjectTests
         var device = new XboxDevice(test);
         nint list = device.DirectList();
         // Slot 130: no handler (131 and 132, the cache flushes, have one now).
-        var unknown = (delegate* unmanaged<nint, int>)XboxDevice.Vtable(list)[130];
+        var unknown = (delegate* unmanaged<nint, nint, nint, int>)XboxDevice.Vtable(list)[130];
 
-        Assert.Equal(NotImplemented, unknown(list));
-        Assert.Equal(NotImplemented, unknown(list));
+        Assert.Equal(NotImplemented, unknown(list, SummaryFirst, SummarySecond));
+        Assert.Equal(NotImplemented, unknown(list, SummaryFirst, SummarySecond));
         delegate* unmanaged<nint, int> handler = &Handler;
         test.Runtime.D3D12X.Objects.SetHandler(XboxInterfaceKind.Device, 55, (nint)handler);
         int handled = ((delegate* unmanaged<nint, int>)XboxDevice.Vtable(device.Device)[55])(device.Device);
@@ -62,6 +64,10 @@ public sealed unsafe class D3D12XObjectTests
         string text = log.ToString();
         string name = "d3d12_xs.dll!ID3D12GraphicsCommandList.X::Slot130";
         Assert.Equal(2, test.Runtime.Stubs.CallsTo(name));
+
+        // The end-of-run summary names it with its calls and the two arguments after the object.
+        Assert.Contains($"{name} x2 (not implemented; from ", test.Runtime.Stubs.Summary(), StringComparison.Ordinal);
+        Assert.Contains("arguments 0x7/0x9)", test.Runtime.Stubs.Summary(), StringComparison.Ordinal);
         Assert.Single(text.Split('\n'), line => line.Contains(name, StringComparison.Ordinal));
         Assert.Equal(HandlerResult, handled);
     }

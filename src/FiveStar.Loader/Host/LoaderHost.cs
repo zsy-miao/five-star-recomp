@@ -868,6 +868,7 @@ internal sealed class LoaderHost
         _runtime.Cpu.LogSummary();
         SavePipelineCache();
         Memory.MemoryCensus.WriteNow();
+        LogStubs();
 
         _log.Info($"done, exit code {ExecutableRunner.TimedOut} (the game's threads are still running: the process ends without cleanup)");
         Console.Out.Flush();
@@ -888,6 +889,17 @@ internal sealed class LoaderHost
         _log.Info($"  [d3d12_xs] {cache.Summary}");
     }
 
+    /// <summary>The stubs that were called, unbound D3D12.X slots among them, as one warning at the end of the run.</summary>
+    private void LogStubs()
+    {
+        string? summary = _runtime.Stubs.Summary();
+
+        if (summary is not null)
+        {
+            _log.Warn(summary);
+        }
+    }
+
     private void Finish()
     {
         _runtime.Cpu.LogSummary();
@@ -903,6 +915,8 @@ internal sealed class LoaderHost
         {
             _log.Info($"{stubs.NotImplementedCallCount} call(s) hit not-implemented GDK stubs");
         }
+
+        LogStubs();
 
         _runtime.Identity.RestorePeb();
 

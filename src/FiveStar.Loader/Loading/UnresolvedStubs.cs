@@ -51,6 +51,37 @@ internal sealed unsafe class UnresolvedStubs
     }
 
     /// <summary>
+    /// Every stub that was called, most calls first, as one line for the end of a run: its name, its calls, its first
+    /// distinct callers and the first distinct pairs of the two arguments after the first (an object's method: the two
+    /// after <c>this</c>). Null when none was called.
+    /// </summary>
+    public string? Summary()
+    {
+        List<UnresolvedStub> called;
+
+        lock (_gate)
+        {
+            called = _stubs.Where(stub => stub.Calls > 0).OrderByDescending(stub => stub.Calls).ThenBy(stub => stub.Name, StringComparer.Ordinal).ToList();
+        }
+
+        if (called.Count == 0)
+        {
+            return null;
+        }
+
+        return $"{called.Count} stub(s) were called: {string.Join("; ", called.Select(Describe))}";
+    }
+
+    private string Describe(UnresolvedStub stub)
+    {
+        string kind = stub.NotImplemented ? "not implemented" : "UNRESOLVED";
+        string callers = string.Join(", ", stub.Callers.Select(_images.Describe));
+        string arguments = string.Join(", ", stub.Arguments.Select(pair => $"0x{pair.First:x}/0x{pair.Second:x}"));
+
+        return $"{stub.Name} x{stub.Calls} ({kind}; from {callers}; arguments {arguments})";
+    }
+
+    /// <summary>
     /// Returns the stub for an import. Stubs are cached per (name, value, kind), so an IAT slot and a later
     /// GetProcAddress for the same function share one stub and one first-call log line. <paramref name="sealNow"/>
     /// makes a stub handed out at run time executable at once.
@@ -88,7 +119,7 @@ internal sealed unsafe class UnresolvedStubs
     }
 
     /// <summary>Runs when a stub is called: counts it, logs the first call (with its caller), and returns its value or traps.</summary>
-    public nint OnCalled(int id, nint returnAddress)
+    public nint OnCalled(int id, nint returnAddress, nint first = 0, nint second = 0)
     {
         UnresolvedStub stub;
 
@@ -97,7 +128,7 @@ internal sealed unsafe class UnresolvedStubs
             stub = _stubs[id];
         }
 
-        int calls = stub.CountCall();
+        int calls = stub.CountCall(returnAddress, first, second);
 
         if (stub.NotImplemented)
         {
@@ -122,11 +153,11 @@ internal sealed unsafe class UnresolvedStubs
 
     [HotPath]
     [UnmanagedCallersOnly]
-    private static nint StubCalled(nint id, nint returnAddress)
+    private static nint StubCalled(nint id, nint returnAddress, nint first, nint second)
     {
         try
         {
-            return ShimContext.Runtime.Stubs.OnCalled((int)id, returnAddress);
+            return ShimContext.Runtime.Stubs.OnCalled((int)id, returnAddress, first, second);
         }
         catch (Exception exception)
         {
@@ -150,9 +181,11 @@ internal sealed unsafe class UnresolvedStubs
 
     private nint WriteStub(int id)
     {
-        delegate* unmanaged<nint, nint, nint> handler = &StubCalled;
+        delegate* unmanaged<nint, nint, nint, nint, nint> handler = &StubCalled;
         var code = new X64Emitter();
+        code.RaiseSecondAndThirdArguments();
         code.LoadRdxFromStackTop();
+
         code.MovRcx((ulong)id);
         code.MovRax((ulong)handler);
         code.JmpRax();
