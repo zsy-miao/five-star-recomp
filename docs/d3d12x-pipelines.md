@@ -105,7 +105,7 @@ Memory while builds wait (a cold story load queues thousands):
 |---|---|
 | Queued stream | keeps its subobjects and references the programs' DXIL; the native copy the driver reads is made for the cache lookup and again for the build, and freed while the stream waits in the queue (`DesktopStream.Release`) |
 | DXIL | `TranslatedProgramLibrary` keeps the most recently used programs up to 1 GiB and reads older ones again; rectangle-list recipes keep program names, not DXIL. A program's DXIL is native memory (`ProgramCode`), read from its file without a managed copy and freed by the finalizer once no library, recipe or pipeline stream holds the program; a stream points at it for pipeline creation instead of copying it. As managed arrays the ~475 MB sat on the large object heap, which the GC compacts with every thread stopped |
-| Build start | waits for the memory the compile is expected to take (`CompileBudget`, below), since one driver compile can take gigabytes; also the concurrency rule below |
+| Build start | waits for the memory the compile is expected to take (`CompileBudget`, below) |
 
 **Memory.** A build thread starts a build only while the machine has 8 GB of commit and 4 GB of physical memory available plus 2 GB of
 each for every compile running, the new one included (`WarmMemoryGuard.RoomForBuild`, polled every 2 s).
@@ -113,24 +113,33 @@ Commit counts with the growth Windows can still give the page
 files (PageFileGrowth): to the configured maximum, or three times the physical memory for a system-managed page
 file, within the free space of its drive less 16 GB.
 
-**Compile budget.** That 2 GB per compile was far too little: the NVIDIA compiler grows a doubling arena per
-pipeline (1, 2, 4, 8 GB, [debugging.md](debugging.md#memory-map)), and six mesh-shader pipelines of 1 to 3 MB of DXIL
-admitted together at 100 s took the loader from 26 to 60 GB private by 165 s and the machine to its commit limit. A
-compile now also waits, on its build thread, until free physical memory and commit cover the reserves (physical: 4 GB plus half the game's RAM-backed growth over the last minute, at most 8 GB in all; commit: 8 GB of the system commit left now, without the growth Windows could still give the page file, which kept the check from ever refusing in boot w35 until its device was removed at 77.4 of 79.4 GB committed; an urgent compile, a stand-in the game shows, needs only the 4 GB floor and its own estimate: boot w21 held build threads 236 s in all by 175 s with 11 to 15 GB free behind a reserve of up to 10 GB and one running compile's 7 GB estimate),
-its estimate (2,816 bytes per byte of DXIL, 0.5 to 16 GB: the plain superstep form of one foliage mesh pipeline, 13 MB of DXIL, took about 20 GB of nvgpucomp64 arenas by itself; with the superstep carry it is 2.75 MB and took 6.4 GB; on AMD adapters, PCI vendor 0x1002, the estimate is 4 GB per MB plus 2 GB per MB squared, at most 48 GB: issue #19 measured one program alone at 1.0, 4.9, 17.2 and over 30 GB for 0.48, 1.5, 2.9 and 5.0 MB of DXIL on an RX 7800 XT; a compile whose estimate and the 4 GB floor pass the machine's physical memory is never admitted: its pipeline stays a stand-in, logged once and recorded with the vendor and driver version in `unbuildable.txt` in the pipeline cache folder, and no build thread waits for it; with `--host-pipelines` (off by default) a compile of more than 2 MB of DXIL runs first in a child process, `fivestar-loader --pipeline-host` (`PipelineHost`), which a job object holds to the free memory less the floor (at most 24 GB, 48 GB on AMD) and which is ended after 10 minutes: one that passes a limit stays a stand-in and is recorded like an unbuildable one, one that builds leaves the pipeline in the driver's disk cache, which the loader's own create of it then reads, since the host is the same executable (on an RTX 4090 the 2.75 MB foliage pipeline took 191 s in one process and 0.06 s in the next; loading it in a new process from its `GetCachedBlob` still took 95 s and 6.8 GB, so the host returns no blob); fitted on the private peaks of 101 compiles measured in a boot: alone at most 0.40 GB, with others running at most 4.70 GB and 2.69 GB per MB) and what the running compiles are still reserved: their whole estimates for their first 30 s, then the process's RAM-backed growth since each started, between a quarter of its estimate and the whole (in boot w32 one 2 MB compile kept 7.5 GB reserved for minutes while the process grew 4 GB, and nothing else started) (`CompileBudget`; a build thread with a creation no command list waits for gives it back to the queue rather than wait in the budget, and the build queues check only the machine's reserves, not a share per thread, which in w32 held 7 of 16 threads off 1,827 urgent creations; their growth so far used to be subtracted, but that was mostly textures and their video-memory mapping, so in boot w11b seven compiles ran at once and the working set rose by 20 GB in 30 s). Compiles of less than 256 KB of
-DXIL never wait, so a small compute pipeline made on the game's thread is not held up. While an urgent compile (a
-pipeline a command list has set, or one made on a game thread) waits, no other starts, and only half the build threads
-take creations no command list waits for. Among the urgent ones, the build whose stand-in the game misses most goes first: skipped in the most frames, then the most draws and dispatches skipped (`StandInUse`), so what is drawn every frame is built before what was drawn once (a cold boot after a translator change queued about 1,500 behind about 85,000 stand-ins). Two ceilings bound the loader itself: at most `--max-driver-compiles`
-(by default one per 5 GB of RAM, 2 to 12: 12 on a 64 GB machine, 6 on 32 GB, 3 on 16 GB, whose page file cannot be counted on for the arenas' commit; a safety ceiling: a cap of 4 refused 1,660 compiles by 154 s in boot w33 and one of 6 refused 6,486 by 493 s in w35, while free memory refused 291 and 845) compiles of 256 KB of DXIL or more at once, and none starts while private bytes, the running ones' remaining
-estimates and its own would pass `--compile-ceiling` (none by default: free memory decides); one always may when none runs. Compiles of more than 2 MB of DXIL run together only while their reservations stay within half of the free memory past the reserve (one at a time before, which refused 1,981 compiles by 493 s in boot w35), and while the game loads (its loading-screen flag is set, or the boot is younger than 120 s) waits unless a command list or a game thread waits for it: w18's spike was a 9 MB compute superstep form compiling for a minute at the story load, and in w19 two 2.8 MB foliage pipelines ran side by side from 47 s and neither finished by 245 s (one alone took 93 s). Private bytes count the
-compile host's and leave out the loader's write-combined memory (the driver's system-memory pools grew by 20 GB after
-the story load and held compiles to one at a time), and program work waits for the same ceiling, so `--warm-pipelines` runs bounded too (a 4-job warm-up
-took free memory from 43 to 7 GB in 2 minutes). A cold boot to 450 s
-reached 40 GB private, 8 GB of it from the 7 compiles that started at the story load. At a warm boot the journal's creations held the budget (build threads
-waited 137 s in it in all) while the game's first uses queued behind them. The sample summary names the
-driver compiles running (pipeline, MB of DXIL, age) and counts those waiting. A pipeline with 4 MiB of DXIL or more goes to a thread of its own
-that also waits for 40 GB of commit, so it never holds up the others; until then its draws stay skipped. The sample summary counts the
-queued builds and the threads waiting for memory.
+**Compile budget** (`CompileBudget`). A driver compile grows a doubling arena per pipeline (1, 2, 4, 8 GB,
+[debugging.md](debugging.md#memory-map)), so several large ones admitted together take the machine to its commit
+limit. A compile of 256 KB of DXIL or more therefore waits on its build thread until all of these hold; smaller ones
+never wait.
+
+| Check | Rule |
+|---|---|
+| Physical memory | 4 GB free plus half the game's RAM-backed growth over the last minute (at most 8 GB in all) |
+| Commit | 8 GB of the system commit left now, not counting what the page file could still grow |
+| Its own estimate | 2,816 bytes per byte of DXIL, 0.5 to 16 GB; on AMD adapters 4 GB per MB plus 2 GB per MB squared, at most 48 GB |
+| Running compiles | their whole estimates for their first 30 s, then the process's growth since each started, between a quarter of its estimate and the whole |
+| `--max-driver-compiles` | at most this many at once: by default one per 5 GB of RAM, 2 to 12 |
+| `--compile-ceiling` | none starts while private bytes, the running estimates and its own would pass it (default: none) |
+| More than 2 MB of DXIL | together only while their reservations stay within half of the free memory past the reserve; while the game loads, only when a command list or a game thread waits for it |
+| 4 MiB of DXIL or more | a thread of its own, which also waits for 40 GB of commit |
+
+| Case | What happens |
+|---|---|
+| An urgent compile (a pipeline a command list has set, or one made on a game thread) | needs only the 4 GB floor and its own estimate; while it waits no other starts, and only half the build threads take creations nobody waits for |
+| Several urgent ones | the stand-in the game misses most goes first: skipped in the most frames, then the most skipped draws (`StandInUse`) |
+| An estimate past the machine's physical memory | never admitted: the pipeline stays a stand-in, logged once and recorded with vendor and driver version in `unbuildable.txt` in the pipeline cache folder |
+| `--host-pipelines` and more than 2 MB of DXIL | compiled first in a child process (`fivestar-loader --pipeline-host`, `PipelineHost`) that a job object holds to the free memory less the floor (at most 24 GB, 48 GB on AMD) for at most 10 minutes; past a limit it is recorded like an unbuildable one, else the loader's own create reads the pipeline from the driver's disk cache |
+| No compile runs | one always may start |
+
+Private bytes count the compile host's and leave out the loader's write-combined memory. Program work waits for the
+same ceiling, so `--warm-pipelines` runs bounded too. The sample summary names the driver compiles running (pipeline,
+MB of DXIL, age) and counts the queued builds and the threads waiting for memory.
 
 ### Programs on demand
 
