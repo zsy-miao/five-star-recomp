@@ -106,13 +106,12 @@ for each module, its thunks without a name as comments. The GDK is a free downlo
 - The XVD fields from 0x2A0 on (printed as hex).
 - The `Catalog000.bin` payload.
 
-## Option details
+## Device type
 
-What the loader options of this page do in full; [loader.md](loader.md#running-it) lists every option in one line.
-
-| Option | Meaning |
-|---|---|
-| `--device-type <n>` | `XSystemGetDeviceType` result. The title does not pick its Series X or Series S profile from it: code linked into it (+0x55deb88) reads `ConsoleMode` under `HKLM\Software\Microsoft\Windows NT\CurrentVersion\OEM` (0x60 Series S, 0x64 Series X), and the one test of the result (+0x75140) asks only whether it is Series S. We do not answer that read, so on a PC the value is missing and the title runs its Series X profile (its 64 MiB back-buffer pool, +0x75420) |
+`--device-type <n>` sets what `XSystemGetDeviceType` returns (default 7, Series X). The title does not pick its
+Series X or Series S profile from it: it reads `ConsoleMode` under
+`HKLM\Software\Microsoft\Windows NT\CurrentVersion\OEM` (0x60 Series S, 0x64 Series X; code at +0x55deb88, tested at
++0x75140). The loader does not answer that read, so the title runs its Series X profile.
 
 ## The thunk ABI in the loader
 

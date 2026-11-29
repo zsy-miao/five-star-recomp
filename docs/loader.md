@@ -221,7 +221,7 @@ One line per option; the page in the last column has the mechanism. `fivestar-lo
 |---|---|---|---|
 | `--load <dll>` | - | maps an image (repeatable) | [above](#loading-an-image) |
 | `--run`, `--run-timeout <s>` | off | runs the main executable's entry point; after s seconds reports the main thread and exits (code 3) | [debugging](debugging.md) |
-| `--exit-when-done [n]`, `--exit-after-present <n>` | off | ends a run n presents (30) after every requested capture is written, or after present n | [running](running.md#option-details) |
+| `--exit-when-done [n]`, `--exit-after-present <n>` | off | ends a run n presents (30) after every requested capture is written, or after present n | [running](running.md#ending-a-run-by-itself) |
 | `--call <export>`, `--call all`, `--list-safe-calls` | - | calls inspected exports of the loaded images; lists the call recipes | |
 | `--main <name>`, `--patch-peb` | first mapped exe | the image that plays the process executable; also point the PEB at it | |
 | `--manual <a.dll,...>`, `--system-crt`, `--search <dir>` | shipped CRT mapped | which modules this loader maps itself and where it looks for them | [above](#import-resolution) |
@@ -238,7 +238,7 @@ One line per option; the page in the last column has the mechanism. `fivestar-lo
 |---|---|---|---|
 | `--package-root <dir>`, `--save-dir <dir>` | image folder; `%LOCALAPPDATA%\FiveStar\GdkData\<TitleId>` | the package root and the save root | [platform](platform.md) |
 | `--gdk-abi <file>` | from an installed PC GDK | the XGameRuntime thunk table | [platform](platform.md) |
-| `--device-type <n>` | 7 (Series X) | what XSystemGetDeviceType reports | [platform](platform.md#option-details) |
+| `--device-type <n>` | 7 (Series X) | what XSystemGetDeviceType reports | [platform](platform.md#device-type) |
 | `--network offline\|sealed-online`, `--network-level <l>` | offline | what XNetworking reports; traffic is sealed in every mode | [above](#network-seal) |
 | `--input <file>` | built-in mapping | the keyboard-and-mouse gamepad mapping | [above](#gameinput) |
 | `--input-script <file>`, `--screens <file>`, `--allow-real-input` | script input only | timed key presses and screen blocks; the learned screens; let the real keyboard and mouse through too | [below](#running-the-executable) |
@@ -266,8 +266,8 @@ One line per option; the page in the last column has the mechanism. `fivestar-lo
 | `--max-driver-compiles <n>`, `--compile-ceiling <GB>` | by RAM; none | how many large driver compiles run at once and under what memory | [pipelines](d3d12x-pipelines.md#stand-ins) |
 | `--host-pipelines` | off | pipelines over 2 MB of DXIL are built first in a limited child process | [pipelines](d3d12x-pipelines.md#stand-ins) |
 | `--wait-pipelines <name,...>`, `--no-lighting-waits` | lighting waited for | stand-ins waited for at first use instead of skipped | [pipelines](d3d12x-pipelines.md#stand-ins) |
-| `--skip-pipelines <text,...>`, `--no-draws` | none | pipelines that stay stand-ins; no pipeline at all (CPU frame only) | [pipelines](d3d12x-pipelines.md#option-details) |
-| `--driver-background-work`, `--no-shader-table-guard` | work off, guard on | the driver's background recompiles; the guard on its shader table | [pipelines](d3d12x-pipelines.md#option-details) |
+| `--skip-pipelines <text,...>`, `--no-draws` | none | pipelines that stay stand-ins; no pipeline at all (CPU frame only) | [pipelines](d3d12x-pipelines.md#held-pipelines) |
+| `--driver-background-work`, `--no-shader-table-guard` | work off, guard on | the driver's background recompiles; the guard on its shader table | [pipelines](d3d12x-pipelines.md#driver-shader-table) |
 | `--raytracing`, `--raytracing-gpu`, `--rt-traversal` | off | the BVH builder's CPU paths; its pipeline inventory; run the traversal programs | [raytracing](raytracing.md) |
 | `--rt-ambient ...`, `--no-rt-stand-ins`, `--rt-stand-ins-reach` | scene share 1 | what stands in for held ray-tracing passes | [RT stand-ins](rt-stand-ins.md#options) |
 

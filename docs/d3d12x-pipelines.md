@@ -349,13 +349,29 @@ unwrapped, so slot 55 receives the desktop pointer it registered.
 - Which pipelines' programs read graphics user SGPRs 0 to 7 as their own; the command list fills them with SGPRs 8
   to 15 for mesh programs ([d3d12x-shim.md](d3d12x-shim.md#binding)).
 
-## Option details
+## Driver shader table
 
-What the loader options of this page do in full; [loader.md](loader.md#running-it) lists every option in one line.
+NVIDIA's driver keeps the code of every shader a submitted list used in tables that cannot pass 512 MiB; when they
+cannot grow it removes the device inside ExecuteCommandLists, with no GPU fault. Two things keep the tables below
+that:
 
-| Option | Meaning |
+| Mechanism | Does | Option |
+|---|---|---|
+| `BackgroundProcessing` | turns the driver's background recompiles off (`SetBackgroundProcessingMode`, DISABLE_BACKGROUND_WORK): their results share the tables and were a third of them. Windows refuses the mode without developer mode ([running.md](running.md#developer-mode)); the loader then warns and discards the driver's measurements every 2 s instead | `--driver-background-work` leaves them on |
+| `ShaderTableGuard` (NVIDIA only) | every 64 presents reads the larger table's size from the driver where its layout is known, else estimates it as 1.5 times the DXIL of the pipelines in use (doubled with the background work on) | `--no-shader-table-guard` |
+
+| Table size | The guard |
 |---|---|
-| `--program-cache <dir>`, `--no-on-demand`, `--dxc <path>`, `--shader-jobs <n>`, `--shader-backend dxil\|dxc`, `--max-driver-compiles <n>`, `--compile-ceiling <GB>` | programs translated and compiled on first use ([d3d12x-pipelines.md](#programs-on-demand)): their folder, off, the `dxcompiler.dll`, the threads, the compiler (default the DXIL backend, dxc as its fallback) |
-| `--driver-background-work` | leaves the driver's background shader work on. By default the loader turns it off (ID3D12Device6::SetBackgroundProcessingMode, DISABLE_BACKGROUND_WORK, `BackgroundProcessing`): NVIDIA's driver recompiles the shaders in use in the background and keeps the results ("optional shaders") in the same tables as the first compiles, which cannot pass 512 MiB; when they cannot grow the driver removes the device inside ExecuteCommandLists (E_INVALIDARG there, DXGI_ERROR_DEVICE_REMOVED with no GPU fault and no Windows event: boots w186 to w222, at present 2500 to 3250). In w222 the optional shaders were 169 of the 524 MiB wanted at the loss and all the growth of its last two minutes; with the work off they stay at 0 (w243). Windows refuses the mode without developer mode (0x887a002d, DXGI_ERROR_SDK_COMPONENT_MISSING: issue #64's machine, where the optional shaders then reached 285 MiB): the loader warns with the code and what follows, and discards the driver's measurements every 2 s instead (the same call with the mode ALLOWED and D3D12_MEASUREMENTS_ACTION_DISCARD_PREVIOUS; it slows the recompiles at best). See [running.md](running.md#developer-mode) |
-| `--no-shader-table-guard` | turns `ShaderTableGuard` off. It works on NVIDIA adapters only (PCI vendor 0x10DE; elsewhere it does and logs nothing), and on an estimate alone it only warns: pipelines are held or given up when the table was read from the driver or the background work was refused; the log line names the source. Every 64 presents it takes the size of the driver's larger shader table (both are read at every check: on `--raytracing` boots table 1 is the full one and may appear late; a line names the source at the first check and when it changes), read from the driver where its layout is known (NVIDIA 32.0.16.2124) and else estimated as 1.5 times the DXIL of the pipelines lists have set (w244: 352 MiB of table for 245 MiB of DXIL; the driver's background recompiles are not in the estimate). At 400 MiB it warns once; from 470 MiB on, pipelines no list has set yet stay stand-ins and their draws are skipped (never clears, blits, UI or lighting pipelines), until it is below 440 MiB again: missing draws instead of a removed device. From 495 MiB on (the recompiles of the pipelines in use go on where they could not be turned off) pipelines unused for a while are given up too (`PipelineEviction`), down to three quarters of the DXIL in use. Without the driver's layout and with the background work on, the estimate is doubled (issue #64: 285 of 537 MiB were recompiles) |
-| `--skip-pipelines <text,...>` | pipelines whose programs' names hold one of the texts are neither built nor loaded from the cache: they stay stand-ins and their draws are skipped (logged once each), to get past one that hangs the GPU. Prologue boots hold `LinearDepthSkin,bvh_,rtdirectionalshadows,ScreenProbes_EvaluateRayRequests_RayBinning`: with `LinearDepthSkin` running, the linear-depth passes took about 820 ms of GPU a frame (w383, 462 ms per present); without it the other skinned passes (`TransformSkinD`, `PropFoliageSkin`, `PedTransformPreSkinD`, `CascadeShadows_drawskinned`) draw the characters' bodies at 263 ms per present (w384, 171 ms with them held, w382). A text ending in `@superstep` (`LinearDepthSkin@superstep`) holds only the mesh programs it names that this adapter would run in the superstep form (decided each boot from the translation; logged `held:`) and lets their native forms run: for `LinearDepthSkin` 61 of 244 programs, but the native rest still costs 50 to 110 ms of GPU a frame in the opening cutscene (`PS_LinearDepthOpaque`, w405 against w403), so the boots keep the whole family held |
+| 400 MiB | warns once |
+| 470 MiB, until below 440 again | pipelines no list has set yet stay stand-ins (never clears, blits, UI or lighting) |
+| 495 MiB | pipelines unused for a while are given up too (`PipelineEviction`), down to three quarters of the DXIL in use |
+
+On an estimate alone the guard only warns; the log line names its source.
+
+## Held pipelines
+
+`--skip-pipelines <text,...>` keeps pipelines whose programs' names hold one of the texts as stand-ins: never built or
+loaded, their draws skipped and logged once each. A text ending in `@superstep` holds only the mesh programs this
+adapter would run in the superstep form. Prologue boots hold
+`LinearDepthSkin,bvh_,rtdirectionalshadows,ScreenProbes_EvaluateRayRequests_RayBinning`: the linear-depth skinned
+passes alone cost several hundred milliseconds of GPU a frame.

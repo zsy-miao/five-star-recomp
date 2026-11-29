@@ -203,11 +203,15 @@ on the line reads `driver background shader work off -> 0x00000000`.
 Saves go to the loader's default, `%LOCALAPPDATA%\FiveStar\GdkData\<TitleId>`. The default work folder is on the
 system drive; pass `--work` to put the shaders' 16 GB elsewhere.
 
-## Option details
+## Ending a run by itself
 
-What the loader options of this page do in full; [loader.md](loader.md#running-it) lists every option in one line.
-
-| Option | Meaning |
+| Option | Ends the run (exit code 3, as `--run-timeout`) |
 |---|---|
-| `--exit-when-done [n]`, `--exit-after-present <n>` | end the run as `--run-timeout` does (exit code 3, the same last lines, no hang report) once it has what it was asked for: n presents (default 30) after every one-shot capture is written (each `--capture-presents` present, each `--capture-dispatch` entry, `--dump-frame` in any form, each `--pix-capture` present, each `--input-script` `capture` and `dump` line; `RunEnd`, `CaptureCompletion`), logging `[exit-when-done] all requested captures done at present N; ending`. An entry that never fires (a dispatch that never runs) is given up 600 presents after the last present any entry was scheduled for, and the line names it; with no scheduled present only `--run-timeout` ends such a run. A script line whose time has not come holds the fallback off (it comes at a time, not a present); once started it counts as scheduled for the next present. `--exit-after-present n` ends after present n |
-| `--allow-real-input` | with `--input-script`, the real keyboard, mouse buttons and cursor reach the game beside the script. Off by default: the game sees the scripted keys alone and a cursor fixed where the real one was when the script took over (moved only by `cursor` lines), so a hand on the mouse cannot move a menu's focus; F9 hands the real keyboard and mouse back and takes them away again, and F8 (the teach key) works either way. The wheel is not read in any case |
+| `--exit-when-done [n]` | n presents (30) after every requested capture is written: each `--capture-presents` present, `--capture-dispatch` entry, `--dump-frame`, `--pix-capture` present and each input-script `capture` and `dump` line |
+| `--exit-after-present <n>` | after present n |
+
+An entry that never fires is given up 600 presents after the last scheduled present and named in the log. A script
+line whose time has not come holds that fallback off.
+
+`--allow-real-input` lets the real keyboard and mouse reach the game beside an input script; by default the game
+sees the scripted keys alone and a fixed cursor, and F9 hands the real ones back ([input.md](input.md)).
