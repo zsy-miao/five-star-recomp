@@ -66,7 +66,7 @@ public sealed unsafe class IndirectGatherTests
     }
 
     [Fact]
-    public void Gathering_ends_at_a_barrier_after_work_that_may_write_and_opens_again_in_a_new_segment()
+    public void Gathering_ends_at_work_that_may_write_and_opens_again_in_a_new_segment()
     {
         IndirectGather.Enabled = true;
         var list = (XboxObject*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(XboxInterfaces.CommandListObjectSize);
@@ -83,11 +83,12 @@ public sealed unsafe class IndirectGatherTests
             IndirectGather.Synced(list, IndirectGatherCloser.UavBarrier);
             Assert.True(IndirectGather.IsOpen(list));
 
-            // Work of a pipeline not known to store nothing may write: the barrier after it ends gathering.
+            // Work of a pipeline not known to store nothing may write: a record recorded after it is read after it, as
+            // the console does, whether or not a barrier follows.
+            long early = IndirectGather.ReadEarly;
             IndirectGather.AfterWork(list, false, Pipeline + 1);
-            Assert.True(IndirectGather.IsOpen(list));
-            IndirectGather.Synced(list, IndirectGatherCloser.UavBarrier);
             Assert.False(IndirectGather.IsOpen(list));
+            Assert.Equal(early, IndirectGather.ReadEarly);
             Assert.Equal(IndirectGatherMiss.AfterUndecodedDraw, (IndirectGatherMiss)ListIndirectScratch.Of(list)->GatherClosed);
 
             ListSegments.Of(list)->Count = 1;
@@ -96,7 +97,6 @@ public sealed unsafe class IndirectGatherTests
 
             IndirectGather.AfterWork(list, true, Pipeline + 1);
             IndirectGather.Wrote(list, IndirectGatherMiss.AfterCopy);
-            IndirectGather.Synced(list, IndirectGatherCloser.UavBarrier);
             Assert.False(IndirectGather.IsOpen(list));
 
             // The segment's first writer is the reason.
@@ -107,7 +107,6 @@ public sealed unsafe class IndirectGatherTests
             IndirectGather.Reset(list);
             Assert.Equal(0, ListIndirectScratch.Of(list)->GatherClosed);
 
-            IndirectGather.Wrote(list, IndirectGatherMiss.AfterCopy);
             Assert.True(IndirectGather.IsOpen(list));
             IndirectGather.Close(list);
             Assert.False(IndirectGather.IsOpen(list));
@@ -121,7 +120,7 @@ public sealed unsafe class IndirectGatherTests
     }
 
     [Fact]
-    public void A_resource_barrier_after_a_copy_ends_gathering_with_the_copy_as_the_reason()
+    public void A_copy_ends_gathering_with_the_copy_as_the_reason_and_a_barrier_alone_does_not()
     {
         IndirectGather.Enabled = true;
         var list = (XboxObject*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(XboxInterfaces.CommandListObjectSize);
@@ -134,7 +133,6 @@ public sealed unsafe class IndirectGatherTests
             Assert.True(IndirectGather.IsOpen(list));
 
             IndirectGather.Wrote(list, IndirectGatherMiss.AfterCopy);
-            IndirectGather.SyncedBy(list, 1, &barrier);
 
             Assert.False(IndirectGather.IsOpen(list));
             Assert.Equal(IndirectGatherMiss.AfterCopy, (IndirectGatherMiss)ListIndirectScratch.Of(list)->GatherClosed);

@@ -385,6 +385,9 @@ internal sealed record HostOptions
     /// <summary>A ring descriptor still named by its own CPU-only heap record is not handed out again (<c>--ring-pinning</c>).</summary>
     public bool RingPinning { get; set; }
 
+    /// <summary>Draws under a quad sample mask cover every pixel, whatever the mask (<c>--draw-all-quad-masks</c>).</summary>
+    public bool DrawAllQuadMasks { get; set; }
+
     /// <summary>Every submission mirrors the next part of the whole view heap (<c>--mirror-whole-heap</c>).</summary>
     public bool MirrorWholeHeap { get; set; }
 

@@ -36,6 +36,11 @@ internal sealed unsafe class ShaderVisibleHeap
     /// <summary>Dword 5 of a record written into a CPU-only heap: the generation of the ring descriptor it names (<see cref="DescriptorRing"/>).</summary>
     private const int GenerationDword = 5;
     private const uint HighMask = 0xFFFF;
+
+    /// <summary>Dwords of a record the mirror looks at (the V# and the desktop index), and the locks' ranges.</summary>
+    private const int CopiedDwords = 8;
+    private const int RangeShift = 10;
+    private const int Ranges = 64;
     private const int BaseHighShift = 32;
 
     private readonly byte* _title;
@@ -47,6 +52,9 @@ internal sealed unsafe class ShaderVisibleHeap
 
     /// <summary>The dwords 0 to 3 last mirrored to the window, per record.</summary>
     private readonly UInt128[] _shadow;
+
+    /// <summary>The locks of the mirror, one for each run of 1,024 records (a table's most), shared round.</summary>
+    private readonly object[] _ranges = [.. Enumerable.Range(0, Ranges).Select(_ => new object())];
 
     /// <param name="title">The title memory of the heap (its CPU and GPU start for the game).</param>
     /// <param name="count">Descriptors in the game heap.</param>
@@ -507,11 +515,25 @@ internal sealed unsafe class ShaderVisibleHeap
         }
     }
 
-    [HotPath]
+    /// <summary>
+    /// Mirrors one changed record. Lists are recorded and submitted on many threads, and their tables overlap (a draw's
+    /// reach runs into other threads' tables): the shadow and the window were written without a lock, so two threads
+    /// that read different values of one record could leave the shadow at the new and the window at the old, which no
+    /// later mirror repaired until the record changed again. The record is copied once under its range's lock, and
+    /// shadow and window are both written from that copy.
+    /// </summary>
     private void Write(uint index, uint* record, ref UInt128 seen, byte* window)
     {
-        seen = *(UInt128*)record;
-        MirrorTo(window, index, record);
+        uint* copy = stackalloc uint[CopiedDwords];
+        uint bytes = Math.Min(Increment, CopiedDwords * sizeof(uint));
+
+        lock (_ranges[(index >> RangeShift) % (uint)_ranges.Length])
+        {
+            new Span<uint>(copy, CopiedDwords).Clear();
+            Buffer.MemoryCopy(record, copy, CopiedDwords * sizeof(uint), bytes);
+            seen = *(UInt128*)copy;
+            MirrorTo(window, index, copy);
+        }
     }
 
     /// <summary>
@@ -575,8 +597,7 @@ internal sealed unsafe class ShaderVisibleHeap
             return;
         }
 
-        _shadow[index] = value;
-        MirrorTo(window, index, record);
+        Write(index, record, ref _shadow[index], window);
     }
 
     /// <summary>A record's desktop index, or the null descriptor for one that names none (a null or unwritten descriptor).</summary>

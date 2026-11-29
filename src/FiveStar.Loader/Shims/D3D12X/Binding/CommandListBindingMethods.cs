@@ -1055,7 +1055,8 @@ internal static unsafe class CommandListBindingMethods
 
     /// <summary>
     /// True while the list's pipeline is a stand-in the driver has not built: its draw or dispatch is skipped and
-    /// counted; otherwise it is counted as recorded. <paramref name="writesTargets"/>: it draws into the bound targets
+    /// counted; otherwise it is counted as recorded; a draw its quad sample mask leaves out is skipped too.
+    /// <paramref name="writesTargets"/>: it draws into the bound targets
     /// (a draw or a draw-kind ExecuteIndirect), for <c>--dump-frame</c>'s pass names.
     /// </summary>
     [HotPath]
@@ -1064,6 +1065,12 @@ internal static unsafe class CommandListBindingMethods
         var standIns = ShimContext.Runtime.D3D12X.Pipelines?.StandIns;
         var activity = ListActivity.Of(self);
         var trace = ShimContext.Runtime.D3D12X.DrawTrace;
+
+        // A draw under a quad sample mask that keeps the lesser half of a cross-fade is left out (QuadSampleMasks).
+        if (writesTargets && QuadSampleMasks.LeavesOut(self))
+        {
+            return true;
+        }
 
         if (CommandListBindings.Of(self)->PipelinePending == 0)
         {
@@ -1517,11 +1524,6 @@ internal static unsafe class CommandListBindingMethods
         if (!compute && TargetClears.Census)
         {
             TargetClears.Drew(self->Inner, pipeline);
-        }
-
-        if (!compute)
-        {
-            QuadSampleMasks.Drew(self, pipeline);
         }
 
         // Every table the programs read, also one a bind mirrored whole (the tiled lighting's material-mask pass binds

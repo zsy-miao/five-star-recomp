@@ -814,6 +814,10 @@ internal sealed class CommandLineParser
                 _options.RingPinning = true;
 
                 return true;
+            case "--draw-all-quad-masks":
+                _options.DrawAllQuadMasks = true;
+
+                return true;
             case "--mirror-whole-heap" or "--no-mirror-whole-heap":
                 _options.MirrorWholeHeap = option == "--mirror-whole-heap";
 
