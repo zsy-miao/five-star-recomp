@@ -72,6 +72,7 @@ internal static unsafe class MemoryWaits
     private const int StallFrames = 24;
     private const int MaxChain = 8;
     private const int NoQueue = -1;
+    private const int MaxEdges = 64;
     private const long ReportedInFull = 64;
 
     private static readonly Guid FenceIid = new("0a753dcf-c4d8-4b91-adf6-be5a60d95a76");
@@ -79,7 +80,7 @@ internal static unsafe class MemoryWaits
     private static readonly Dictionary<nint, QueueWaits> Queues = [];
     private static readonly AutoResetEvent Wake = new(false);
     private static readonly List<nint> Followed = [];
-    private static readonly Dictionary<nint, QueueEdge> Edges = [];
+    private static readonly Dictionary<nint, List<QueueEdge>> Edges = [];
 
     private static Thread? _watcher;
     private static LoaderLog? _log;
@@ -94,6 +95,7 @@ internal static unsafe class MemoryWaits
     private static long _releasedForCpu;
     private static long _lastActivity;
     private static int _lastSubmitter;
+    private static long _byFence;
     private static long _unmetReports;
     private static int _throttling;
     private static ulong _lastStallTicket;
@@ -128,6 +130,15 @@ internal static unsafe class MemoryWaits
     public static bool Heuristic { get; set; }
 
     private static bool Keeps(WaitRelease reason) => !Heuristic || Keep[(int)reason];
+
+    /// <summary>
+    /// A wait whose writer is already submitted waits for that submission's fence on the GPU (<see cref="AfterWriter"/>);
+    /// off (<c>--watch-all-waits</c>), every unmet wait is watched in memory.
+    /// </summary>
+    public static bool ByFence { get; set; } = true;
+
+    /// <summary>Waits ordered on the GPU after their writer's submission, with no watcher.</summary>
+    public static long OrderedByFence => Interlocked.Read(ref _byFence);
 
     /// <summary>Waits recorded, met at submission, waited for on the GPU, released by the timeout, released for a CPU wait, and not kept.</summary>
     public static (long Recorded, long Held, long Deferred, long TimedOut, long ReleasedForCpu, long Dropped) Counts =>
@@ -322,7 +333,7 @@ internal static unsafe class MemoryWaits
                 Interlocked.Increment(ref _held);
                 MemoryWaitTable.Ended(wait.Pipeline, queue->Number, wait.Flags, wait.Address, WaitOutcome.MetAtSubmission, NoQueue);
             }
-            else
+            else if (!AfterWriter(queue, wait))
             {
                 wait.WriterBefore = MemoryWaitWriters.Submitted(wait.Address, wait.Comparison, wait.Value, wait.Mask, out _);
                 wait.Thread = Environment.CurrentManagedThreadId;
@@ -334,6 +345,34 @@ internal static unsafe class MemoryWaits
         {
             Defer(queue, pending, open);
         }
+    }
+
+    /// <summary>
+    /// A wait whose write is already on a queue is ordered on the GPU, by identity: the waiting queue waits for the
+    /// writer's submission on that queue's shim fence (nothing when the writer is earlier on the same queue), with no
+    /// watcher and no look at memory. That is at least as late as the console, which goes on at the write itself.
+    /// False when no such write is submitted (or <see cref="ByFence"/> is off): the wait is watched in memory.
+    /// </summary>
+    private static bool AfterWriter(XboxQueueObject* queue, in PendingWait wait)
+    {
+        if (!ByFence || queue->Fence == 0 || !MemoryWaitWriters.Ran(wait.Address, wait.Comparison, wait.Value, wait.Mask, out var run))
+        {
+            return false;
+        }
+
+        int writerQueue = ListMemoryWaits.Of((XboxObject*)run.List)->Queue;
+
+        if (run.Fence != queue->Fence)
+        {
+            QueueWaitsFor(queue, run.Fence, run.FenceValue);
+            nint inner = queue->Header.Inner;
+            _ = ((delegate* unmanaged<nint, nint, ulong, int>)ComObject.Slot(inner, QueueWaitSlot))(inner, run.Fence, run.FenceValue);
+        }
+
+        Interlocked.Increment(ref _byFence);
+        MemoryWaitTable.Ended(wait.Pipeline, queue->Number, wait.Flags, wait.Address, WaitOutcome.OrderedAfterWriter, writerQueue);
+
+        return true;
     }
 
     private static void Defer(XboxQueueObject* queue, PendingWait* waits, int count)
@@ -920,13 +959,26 @@ internal static unsafe class MemoryWaits
     /// <summary>
     /// <paramref name="queue"/> was made to wait on the GPU for the queue whose shim fence is <paramref name="fence"/>
     /// to reach <paramref name="value"/> (a new recording of a list after its last run on another queue,
-    /// <see cref="ListSubmissions"/>): an order of ours between two queues, which a wait can stand behind.
+    /// <see cref="ListSubmissions"/>; a wait ordered after its writer, <see cref="AfterWriter"/>): an order between
+    /// two queues that work can stand behind.
     /// </summary>
     public static void QueueWaitsFor(XboxQueueObject* queue, nint fence, ulong value)
     {
         lock (Gate)
         {
-            Edges[(nint)queue] = new QueueEdge(fence, value, Volatile.Read(ref queue->Signaled));
+            if (!Edges.TryGetValue((nint)queue, out var edges))
+            {
+                edges = [];
+                Edges.Add((nint)queue, edges);
+            }
+
+            // Only the waits the GPU has not passed can hold anything.
+            edges.RemoveAll(static edge => Completed(edge.Fence) >= edge.Value);
+
+            if (edges.Count < MaxEdges)
+            {
+                edges.Add(new QueueEdge(fence, value, Volatile.Read(ref queue->Signaled)));
+            }
         }
     }
 
@@ -942,9 +994,15 @@ internal static unsafe class MemoryWaits
             return;
         }
 
-        if (Edges.TryGetValue(queue, out var edge) && Behind(edge.Mark, value) && Completed(edge.Fence) < edge.Value)
+        if (Edges.TryGetValue(queue, out var edges))
         {
-            HoldersBehind(edge.Fence, edge.Value, starved, depth + 1);
+            foreach (var edge in edges)
+            {
+                if (Behind(edge.Mark, value) && Completed(edge.Fence) < edge.Value)
+                {
+                    HoldersBehind(edge.Fence, edge.Value, starved, depth + 1);
+                }
+            }
         }
 
         if (!Queues.TryGetValue(queue, out var state) || !state.Pending.TryPeek(out var front) || !Behind(front.Mark, value) || front.Met())

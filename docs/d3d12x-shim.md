@@ -410,6 +410,18 @@ no timeout, no block of ours had to give way; the longest frames (the story load
 `--release-waits` brings back the releases the next paragraph describes; `--keep-all-waits`, `--keep-waits` and
 `--keep-waits-at-present` act only with it.
 
+**Waits ordered by the writer's fence.** A wait that does not hold at submission is ordered by identity when it can
+be: when a submission that writes the cell a value that meets the wait is already on a queue (the writes of each list
+are stamped with the queue's shim fence and the value its submission ends at, `MemoryWaitWriters.Ran`), the waiting
+queue is given a desktop queue Wait on that fence and value, nothing at all when the writer is earlier on the same
+queue. No thread of ours and no look at memory is involved, and the reader runs after the writer's whole submission:
+at least as late as the console, which goes on at the write itself. A writer submission that holds waits of its own is
+not used this way (its fence can be reached long after the write, behind a wait whose writer waits for this reader).
+The waits left for the watcher are those whose writer is not submitted yet when the waiting list is (the game does
+submit a reader before its writer, from the same thread) and those on a cell no list writes (the progress cell
+0x1475e75d0, which the CPU writes); memory is what the console's wait polls, so watching it is exact for both.
+`--watch-all-waits` watches every wait as before.
+
 The stall that kept splitting off (boots 9 and 10: every queue held for 5 s at one frame, the next frame's writer
 lists recorded but not submitted) was our present throttle (`GpuFrameThrottle`): at a present it blocked the
 submitting thread until the GPU finished the work of two presents before, and that work stood at a wait whose writer

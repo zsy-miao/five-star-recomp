@@ -49,6 +49,29 @@ internal sealed class WriterHistory
         }
     }
 
+    /// <summary>
+    /// <paramref name="list"/>, last submitted at <paramref name="listSubmittedAt"/>, ran as the submission that ends
+    /// at <paramref name="value"/> of <paramref name="fence"/>: its writes recorded before that are on that queue.
+    /// </summary>
+    public void Ran(nint list, long listSubmittedAt, nint fence, ulong value, bool waits)
+    {
+        lock (_entries)
+        {
+            for (int i = 0; i < Capacity; i++)
+            {
+                ref var entry = ref _entries[i];
+
+                if (entry.List == list && entry.Fence == 0 && entry.At <= listSubmittedAt)
+                {
+                    entry.Submitted = true;
+                    entry.Fence = fence;
+                    entry.FenceValue = value;
+                    entry.Waits = waits;
+                }
+            }
+        }
+    }
+
     /// <summary>The newest write; false when none was recorded.</summary>
     public bool Last(out WriterEntry entry)
     {

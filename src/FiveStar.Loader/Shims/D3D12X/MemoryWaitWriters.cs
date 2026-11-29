@@ -51,6 +51,32 @@ internal static unsafe class MemoryWaitWriters
         return true;
     }
 
+    /// <summary>The value <paramref name="list"/> wrote to <paramref name="address"/> last, whoever wrote there since; false when the cell's history no longer holds it.</summary>
+    public static bool OwnWrite(nint list, ulong address, out ulong value, out int bytes)
+    {
+        value = 0;
+        bytes = 0;
+
+        if (!Writers.TryGetValue(address, out var history))
+        {
+            return false;
+        }
+
+        bool found = false;
+
+        foreach (var entry in history.Entries())
+        {
+            if (entry.List == list)
+            {
+                value = entry.Value;
+                bytes = entry.Bytes;
+                found = true;
+            }
+        }
+
+        return found;
+    }
+
     /// <summary>
     /// Whether a write to <paramref name="address"/> that meets the wait (<paramref name="comparison"/>,
     /// <paramref name="value"/>, <paramref name="mask"/>) has been submitted: its list was submitted after it recorded
@@ -74,6 +100,57 @@ internal static unsafe class MemoryWaitWriters
         }
 
         return writer != 0;
+    }
+
+    /// <summary>
+    /// The first submission that writes <paramref name="address"/> a value that meets the wait and holds no wait of
+    /// its own: once the queue of <paramref name="run"/> reaches its fence value, the write has landed. False when
+    /// no such write is submitted yet.
+    /// </summary>
+    public static bool Ran(ulong address, int comparison, ulong value, ulong mask, out WriterEntry run)
+    {
+        run = default;
+
+        if (!Writers.TryGetValue(address, out var history))
+        {
+            return false;
+        }
+
+        foreach (var entry in history.Entries())
+        {
+            if (entry.Fence != 0 && !entry.Waits && MemoryComparison.Holds(comparison, entry.Value, value, mask))
+            {
+                run = entry;
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// <paramref name="list"/> (a wrapper) ran as the submission that ends at <paramref name="value"/> of the queue's
+    /// shim <paramref name="fence"/>: the writes it recorded are stamped with it.
+    /// </summary>
+    [HotPath]
+    public static void Ran(nint list, nint fence, ulong value)
+    {
+        var waits = ListMemoryWaits.Of((XboxObject*)list);
+        int written = waits->Writes;
+
+        if (written > ListMemoryWaits.WriteCapacity)
+        {
+            written = ListMemoryWaits.WriteCapacity;
+        }
+
+        for (int i = 0; i < written; i++)
+        {
+            if (Writers.TryGetValue(waits->Written[i], out var history))
+            {
+                history.Ran(list, waits->SubmittedAt, fence, value, MemoryWaits.HasWaits(list));
+            }
+        }
     }
 
     private static bool WasSubmitted(in WriterEntry entry)
@@ -121,6 +198,11 @@ internal static unsafe class MemoryWaitWriters
         var waits = ListMemoryWaits.Of((XboxObject*)writer.List);
         string recorded = $"list 0x{writer.List:x} recorded 0x{writer.Value:x} there {Milliseconds(writer.At)} ms ago";
 
+        if (writer.Fence != 0)
+        {
+            return $"{recorded}, submitted to end at {writer.FenceValue} of fence 0x{writer.Fence:x} (now at {Completed(writer.Fence)})";
+        }
+
         if (writer.Submitted)
         {
             return $"{recorded} and was submitted (recorded again since)";
@@ -131,15 +213,12 @@ internal static unsafe class MemoryWaitWriters
             return $"{recorded} and has not been submitted since";
         }
 
-        var submission = ListSubmission.Of(writer.List);
-        ulong completed = 0;
+        return $"{recorded}, being submitted to queue #{waits->Queue} ({Milliseconds(waits->SubmittedAt)} ms ago)";
+    }
 
-        if (submission->Fence != 0)
-        {
-            completed = ((delegate* unmanaged<nint, ulong>)ComObject.Slot(submission->Fence, GetCompletedValueSlot))(submission->Fence);
-        }
-
-        return $"{recorded}, submitted to queue #{waits->Queue} {Milliseconds(waits->SubmittedAt)} ms ago (fence {completed} of {submission->Value})";
+    private static ulong Completed(nint fence)
+    {
+        return ((delegate* unmanaged<nint, ulong>)ComObject.Slot(fence, GetCompletedValueSlot))(fence);
     }
 
     private static long Milliseconds(long since)

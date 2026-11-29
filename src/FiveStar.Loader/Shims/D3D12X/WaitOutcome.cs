@@ -9,7 +9,13 @@ internal enum WaitOutcome
     /// <summary>Memory held the value when the waiting list was submitted.</summary>
     MetAtSubmission,
 
-    /// <summary>The queue waited; a list that writes the value was submitted before the waiting list.</summary>
+    /// <summary>
+    /// A submission that writes the value was on a queue already: the waiting queue waits for it on the GPU, by its
+    /// fence, with no look at memory.
+    /// </summary>
+    OrderedAfterWriter,
+
+    /// <summary>The queue waited, watched in memory; a list that writes the value was submitted before the waiting list.</summary>
     WriterSubmittedBefore,
 
     /// <summary>The queue waited; the list that writes the value was submitted after the waiting list, by the same thread.</summary>

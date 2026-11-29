@@ -109,6 +109,58 @@ public sealed unsafe class MemoryWaitOrderTests
         Assert.Equal(0, MemoryWaits.ReleaseOn(0x1234));
     }
 
+    [Fact]
+    public void A_wait_is_ordered_after_the_first_submission_that_writes_its_value_and_holds_no_wait_of_its_own()
+    {
+        const ulong Own = Cell + 0x200;
+        const nint Fence = 0x7e57_4000;
+        var early = (XboxObject*)NativeMemory.AllocZeroed(XboxInterfaces.CommandListObjectSize);
+        var waiting = (XboxObject*)NativeMemory.AllocZeroed(XboxInterfaces.CommandListObjectSize);
+        var late = (XboxObject*)NativeMemory.AllocZeroed(XboxInterfaces.CommandListObjectSize);
+
+        try
+        {
+            // Three lists write the cell: frame 5, frame 6 from a list that also waits, and frame 7.
+            MemoryWaitWriters.Wrote(early, Own, 5, sizeof(ulong));
+            MemoryWaitWriters.Wrote(waiting, Own, 6, sizeof(ulong));
+            MemoryWaitWriters.Wrote(late, Own, 7, sizeof(ulong));
+            Assert.True(ListMemoryWaits.Of(waiting)->Record(Own + 8, sizeof(ulong), GreaterEqual, 1, ulong.MaxValue, 0, 1));
+
+            // Nothing is submitted: no submission to wait for.
+            Assert.False(MemoryWaitWriters.Ran(Own, GreaterEqual, 5, ulong.MaxValue, out _));
+
+            Submit(early, Fence, 10);
+            Submit(waiting, Fence, 11);
+            Submit(late, Fence + 8, 3);
+
+            // Frame 5's reader waits for the first submission; frame 6's skips the one that waits itself.
+            Assert.True(MemoryWaitWriters.Ran(Own, GreaterEqual, 5, ulong.MaxValue, out var run));
+            Assert.Equal((Fence, 10ul, (nint)early), (run.Fence, run.FenceValue, run.List));
+            Assert.True(MemoryWaitWriters.Ran(Own, GreaterEqual, 6, ulong.MaxValue, out run));
+            Assert.Equal((Fence + 8, 3ul, (nint)late), (run.Fence, run.FenceValue, run.List));
+            Assert.False(MemoryWaitWriters.Ran(Own, GreaterEqual, 8, ulong.MaxValue, out _));
+
+            // A write recorded after the submission is not on the queue: the stamp does not reach it.
+            MemoryWaitWriters.Wrote(early, Own, 9, sizeof(ulong));
+            Assert.False(MemoryWaitWriters.Ran(Own, GreaterEqual, 9, ulong.MaxValue, out _));
+            Assert.False(new FiveStar.Loader.Host.CommandLineParser([]).Parse().WatchAllWaits);
+            Assert.True(new FiveStar.Loader.Host.CommandLineParser(["--watch-all-waits"]).Parse().WatchAllWaits);
+        }
+        finally
+        {
+            NativeMemory.Free(early);
+            NativeMemory.Free(waiting);
+            NativeMemory.Free(late);
+        }
+    }
+
+    /// <summary>What a submission does to the writers: the list is marked submitted, then stamped with where it ends.</summary>
+    private static void Submit(XboxObject* list, nint fence, ulong value)
+    {
+        ListMemoryWaits.Of(list)->SubmittedAt = Stopwatch.GetTimestamp();
+        MemoryWaitWriters.Ran((nint)list, fence, value);
+    }
+
     [Theory]
     [InlineData(false, true, true, (int)WaitOutcome.ReleasedUnmet)]
     [InlineData(true, true, false, (int)WaitOutcome.WriterSubmittedBefore)]
