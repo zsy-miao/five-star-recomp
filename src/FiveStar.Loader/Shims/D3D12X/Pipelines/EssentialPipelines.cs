@@ -12,7 +12,9 @@ namespace FiveStar.Loader.Shims.D3D12X.Pipelines;
 /// pipeline on the spot and waits up to <see cref="Limit"/>, outside every first-use budget (<see cref="StandInPipelines"/>).
 /// Lighting (<see cref="Lighting"/>, on unless <c>--no-lighting-waits</c>): the cascade shadows, shadow masks, tiled
 /// lighting, TL_PS, exposure, bloom and tone map wait up to <see cref="LightingLimit"/>. Which of them were stand-ins
-/// decided the frame: w120 skipped the main cascade draw and washed out, w119 did not. One-shot passes
+/// decided the frame: w120 skipped the main cascade draw and washed out, w119 did not. Every cascade shadow caster
+/// counts (any program named <c>*_CascadeShadows_*</c>): the ped casters (PedTransformPreSkinD) were stand-ins at their
+/// first use around present 1065 in w459 and w700 while the draw casters waited. One-shot passes
 /// (<see cref="IsOneShot"/>) wait as long, whatever <c>--no-lighting-waits</c> says: their result is never redone.
 /// </summary>
 internal static class EssentialPipelines
@@ -28,7 +30,7 @@ internal static class EssentialPipelines
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly Regex LightingPattern = new(
-        @"CascadeShadows_draw|shadowmask~|deferred_tiled~|tiled_lighting~|TL_PS_|avgLuminanceCompute~|PS_CalculateExposure|PS_ResetExposure|Bloom|ToneMap",
+        @"CascadeShadows_|shadowmask~|deferred_tiled~|tiled_lighting~|TL_PS_|avgLuminanceCompute~|PS_CalculateExposure|PS_ResetExposure|Bloom|ToneMap",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>
