@@ -299,6 +299,9 @@ internal sealed record HostOptions
     /// <summary>GPU time per pass and queue with the sample line (<c>--gpu-timings</c>).</summary>
     public bool GpuTimings { get; set; }
 
+    /// <summary>The GPU timings split at every pipeline change, with the top pipelines across queues (<c>--gpu-timings-pipelines</c>).</summary>
+    public bool GpuTimingPipelines { get; set; }
+
     /// <summary>Every how many frames the CPU frame breakdown is logged (<c>--frame-log</c>); 0 is off.</summary>
     public int FrameLog { get; set; }
 
