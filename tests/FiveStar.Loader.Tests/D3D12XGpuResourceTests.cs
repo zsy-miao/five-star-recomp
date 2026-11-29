@@ -167,6 +167,7 @@ public sealed unsafe class D3D12XGpuResourceTests
         Assert.Equal(0, registry.Unmapped(0x300000, 0x10000));
         Assert.Equal(1, registry.Unmapped(0x100000, 0x10000));
         Assert.Contains("1 live over unmapped memory", registry.Summary, StringComparison.Ordinal);
+
         registry.Mapped(0x100000, 0x10000);
         Assert.Contains("0 live over unmapped memory", registry.Summary, StringComparison.Ordinal);
         Assert.NotNull(registry.Find(0x100000));
@@ -185,6 +186,7 @@ public sealed unsafe class D3D12XGpuResourceTests
         var device = new XboxDevice(test);
         var registry = new GpuTextureRegistry(() => [], () => []);
         var textures = Enumerable.Range(0, 64).Select(i => Texture(test, device, 0x100000 + ((ulong)i * 0x10000))).ToArray();
+
         bool done = false;
         var game = new Thread(() =>
         {

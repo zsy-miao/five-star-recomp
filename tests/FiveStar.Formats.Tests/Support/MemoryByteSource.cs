@@ -6,7 +6,7 @@ using FiveStar.Formats.Common;
 namespace FiveStar.Formats.Tests.Support;
 
 /// <summary>A byte source over an array in memory.</summary>
-internal sealed class MemoryByteSource : IByteSource
+public sealed class MemoryByteSource : IByteSource
 {
     private readonly byte[] _data;
 
