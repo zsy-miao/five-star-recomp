@@ -58,6 +58,7 @@ internal static unsafe class MemoryWaits
 
     /// <summary>ID3D12CommandQueue::Wait; ID3D12Fence::Signal; ID3D12Device::CreateFence (d3d12.h).</summary>
     private const int QueueWaitSlot = 15;
+    private const int QueueSignalSlot = 14;
     private const int FenceSignalSlot = 10;
     private const int GetCompletedValueSlot = 8;
     private const int CreateFenceSlot = 36;
@@ -71,6 +72,8 @@ internal static unsafe class MemoryWaits
     private const int StallDumps = 3;
     private const int StallFrames = 24;
     private const int MaxChain = 8;
+    private const int NoQueue = -1;
+    private const int MaxEdges = 64;
     private const long ReportedInFull = 64;
 
     private static readonly Guid FenceIid = new("0a753dcf-c4d8-4b91-adf6-be5a60d95a76");
@@ -78,7 +81,8 @@ internal static unsafe class MemoryWaits
     private static readonly Dictionary<nint, QueueWaits> Queues = [];
     private static readonly AutoResetEvent Wake = new(false);
     private static readonly List<nint> Followed = [];
-    private static readonly Dictionary<nint, QueueEdge> Edges = [];
+    private static readonly Dictionary<nint, List<QueueEdge>> Edges = [];
+    private static readonly Dictionary<nint, SegmentSignals> SegmentFences = [];
 
     private static Thread? _watcher;
     private static LoaderLog? _log;
@@ -93,6 +97,8 @@ internal static unsafe class MemoryWaits
     private static long _releasedForCpu;
     private static long _lastActivity;
     private static int _lastSubmitter;
+    private static long _byFence;
+    private static long _ownWriteUnknown;
     private static long _unmetReports;
     private static int _throttling;
     private static ulong _lastStallTicket;
@@ -128,6 +134,15 @@ internal static unsafe class MemoryWaits
 
     private static bool Keeps(WaitRelease reason) => !Heuristic || Keep[(int)reason];
 
+    /// <summary>
+    /// A wait whose writer is already submitted waits for that submission's fence on the GPU (<see cref="AfterWriter"/>);
+    /// off (<c>--watch-all-waits</c>), every unmet wait is watched in memory.
+    /// </summary>
+    public static bool ByFence { get; set; } = true;
+
+    /// <summary>Waits ordered on the GPU after their writer's submission, with no watcher.</summary>
+    public static long OrderedByFence => Interlocked.Read(ref _byFence);
+
     /// <summary>Waits recorded, met at submission, waited for on the GPU, released by the timeout, released for a CPU wait, and not kept.</summary>
     public static (long Recorded, long Held, long Deferred, long TimedOut, long ReleasedForCpu, long Dropped) Counts =>
         (Interlocked.Read(ref _recorded), Interlocked.Read(ref _held), Interlocked.Read(ref _deferred), Interlocked.Read(ref _timedOut), Interlocked.Read(ref _releasedForCpu), Interlocked.Read(ref _dropped));
@@ -148,6 +163,7 @@ internal static unsafe class MemoryWaits
             Queues.Clear();
             Followed.Clear();
             Edges.Clear();
+            SegmentFences.Clear();
         }
 
         delegate* unmanaged<XboxObject*, ulong, uint, uint, uint, uint, int> wait32 = &Wait32;
@@ -163,7 +179,7 @@ internal static unsafe class MemoryWaits
         try
         {
             IndirectGather.WaitRecorded(self);
-            Record(self, address, DwordBytes, (int)comparison, value, mask);
+            Record(self, address, DwordBytes, (int)comparison, value, mask, flags);
 
             return HResult.Ok;
         }
@@ -183,7 +199,7 @@ internal static unsafe class MemoryWaits
         {
             IndirectGather.WaitRecorded(self);
             RetireWaits.Recorded(self, address, value);
-            Record(self, address, QwordBytes, (int)comparison, value, ulong.MaxValue);
+            Record(self, address, QwordBytes, (int)comparison, value, ulong.MaxValue, flags);
 
             return HResult.Ok;
         }
@@ -196,7 +212,7 @@ internal static unsafe class MemoryWaits
     }
 
     [HotPath]
-    private static void Record(XboxObject* list, ulong address, int bytes, int comparison, ulong value, ulong mask)
+    private static void Record(XboxObject* list, ulong address, int bytes, int comparison, ulong value, ulong mask, uint flags)
     {
         Interlocked.Increment(ref _recorded);
         Memory.MemoryCensus.Gpu(address, (ulong)bytes, write: false);
@@ -225,7 +241,7 @@ internal static unsafe class MemoryWaits
             {
                 Interlocked.Increment(ref _dropped);
                 IndirectGather.Close(list);
-                NotKept(address, value, work);
+                NotKept(list, address, value, work, flags);
 
                 return;
             }
@@ -233,19 +249,20 @@ internal static unsafe class MemoryWaits
             waits->WorkAtSplit = work;
         }
 
-        if (!waits->Record(address, bytes, comparison, value, mask, ListSegments.Of(list)->Count))
+        if (!waits->Record(address, bytes, comparison, value, mask, ListSegments.Of(list)->Count, flags))
         {
             Interlocked.Increment(ref _dropped);
             IndirectGather.Close(list);
-            NotKept(address, value, work);
+            NotKept(list, address, value, work, flags);
         }
     }
 
     /// <summary>
     /// Whether a wait after the list's own write to <paramref name="address"/> in this recording is met by the list's
     /// order: the value it wrote last meets the wait. A value that does not is one another queue has to write, and the
-    /// wait is kept (it was dropped before, whatever the list wrote). Met as before when the value is not known: another
-    /// list recorded a write there since, or the write was narrower than the wait.
+    /// wait is kept. It is kept too when what the list wrote is not known (the write was narrower than the wait, or
+    /// fell out of the cell's history): no wait is dropped unseen, and the watcher reads the cell (counted,
+    /// <see cref="OwnWritesUnknown"/>).
     /// </summary>
     internal static bool MetByOwnWrite(XboxObject* list, ulong address, int bytes, int comparison, ulong value, ulong mask)
     {
@@ -254,13 +271,18 @@ internal static unsafe class MemoryWaits
             return false;
         }
 
-        if (!MemoryWaitWriters.LastWrite((nint)list, address, out ulong written, out int writtenBytes) || writtenBytes < bytes)
+        if (!MemoryWaitWriters.OwnWrite((nint)list, address, out ulong written, out int writtenBytes) || writtenBytes < bytes)
         {
-            return true;
+            Interlocked.Increment(ref _ownWriteUnknown);
+
+            return false;
         }
 
         return MemoryComparison.Holds(comparison, written, value, mask);
     }
+
+    /// <summary>Waits kept after their list's own write to the cell because what it wrote there was not known.</summary>
+    public static long OwnWritesUnknown => Interlocked.Read(ref _ownWriteUnknown);
 
     private static void KeptAfterOwnWrite(ulong address, int comparison, ulong value)
     {
@@ -270,10 +292,11 @@ internal static unsafe class MemoryWaits
         }
     }
 
-    private static void NotKept(ulong address, ulong value, int work)
+    private static void NotKept(XboxObject* list, ulong address, ulong value, int work, uint flags)
     {
         long count = Interlocked.Increment(ref _notKept);
         MemoryWaitReleases.NotKept();
+        MemoryWaitTable.Ended(ListActivity.Of(list)->Pipeline, NoQueue, flags, address, WaitOutcome.NotWaitedFor, NoQueue);
 
         if (count <= DetailedEvents)
         {
@@ -307,19 +330,23 @@ internal static unsafe class MemoryWaits
                 continue;
             }
 
-            var wait = new PendingWait(waits->Address[i], waits->Bytes[i], waits->Comparison[i], waits->Value[i], waits->Mask[i]) { Pipeline = ListActivity.Of((XboxObject*)list)->Pipeline, List = list };
+            var wait = new PendingWait(waits->Address[i], waits->Bytes[i], waits->Comparison[i], waits->Value[i], waits->Mask[i]) { Pipeline = ListActivity.Of((XboxObject*)list)->Pipeline, List = list, Flags = waits->Flags[i] };
 
             if (!wait.Resolve())
             {
                 Interlocked.Increment(ref _dropped);
                 MemoryWaitReleases.Unreadable();
+                MemoryWaitTable.Ended(wait.Pipeline, queue->Number, wait.Flags, wait.Address, WaitOutcome.NotWaitedFor, NoQueue);
             }
             else if (wait.Met())
             {
                 Interlocked.Increment(ref _held);
+                MemoryWaitTable.Ended(wait.Pipeline, queue->Number, wait.Flags, wait.Address, WaitOutcome.MetAtSubmission, NoQueue);
             }
-            else
+            else if (!AfterWriter(queue, wait))
             {
+                wait.WriterBefore = MemoryWaitWriters.Submitted(wait.Address, wait.Comparison, wait.Value, wait.Mask, out _);
+                wait.Thread = Environment.CurrentManagedThreadId;
                 pending[open++] = wait;
             }
         }
@@ -328,6 +355,85 @@ internal static unsafe class MemoryWaits
         {
             Defer(queue, pending, open);
         }
+    }
+
+    /// <summary>
+    /// A wait whose write is already on a queue is ordered on the GPU, by identity: the waiting queue waits for the
+    /// writer's submission on that queue's shim fence (nothing when the writer is earlier on the same queue), with no
+    /// watcher and no look at memory. That is at least as late as the console, which goes on at the write itself.
+    /// False when no such write is submitted (or <see cref="ByFence"/> is off): the wait is watched in memory.
+    /// </summary>
+    private static bool AfterWriter(XboxQueueObject* queue, in PendingWait wait)
+    {
+        if (!ByFence || queue->Fence == 0 || !MemoryWaitWriters.Ran(wait.Address, wait.Comparison, wait.Value, wait.Mask, out var run))
+        {
+            return false;
+        }
+
+        int writerQueue = ListMemoryWaits.Of((XboxObject*)run.List)->Queue;
+
+        if (run.QueueFence != queue->Fence)
+        {
+            QueueWaitsFor(queue, run.QueueFence, run.QueueValue);
+            nint inner = queue->Header.Inner;
+            _ = ((delegate* unmanaged<nint, nint, ulong, int>)ComObject.Slot(inner, QueueWaitSlot))(inner, run.Fence, run.FenceValue);
+        }
+
+        Interlocked.Increment(ref _byFence);
+        MemoryWaitTable.Ended(wait.Pipeline, queue->Number, wait.Flags, wait.Address, WaitOutcome.OrderedAfterWriter, writerQueue);
+
+        return true;
+    }
+
+    /// <summary>
+    /// Segment <paramref name="segment"/> of <paramref name="list"/> (a wrapper), a list cut at its waits, was just
+    /// given to <paramref name="queue"/>: when the list writes cells, the queue signals its fence of segments, and the
+    /// segment's writes are stamped with it. A reader ordered after one of them (<see cref="AfterWriter"/>) then waits
+    /// for that segment only, not for the list's later waits.
+    /// </summary>
+    public static void SegmentRan(XboxQueueObject* queue, nint list, int segment)
+    {
+        if (!ByFence || queue->Fence == 0 || ListMemoryWaits.Of((XboxObject*)list)->Writes == 0)
+        {
+            return;
+        }
+
+        var run = new WriterEntry { QueueFence = queue->Fence, QueueValue = Volatile.Read(ref queue->Signaled) + 1 };
+
+        lock (Gate)
+        {
+            if (!SegmentFence((nint)queue, out run.Fence, out run.FenceValue))
+            {
+                return;
+            }
+        }
+
+        nint inner = queue->Header.Inner;
+        _ = ((delegate* unmanaged<nint, nint, ulong, int>)ComObject.Slot(inner, QueueSignalSlot))(inner, run.Fence, run.FenceValue);
+        MemoryWaitWriters.Ran(list, segment, run);
+    }
+
+    /// <summary>The queue's fence of segments, made at its first use, and its next value; false when none could be made.</summary>
+    private static bool SegmentFence(nint queue, out nint fence, out ulong value)
+    {
+        value = 0;
+
+        if (!SegmentFences.TryGetValue(queue, out var segments))
+        {
+            segments = new SegmentSignals(CreateFence());
+            SegmentFences.Add(queue, segments);
+        }
+
+        fence = segments.Fence;
+
+        if (fence == 0)
+        {
+            return false;
+        }
+
+        value = ++segments.Signaled;
+
+        return true;
     }
 
     private static void Defer(XboxQueueObject* queue, PendingWait* waits, int count)
@@ -762,6 +868,7 @@ internal static unsafe class MemoryWaits
                 MemoryWaitReleases.Unmet(state.Reason, front.Pipeline);
             }
 
+            Tabulate(state, front, met);
             state.Pending.Dequeue();
             released = true;
 
@@ -828,6 +935,48 @@ internal static unsafe class MemoryWaits
         return true;
     }
 
+    /// <summary>The wait's row in <see cref="MemoryWaitTable"/> as it leaves the queue.</summary>
+    private static void Tabulate(QueueWaits state, in PendingWait wait, bool met)
+    {
+        int queue = ((XboxQueueObject*)state.Queue)->Number;
+        var outcome = WaitOutcome.ReleasedUnmet;
+        int writerQueue = NoQueue;
+
+        if (MemoryWaitWriters.Submitted(wait.Address, wait.Comparison, wait.Value, wait.Mask, out nint writer))
+        {
+            var written = ListMemoryWaits.Of((XboxObject*)writer);
+            writerQueue = written->Queue;
+            outcome = Outcome(met, wait.WriterBefore, written->Thread == wait.Thread);
+        }
+        else if (met)
+        {
+            outcome = WaitOutcome.MetWithoutWriter;
+        }
+
+        MemoryWaitTable.Ended(wait.Pipeline, queue, wait.Flags, wait.Address, outcome, writerQueue);
+    }
+
+    /// <summary>How a wait whose writer list is known ended.</summary>
+    internal static WaitOutcome Outcome(bool met, bool writerBefore, bool sameThread)
+    {
+        if (!met)
+        {
+            return WaitOutcome.ReleasedUnmet;
+        }
+
+        if (writerBefore)
+        {
+            return WaitOutcome.WriterSubmittedBefore;
+        }
+
+        if (sameThread)
+        {
+            return WaitOutcome.WriterSubmittedAfter;
+        }
+
+        return WaitOutcome.WriterSubmittedAfterByAnotherThread;
+    }
+
     /// <summary>
     /// A wait released before memory held, without <see cref="Heuristic"/> an error: the reader that waited runs on
     /// memory its writer has not written. The first <see cref="ReportedInFull"/> and each power of two are logged.
@@ -853,7 +1002,7 @@ internal static unsafe class MemoryWaits
         int queue = ((XboxQueueObject*)state.Queue)->Number;
         long pending = Environment.TickCount64 - (wait.Deadline - TimeoutMilliseconds);
 
-        return $"queue #{queue}'s list 0x{wait.List:x} ({QueueProgress.PipelineName(wait.Pipeline)}) has waited {pending} ms for 0x{wait.Address:x} (op {wait.Comparison}) to reach 0x{wait.Value:x}, which holds 0x{wait.Current():x}; writers: {MemoryWaitWriters.Describe(wait.Address)}";
+        return $"queue #{queue}'s list 0x{wait.List:x} ({QueueProgress.PipelineName(wait.Pipeline)}) has waited {pending} ms for 0x{wait.Address:x} (op {wait.Comparison}, flags {wait.Flags}) to reach 0x{wait.Value:x}, which holds 0x{wait.Current():x}; writers: {MemoryWaitWriters.Describe(wait.Address)}";
     }
 
     /// <summary>A queue whose submissions are followed (its shim fence exists, <see cref="ListSubmissions"/>); added once.</summary>
@@ -871,13 +1020,26 @@ internal static unsafe class MemoryWaits
     /// <summary>
     /// <paramref name="queue"/> was made to wait on the GPU for the queue whose shim fence is <paramref name="fence"/>
     /// to reach <paramref name="value"/> (a new recording of a list after its last run on another queue,
-    /// <see cref="ListSubmissions"/>): an order of ours between two queues, which a wait can stand behind.
+    /// <see cref="ListSubmissions"/>; a wait ordered after its writer, <see cref="AfterWriter"/>): an order between
+    /// two queues that work can stand behind.
     /// </summary>
     public static void QueueWaitsFor(XboxQueueObject* queue, nint fence, ulong value)
     {
         lock (Gate)
         {
-            Edges[(nint)queue] = new QueueEdge(fence, value, Volatile.Read(ref queue->Signaled));
+            if (!Edges.TryGetValue((nint)queue, out var edges))
+            {
+                edges = [];
+                Edges.Add((nint)queue, edges);
+            }
+
+            // Only the waits the GPU has not passed can hold anything.
+            edges.RemoveAll(static edge => Completed(edge.Fence) >= edge.Value);
+
+            if (edges.Count < MaxEdges)
+            {
+                edges.Add(new QueueEdge(fence, value, Volatile.Read(ref queue->Signaled)));
+            }
         }
     }
 
@@ -893,9 +1055,15 @@ internal static unsafe class MemoryWaits
             return;
         }
 
-        if (Edges.TryGetValue(queue, out var edge) && Behind(edge.Mark, value) && Completed(edge.Fence) < edge.Value)
+        if (Edges.TryGetValue(queue, out var edges))
         {
-            HoldersBehind(edge.Fence, edge.Value, starved, depth + 1);
+            foreach (var edge in edges)
+            {
+                if (Behind(edge.Mark, value) && Completed(edge.Fence) < edge.Value)
+                {
+                    HoldersBehind(edge.Fence, edge.Value, starved, depth + 1);
+                }
+            }
         }
 
         if (!Queues.TryGetValue(queue, out var state) || !state.Pending.TryPeek(out var front) || !Behind(front.Mark, value) || front.Met())
@@ -947,6 +1115,14 @@ internal static unsafe class MemoryWaits
     private static ulong Completed(nint fence)
     {
         return ((delegate* unmanaged<nint, ulong>)ComObject.Slot(fence, GetCompletedValueSlot))(fence);
+    }
+
+    /// <summary>A queue's fence of segments (<see cref="SegmentRan"/>) and the last value signalled on it.</summary>
+    private sealed class SegmentSignals(nint fence)
+    {
+        public nint Fence { get; } = fence;
+
+        public ulong Signaled { get; set; }
     }
 
     /// <summary>A desktop queue Wait of ours on another queue's shim fence, issued when the waiting queue was submitted to <paramref name="Mark"/>.</summary>
@@ -1090,6 +1266,11 @@ internal static unsafe class MemoryWaits
 
         /// <summary>The waiting list's wrapper, for reports.</summary>
         public nint List;
+
+        /// <summary>The wait's flags, the thread that submitted the waiting list, and whether a writer was submitted by then.</summary>
+        public uint Flags;
+        public int Thread;
+        public bool WriterBefore;
 
         /// <summary>How far the queue was submitted when the wait was deferred: its work after the wait comes later.</summary>
         public ulong Mark;

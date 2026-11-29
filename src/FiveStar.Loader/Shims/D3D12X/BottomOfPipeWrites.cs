@@ -40,6 +40,26 @@ internal static unsafe class BottomOfPipeWrites
     private const int DwordShift = 32;
     private const int QwordDwords = 2;
 
+    private static long _written;
+    private static long _unknownAddress;
+    private static long _dropped;
+    private static long _cpuTimestamps;
+
+    /// <summary>Writes recorded as the GPU's (each call of slot 71 or 72 that reached the desktop list).</summary>
+    public static long Written => Interlocked.Read(ref _written);
+
+    /// <summary>Writes skipped because the address is outside known game memory: a wait on that cell never holds.</summary>
+    public static long UnknownAddress => Interlocked.Read(ref _unknownAddress);
+
+    /// <summary>Writes skipped by the null-address check (<see cref="NullAddressCheck"/>).</summary>
+    public static long Dropped => Interlocked.Read(ref _dropped);
+
+    /// <summary>
+    /// Timestamps (slot 72 with flags 1 or 2) taken from the CPU clock when the list was recorded, not from the GPU
+    /// when the work ran: a completion the game can see early.
+    /// </summary>
+    public static long CpuTimestamps => Interlocked.Read(ref _cpuTimestamps);
+
     public static void Bind(XboxObjects objects)
     {
         delegate* unmanaged<XboxObject*, ulong, uint, ulong, uint, int> marker = &Marker;
@@ -77,6 +97,7 @@ internal static unsafe class BottomOfPipeWrites
             if ((flags & TimestampFlags) != 0)
             {
                 value = (ulong)(Stopwatch.GetTimestamp() * (ConsoleTicksPerSecond / (double)Stopwatch.Frequency));
+                Interlocked.Increment(ref _cpuTimestamps);
             }
 
             IndirectGather.WroteMemory(self, IndirectGatherMiss.AfterMemoryWrite, address, sizeof(ulong));
@@ -116,6 +137,7 @@ internal static unsafe class BottomOfPipeWrites
 
             if (!memory.TryTranslate(at, out ulong desktop))
             {
+                Interlocked.Increment(ref _unknownAddress);
                 WarnUnknown(at);
 
                 return;
@@ -123,6 +145,8 @@ internal static unsafe class BottomOfPipeWrites
 
             if (NullAddressCheck.DropsWrite(self, at, desktop))
             {
+                Interlocked.Increment(ref _dropped);
+
                 return;
             }
 
@@ -136,6 +160,7 @@ internal static unsafe class BottomOfPipeWrites
             modes[i] = MarkerOut;
         }
 
+        Interlocked.Increment(ref _written);
         nint inner = self->Inner;
         ((delegate* unmanaged<nint, uint, WriteParameter*, int*, void>)ComObject.Slot(inner, WriteBufferImmediateSlot))(inner, (uint)count, parameters, modes);
     }

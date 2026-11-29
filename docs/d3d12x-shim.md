@@ -355,7 +355,8 @@ one is kept, as the GPU may still run it), and the failed Close is warned once. 
 failed desktop list out, and its bottom-of-pipe writes land from the CPU once the queue's fence passes it
 (LostListWrites): the memory waits on them held until their timeout (#64). Barriers leave out write states the
 desktop resource has no flag for (ResourceStates.Allowed; error #523 on a depth texture moved to UNORDERED_ACCESS).
-**Bottom-of-pipe writes (list slots 71, 72; `BottomOfPipeWrites`).** Each is a desktop WriteBufferImmediate in
+**Bottom-of-pipe writes (list slots 71, 72; `BottomOfPipeWrites`; it counts the writes recorded, those skipped for an
+unknown address or by the null-address check, and the timestamps taken from the CPU clock).** Each is a desktop WriteBufferImmediate in
 MARKER_OUT mode (after the list's earlier work) at the desktop address of the game address: 71 one dword, 72 a
 qword, or with flags 1 or 2 a timestamp taken from the CPU clock at recording, in the console's 100 MHz units. None
 of them feeds the transient pool's retire tokens, which complete through the queue fences (0x144dad000, 0x142474880).
@@ -410,6 +411,21 @@ no timeout, no block of ours had to give way; the longest frames (the story load
 `--release-waits` brings back the releases the next paragraph describes; `--keep-all-waits`, `--keep-waits` and
 `--keep-waits-at-present` act only with it.
 
+**Waits ordered by the writer's fence.** A wait that does not hold at submission is ordered by identity when it can
+be: when a submission that writes the cell a value that meets the wait is already on a queue (the writes of each list
+are stamped with the queue's shim fence and the value its submission ends at, `MemoryWaitWriters.Ran`), the waiting
+queue is given a desktop queue Wait on that fence and value, nothing at all when the writer is earlier on the same
+queue. No thread of ours and no look at memory is involved, and the reader runs after the writer's whole submission:
+at least as late as the console, which goes on at the write itself. Most writer lists hold waits of their own (wh2:
+with whole submissions only, 1 wait of 8,195 could be ordered this way), and such a list's fence can be reached long
+after its write, behind a wait whose writer waits for this reader. So a list cut at its waits signals the queue's
+fence of segments after each segment (`MemoryWaits.SegmentRan`), its writes are stamped per segment, and a reader waits
+for the segment that holds the write only.
+The waits left for the watcher are those whose writer is not submitted yet when the waiting list is (the game does
+submit a reader before its writer, from the same thread) and those on a cell no list writes (the progress cell
+0x1475e75d0, which the CPU writes); memory is what the console's wait polls, so watching it is exact for both.
+`--watch-all-waits` watches every wait as before.
+
 The stall that kept splitting off (boots 9 and 10: every queue held for 5 s at one frame, the next frame's writer
 lists recorded but not submitted) was our present throttle (`GpuFrameThrottle`): at a present it blocked the
 submitting thread until the GPU finished the work of two presents before, and that work stood at a wait whose writer
@@ -437,7 +453,13 @@ w510 and w511, holding, met 1,207 and 1,135 past a present and released 273 and 
 sample line's `memory waits:` part counts the waits released unmet by cause, those met past a present, the releases
 that kept a wait for its submitted writer, and the waiting lists' pipelines. Wait checks read memory without VirtualQuery (victory-gta6 measured
 about 8 ms per query in the game's 1.1 GB allocation): a page in a mappable reservation must be mapped, other memory
-must be in the address table. The device's Dispose logs the counts.
+must be in the address table. The device's Dispose logs the counts. Every wait is also counted by kind
+(`MemoryWaitTable`: the waiting list's pipeline and queue, the wait's flags, whether the cell is in the game's image or
+in a record, and how it ended: met at submission, its writer submitted before or after the waiting list and by which
+thread, met with no writer list known, released unmet, not waited for); the sample line has the totals by outcome and
+the device's Dispose the 24 most frequent kinds. A wait's flags name the engine of the console's command processor it
+holds (0 the draw engine; 1, which the game passes, and 2 the engines that fetch indirect arguments and index data and
+stage root data): they are kept with the wait (`ListMemoryWaits.Flags`).
 
 **Indirect-argument clamp (`IndirectClamp`).** Before an ExecuteIndirect with a one-argument signature (all five of
 the game's: draw, indexed draw, dispatch, the X dispatch 0x69 and mesh dispatch), a compute program of ours (HLSL

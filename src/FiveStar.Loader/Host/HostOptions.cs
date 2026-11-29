@@ -456,6 +456,12 @@ internal sealed record HostOptions
     /// </summary>
     public bool ReleaseWaits { get; set; }
 
+    /// <summary>
+    /// Every unmet memory wait is watched in memory (<c>--watch-all-waits</c>); off, one whose writer is already
+    /// submitted waits for that submission's fence on the GPU.
+    /// </summary>
+    public bool WatchAllWaits { get; set; }
+
     /// <summary>With <c>--release-waits</c>: no release path lets a memory wait go unmet; only the timeout does (<c>--keep-all-waits</c>, a test).</summary>
     public bool KeepAllWaits { get; set; }
 

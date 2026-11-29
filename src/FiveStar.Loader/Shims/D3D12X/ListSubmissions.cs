@@ -129,6 +129,7 @@ internal static unsafe class ListSubmissions
             if (list != 0 && objects.Unwrap(list) != list)
             {
                 *ListSubmission.Of(list) = new ListSubmission { Fence = queue->Fence, Value = value };
+                MemoryWaitWriters.Ran(list, queue->Fence, value);
                 GpuBreadcrumbs.Submitted(list, queue->Fence, value, (int)i);
             }
         }

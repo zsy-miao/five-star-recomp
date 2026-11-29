@@ -17,11 +17,12 @@ internal sealed class WriterHistory
     private long _added;
 
     /// <summary>
-    /// <paramref name="list"/> recorded a write at <paramref name="at"/> (a Stopwatch timestamp); it was last submitted
-    /// at <paramref name="listSubmittedAt"/>. An earlier write of the same list is another recording of it: submitted
-    /// if the list was submitted since, else replaced by this one before it ran, and forgotten.
+    /// <paramref name="list"/> recorded a write at <paramref name="at"/> (a Stopwatch timestamp) in its
+    /// <paramref name="recording"/>; it was last submitted at <paramref name="listSubmittedAt"/>. A write of an earlier
+    /// recording of the same list was submitted if the list was submitted since, else that recording was replaced
+    /// before it ran, and the write is forgotten.
     /// </summary>
-    public void Add(nint list, long at, ulong value, int bytes, long listSubmittedAt)
+    public void Add(nint list, long at, ulong value, int bytes, long listSubmittedAt, int recording, int segment = 0)
     {
         lock (_entries)
         {
@@ -29,7 +30,7 @@ internal sealed class WriterHistory
             {
                 ref var entry = ref _entries[i];
 
-                if (entry.List != list || entry.Submitted)
+                if (entry.List != list || entry.Submitted || entry.Recording == recording)
                 {
                     continue;
                 }
@@ -44,8 +45,35 @@ internal sealed class WriterHistory
                 }
             }
 
-            _entries[_added % Capacity] = new WriterEntry { List = list, At = at, Value = value, Bytes = bytes };
+            _entries[_added % Capacity] = new WriterEntry { List = list, At = at, Value = value, Bytes = bytes, Recording = recording, Segment = segment };
             _added++;
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="list"/>, last submitted at <paramref name="listSubmittedAt"/>, ran: the writes it recorded
+    /// before that, in <paramref name="segment"/> (any when negative), and not stamped yet take <paramref name="run"/>'s
+    /// fences.
+    /// </summary>
+    public void Ran(nint list, long listSubmittedAt, int segment, in WriterEntry run)
+    {
+        lock (_entries)
+        {
+            for (int i = 0; i < Capacity; i++)
+            {
+                ref var entry = ref _entries[i];
+
+                if (entry.List != list || entry.Fence != 0 || entry.At > listSubmittedAt || (segment >= 0 && entry.Segment != segment))
+                {
+                    continue;
+                }
+
+                entry.Submitted = true;
+                entry.Fence = run.Fence;
+                entry.FenceValue = run.FenceValue;
+                entry.QueueFence = run.QueueFence;
+                entry.QueueValue = run.QueueValue;
+            }
         }
     }
 

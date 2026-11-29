@@ -228,6 +228,8 @@ internal static class HostUsage
           --release-waits        memory waits are released unmet by time and place, as before they were all held
                                  (250 ms past a present, by the throttle, before a CPU block, for the present recorder);
                                  by default a wait holds until its write lands and only a cycle of ours ends one (an error)
+          --watch-all-waits      every unmet memory wait is watched in memory by the shim's thread; by default one whose
+                                 writer is already submitted waits on the GPU for that submission's fence
           --keep-all-waits       with --release-waits: no release lets a memory wait go unmet (a test)
           --keep-waits <reason,...>  with --release-waits: those release paths keep their memory waits (Present,
                                  PresentHold, Throttle, CpuBlock, PresentBlock; a test)

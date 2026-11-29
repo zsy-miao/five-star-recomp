@@ -39,12 +39,25 @@ internal unsafe struct ListMemoryWaits
     /// <summary>When the list was last submitted (a Stopwatch timestamp) and to which queue (<see cref="MemoryWaitWriters"/>).</summary>
     public long SubmittedAt;
     public int Queue;
+
+    /// <summary>The managed id of the thread that submitted it last.</summary>
+    public int Thread;
+
+    /// <summary>Counts the list's recordings (each Reset): two writes of one recording to a cell are both on the queue once it runs.</summary>
+    public int Recording;
     public fixed ulong Address[Capacity];
     public fixed ulong Value[Capacity];
     public fixed ulong Mask[Capacity];
     public fixed int Comparison[Capacity];
     public fixed int Bytes[Capacity];
     public fixed int Segment[Capacity];
+
+    /// <summary>
+    /// Each wait's flags: the engine of the console's command processor it holds (0 the draw engine; 1 and 2 the
+    /// engines that fetch indirect arguments and index data and stage root data, so what those read must be read
+    /// after the wait). The game passes 1.
+    /// </summary>
+    public fixed uint Flags[Capacity];
     public fixed ulong Written[WriteCapacity];
 
     public static ListMemoryWaits* Of(XboxObject* list)
@@ -62,6 +75,8 @@ internal unsafe struct ListMemoryWaits
         WorkAtSplit = 0;
         LastCloseFailed = 0;
         WritesLost = 0;
+
+        Recording++;
     }
 
     /// <summary>A bottom-of-pipe write to <paramref name="address"/> was recorded.</summary>
@@ -96,7 +111,7 @@ internal unsafe struct ListMemoryWaits
 
     /// <summary>Keeps a wait before segment <paramref name="segment"/>; false when no room is left.</summary>
     [HotPath]
-    public bool Record(ulong address, int bytes, int comparison, ulong value, ulong mask, int segment)
+    public bool Record(ulong address, int bytes, int comparison, ulong value, ulong mask, int segment, uint flags)
     {
         if (Count == Capacity)
         {
@@ -110,6 +125,7 @@ internal unsafe struct ListMemoryWaits
         Comparison[Count] = comparison;
         Value[Count] = value;
         Mask[Count] = mask;
+        Flags[Count] = flags;
 
         Segment[Count] = segment;
         Count++;

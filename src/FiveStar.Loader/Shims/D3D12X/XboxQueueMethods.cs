@@ -275,6 +275,7 @@ internal static unsafe class XboxQueueMethods
             IndirectGather.Before(queue, list, s);
             nint segment = segments->Segment(s, last);
             execute(inner, 1, &segment);
+            MemoryWaits.SegmentRan(queue, list, s);
         }
     }
 }
