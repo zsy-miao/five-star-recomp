@@ -189,6 +189,17 @@ internal sealed unsafe class ShaderVisibleHeap
         return _shadow[index];
     }
 
+    /// <summary>
+    /// Whether the record at <paramref name="index"/> is a buffer view's with a console base as the shim writes one: a
+    /// base and, in dword 4, a desktop index of the heap. The game also keeps plain data in its tables, which is none.
+    /// </summary>
+    public bool IsBasedView(uint index)
+    {
+        uint* record = Record(index);
+
+        return index < Count && HasDesktopDword && (record[StrideDword] & HighMask) != 0 && Valid(record[DesktopDword]) == record[DesktopDword];
+    }
+
     /// <summary>Dwords 0 to 3 of the record at <paramref name="index"/> in title memory.</summary>
     public UInt128 TitleDwords(uint index)
     {
