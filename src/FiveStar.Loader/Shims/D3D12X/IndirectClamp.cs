@@ -333,6 +333,29 @@ internal static unsafe class IndirectClamp
         ClampBarriers.AfterExecute(self->Inner, scratch);
     }
 
+    /// <summary>
+    /// <paramref name="self"/> starts a new recording (its Reset): its scratch starts over, unless the last recording
+    /// still runs. Then the scratch and the launch budget stay that recording's (<see cref="IndirectBufferPool"/>) and
+    /// this one takes others at its first clamp.
+    /// </summary>
+    [HotPath]
+    public static void Reset(XboxObject* self)
+    {
+        var state = ListIndirectScratch.Of(self);
+        var submission = ListSubmission.Of((nint)self);
+
+        if ((state->Buffer != 0 || state->LaunchBudget != 0) && IndirectBufferPool.StillRuns(submission))
+        {
+            IndirectBufferPool.Scratch.Retire(state->Buffer, state->Bytes, submission->Fence, submission->Value);
+            IndirectBufferPool.Launch.Retire(state->LaunchBudget, LaunchBudgetBytes, submission->Fence, submission->Value);
+            (state->Buffer, state->Bytes, state->LaunchBudget) = (0, 0, 0);
+        }
+
+        state->Used = 0;
+        state->Budget = 0;
+        state->LaunchSegment = 0;
+    }
+
     /// <summary>Bytes of a list's mesh launch budget buffer: its counter, and room.</summary>
     private const ulong LaunchBudgetBytes = 256;
 
@@ -356,6 +379,11 @@ internal static unsafe class IndirectClamp
         if (!Ready())
         {
             return 0;
+        }
+
+        if (state->LaunchBudget == 0)
+        {
+            state->LaunchBudget = IndirectBufferPool.Launch.Take(LaunchBudgetBytes, out _);
         }
 
         if (state->LaunchBudget == 0)
@@ -430,8 +458,16 @@ internal static unsafe class IndirectClamp
                 size *= Growth;
             }
 
-            var properties = new HeapProperties { Type = DefaultHeap };
-            nint grown = DesktopCalls.CreateBuffer(_device, properties, size, DesktopCalls.UnorderedAccessFlag, ResourceStates.Common);
+            nint grown = IndirectBufferPool.Scratch.Take(size, out ulong pooled);
+
+            if (grown != 0)
+            {
+                size = pooled;
+            }
+            else
+            {
+                grown = DesktopCalls.CreateBuffer(_device, new HeapProperties { Type = DefaultHeap }, size, DesktopCalls.UnorderedAccessFlag, ResourceStates.Common);
+            }
 
             if (grown == 0)
             {

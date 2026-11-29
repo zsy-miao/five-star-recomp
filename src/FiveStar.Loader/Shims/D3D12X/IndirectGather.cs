@@ -115,11 +115,19 @@ internal static unsafe class IndirectGather
         Opened(scratch);
         IndirectBatch.Reset(self);
 
-        // The buffer is written again by this recording's preludes, which run after the list's last run on its queue.
+        // The buffer is written again by this recording's preludes, unless the last recording still runs: then it
+        // stays that recording's and this one takes another at its first gathered record.
         if (Batches.TryGetValue((nint)self, out var batch))
         {
             batch.Records.Clear();
             batch.Used = BudgetBytes;
+            var submission = ListSubmission.Of((nint)self);
+
+            if (batch.Buffer != 0 && IndirectBufferPool.StillRuns(submission))
+            {
+                IndirectBufferPool.Gather.Retire(batch.Buffer, batch.Bytes, submission->Fence, submission->Value);
+                (batch.Buffer, batch.Bytes) = (0, 0);
+            }
         }
     }
 
@@ -589,8 +597,16 @@ internal static unsafe class IndirectGather
                 size *= Growth;
             }
 
-            nint device = ShimContext.Runtime.D3D12X.Objects.DesktopDevice;
-            nint grown = DesktopCalls.CreateBuffer(device, new HeapProperties { Type = DefaultHeap }, size, DesktopCalls.UnorderedAccessFlag, ResourceStates.Common);
+            nint grown = IndirectBufferPool.Gather.Take(size, out ulong pooled);
+
+            if (grown != 0)
+            {
+                size = pooled;
+            }
+            else
+            {
+                grown = DesktopCalls.CreateBuffer(ShimContext.Runtime.D3D12X.Objects.DesktopDevice, new HeapProperties { Type = DefaultHeap }, size, DesktopCalls.UnorderedAccessFlag, ResourceStates.Common);
+            }
 
             if (grown == 0)
             {
