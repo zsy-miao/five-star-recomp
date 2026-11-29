@@ -99,7 +99,6 @@ internal sealed unsafe class DStorageFactory : IDisposable
             lock (_gate)
             {
                 _counted.Add(file);
-                file.Counted = true;
             }
         }
 

@@ -206,12 +206,6 @@ internal static unsafe class AddressWatch
             dropped = $" (replaced by slot colour 0x{AtlasSlotColours.Colour(x, y):x4})";
         }
 
-        // The first copy names the game code that records it (where to start reading the atlas's owner).
-        if (Interlocked.Read(ref _events) == 0)
-        {
-            dropped += $"; recorded from {Diagnostics.GameCallers.Describe(ShimContext.Runtime.Images)}";
-        }
-
         Note($"a GPU copy into range {index} at ({x},{y},{z}) subresource {destination->Subresource}{region}, from {Origin(objects, textures, source)}{dropped}", range.Address, range.Bytes);
 
         return DropCopies;
