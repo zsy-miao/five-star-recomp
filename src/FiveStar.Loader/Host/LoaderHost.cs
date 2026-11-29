@@ -502,8 +502,6 @@ internal sealed class LoaderHost
         Shims.D3D12X.ListSplits.Enabled = _options.SplitAtWaits;
         Diagnostics.UnmanagedGuard.LogTo(_log.Error);
 
-        StartPageWatches();
-
         if (_options.SectionHeapBudget != 0)
         {
             _runtime.D3D12X.SectionHeaps.Cap = _options.SectionHeapBudget;
@@ -574,11 +572,6 @@ internal sealed class LoaderHost
         {
             captures.Expect(Shims.D3D12X.DebugLayer.FrameStageDump.EntryName, _options.DumpFrame);
         }
-
-        if (_options.CaptureWhenWorld)
-        {
-            captures.Expect(Shims.D3D12X.DebugLayer.DrawTrace.WorldEntryName, 0);
-        }
     }
 
     /// <summary>The memory map (<c>--memory-map</c>) and the memory limits (<c>--min-free-memory</c>, <c>--max-commit</c>).</summary>
@@ -588,12 +581,6 @@ internal sealed class LoaderHost
         GpuBreadcrumbs.Enable(_options.D3D12Breadcrumbs);
         Shims.D3D12X.DebugLayer.GpuTimings.Enable(_options.GpuTimings, _options.GpuTimingPipelines);
         Shims.D3D12X.Present.FrameLog.Every = _options.FrameLog;
-
-        if (_options.SustainedGc)
-        {
-            // Background gen 2 only; the ConserveMemory compactions (blocking) wait for low memory. Measured with --frame-log.
-            System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency;
-        }
 
         DeviceLoss.Log = _log;
         KernelGraphicsCalls.Images = _runtime.Images;
@@ -628,20 +615,6 @@ internal sealed class LoaderHost
         }
     }
 
-    /// <summary><c>--watch-pool-pages</c> and <c>--watch-4g-lines</c>.</summary>
-    private void StartPageWatches()
-    {
-        if (_options.WatchPoolPages)
-        {
-            Shims.D3D12X.DebugLayer.PoolPageWatch.Start(_log);
-        }
-
-        if (_options.WatchFourGiBLines)
-        {
-            Shims.D3D12X.DebugLayer.FourGiBLineWatch.Start(_log);
-        }
-    }
-
     /// <summary>The present readback and the draw trace, when either is asked for; null otherwise.</summary>
     private FrameCapture? EnableCapture()
     {
@@ -666,7 +639,6 @@ internal sealed class LoaderHost
     /// <summary>The draw trace's options: dumps, probes, records, the watched target and the world trigger.</summary>
     private void ApplyTraceOptions()
     {
-        Shims.D3D12X.DebugLayer.DrawTrace.DumpTargets = _options.D3D12DumpTargets;
         Shims.D3D12X.DebugLayer.DrawTrace.ProbeTraced = _options.D3D12ProbeTraced;
         Shims.D3D12X.DebugLayer.TraceRecords.Offsets = _options.D3D12TraceRecords;
         Shims.D3D12X.DebugLayer.DrawTrace.DescribedViews = _options.D3D12DescribeViews;
@@ -674,7 +646,6 @@ internal sealed class LoaderHost
         Shims.D3D12X.DebugLayer.DrawTrace.WatchShape = _options.D3D12WatchTarget;
         Shims.D3D12X.DebugLayer.DrawTrace.WatchLimit = _options.D3D12WatchLimit;
         Shims.D3D12X.DebugLayer.DrawTrace.WatchRendered = _options.D3D12WatchRendered;
-        Shims.D3D12X.DebugLayer.DrawTrace.CaptureWhenWorld = _options.CaptureWhenWorld;
         Shims.D3D12X.DebugLayer.DrawTrace.LogDraws = _options.LogDraws;
 
         Shims.D3D12X.DebugLayer.FrameStageDump.Present = _options.DumpFrame;
@@ -698,7 +669,6 @@ internal sealed class LoaderHost
         Shims.D3D12X.Pipelines.SkippedPipelines.All = _options.NoDraws;
         Shims.D3D12X.Binding.DescriptorWindow.MinTableRecords = _options.MirrorTableRecords;
         Shims.D3D12X.Binding.TableReaches.Enabled = _options.MirrorTableReach;
-        Shims.D3D12X.DebugLayer.FourGiBLineWatch.BreakWrites = _options.BreakLineWrites;
     }
 
     private void StartMemoryWatch()

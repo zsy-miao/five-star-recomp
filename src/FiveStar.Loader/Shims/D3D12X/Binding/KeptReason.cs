@@ -6,7 +6,6 @@ namespace FiveStar.Loader.Shims.D3D12X.Binding;
 /// <summary>Why a buffer record keeps the heap index (<see cref="BufferRecords.Based"/>).</summary>
 internal enum KeptReason
 {
-    Flag,
     NoAddress,
     NotCovered,
     OtherResource,

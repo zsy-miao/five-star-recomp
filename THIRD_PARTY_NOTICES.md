@@ -126,6 +126,14 @@ Its measurements are cited in the source and docs. The design of its frame repla
 `src/FiveStar.Graphics/Replay` (`fivestar shader replay`, `--capture-dispatch`): the inputs put back before every
 loop, the time taken from GPU timestamps around the work, the median of several runs, every written byte compared.
 
+## VIctory-NVIDIA
+
+https://github.com/trustno1-coder/VIctory-NVIDIA, GPL-3.0-or-later, a fork in the VIctory family (copyright the VIctory
+contributors). Commits `22967b21` and `84eae352` (`crates/victory-gpu/src/indirect.rs`, `widest` and `wide_card`) gave
+the rule of `src/FiveStar.Loader/Shims/D3D12X/IndirectWidth.cs`: an indirect dispatch of up to 2^20 groups in x runs
+whole on AMD and NVIDIA cards, where D3D12 names 65,535 for a direct dispatch. The rule and the cards it holds on are
+theirs; the code is written anew, with the credit in the file.
+
 ## Kelvaroq
 
 https://github.com/fablinoo/kelvaroq, revision `132217b5734b06cd8d40ac2e6889f46b2768ee4b`, GPL-3.0, a fork in the VIctory

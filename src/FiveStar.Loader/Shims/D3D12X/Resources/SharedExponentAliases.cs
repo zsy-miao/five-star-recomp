@@ -20,8 +20,7 @@ namespace FiveStar.Loader.Shims.D3D12X.Resources;
 /// the console that is one memory; here each such view reads an R9G9B9E5 shadow of the R32_UINT texture, made at the
 /// first view, and the texels are copied into the shadow before a draw or dispatch reads it: at a list's first read and
 /// again after any barrier the list put on the source. The hardware then loads, samples, gathers and filters the light
-/// at every level, layer, cube face and slice (no program decodes it). On by default; <c>--no-shared-exponent-copies</c>
-/// keeps the class-3 decode in the programs (<see cref="Binding.ImageViewClasses"/>).
+/// at every level, layer, cube face and slice (no program decodes it).
 /// </summary>
 internal static unsafe class SharedExponentAliases
 {
@@ -43,8 +42,6 @@ internal static unsafe class SharedExponentAliases
     private static readonly object Gate = new();
     private static uint[] _indices = [];
     private static volatile bool _any;
-
-    public static bool Enabled { get; set; } = true;
 
     /// <summary><c>--trace-shadows</c>: each shadow's first <see cref="TracedCopies"/> copies are logged with their states.</summary>
     public static bool Trace { get; set; }
@@ -69,7 +66,7 @@ internal static unsafe class SharedExponentAliases
     /// <summary>Whether a view in <paramref name="viewFormat"/> of a texture read in <paramref name="readFormat"/> goes to a shadow.</summary>
     public static bool Takes(int viewFormat, int readFormat)
     {
-        return Enabled && viewFormat == SharedExponent && readFormat == R32Uint;
+        return viewFormat == SharedExponent && readFormat == R32Uint;
     }
 
     /// <summary>The shadow of the GPU-written R32_UINT <paramref name="source"/>, made on first use; null when it cannot be.</summary>

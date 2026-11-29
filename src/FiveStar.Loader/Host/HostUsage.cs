@@ -18,7 +18,7 @@ internal static class HostUsage
           --run-timeout <s>      with --run: after s seconds report the main thread's stack and exit (code 3)
           --exit-when-done [n]   with --run: end (as --run-timeout does, code 3) n presents (30) after every capture
                                  asked for is written (--capture-presents, --capture-dispatch, --dump-frame,
-                                 --pix-capture, --capture-when-world); entries that never fire are given up 600
+                                 --pix-capture); entries that never fire are given up 600
                                  presents after the last scheduled present, and named
           --exit-after-present <n>  with --run: end after present n (code 3)
           --cpu <host|intel>     intel: report SSE4a, CLZERO, MONITORX/MWAITX and CLWB as missing and check their
@@ -26,7 +26,7 @@ internal static class HostUsage
           --trace-system         with --run: the call trace also records System32 imports
           --input-script <file>  timed key presses ("<s> <key> [hold <s>] [repeat <n> every <s>]", "<s> capture", "<s> learn <screen>" per line; "screen <name>" starts a block timed from when that screen shows; reloaded when the file changes)
           --allow-real-input     with --input-script, the real keyboard and mouse reach the game too (default: script
-                                 input only, a fixed cursor; F9 hands the real ones back; --script-input-only says so)
+                                 input only, a fixed cursor; F9 hands the real ones back)
           --screens <file>       learned screens of --input-script (default %LOCALAPPDATA%\FiveStar\screens.txt)
                                  added to the desktop keys, so the keyboard and the virtual gamepad see them
           --profile-threads      with --sample-threads: also log the main image's busiest functions on running threads
@@ -69,29 +69,16 @@ internal static class HostUsage
                                  DXIL backend, a quarter with dxc)
           --loop-caps <caps>     loop caps of programs made on demand: victory (4096 compute, 256 vertex/mesh, 128 pixel),
                                  default, or compute,geometry,pixel; part of the program cache identity
-          --superstep-round-budget <k>
-                                 a superstep program's group rounds at most k per wave-operation stop of its code (at
-                                 least 256): a cut before the driver's timeout culls the draw; part of the cache identity
           --host-pipelines       pipelines of more than 2 MB of DXIL are built first in a child process held to the
                                  free memory and 10 minutes; one past a limit stays a stand-in (off by default)
-          --plain-supersteps     superstep forms made on demand keep every register live around one dispatch
-                                 switch (the form before the liveness carry); part of the cache identity
-          --fast-waves           approximate: a mesh program that needs its whole console wave runs natively on
-                                 narrower waves, each wave's first lane taken for its console wave's and any-lane branches decided per wave,
-                                 instead of in the superstep form (not when it reads a lane by number); part of the
-                                 cache identity
-          --committed-textures   a committed resource for each read-only console texture instead of the shared
-                                 placed heaps (the default, also --placed-textures), whose released ranges stay mapped
           --prebuild-jobs <n>    threads that build, from device creation on, the pipelines earlier boots used that the
                                  disk cache lacks, giving way to the game's compiles (default 0: off)
           --wait-pipelines <name,...>
                                  a stand-in pipeline whose name holds one of these parts is waited for (up to 60 s, the
                                  game's hang watchdog paused) when a command list first sets it, instead of skipping its work
-          --typed-image-views    image loads, gathers and stores of integer views (UINT/SINT, the stencil plane) go through
-                                 uint4/int4 declarations chosen by a class the descriptor carries; part of the cache identity
-          --no-shared-exponent-copies
-                                 R9G9B9E5 views of R32_UINT light read the texture through the class-3 decode in the
-                                 programs, not an R9G9B9E5 shadow the texels are copied into before each read (the default)
+          --no-typed-image-views  image loads, gathers and stores of integer views (UINT/SINT, the stencil plane) read as
+                                 float4 again; by default they go through uint4/int4 declarations chosen by a class the
+                                 descriptor carries; part of the cache identity
           --trace-shadows        log each R9G9B9E5 shadow's first 6 copies: source, shadow, list, states, whether the
                                  list's type could record it, and what asked for it (a read, a stand-in's fill)
           --rt-ambient scene[:share[:tint]]|constant[:level]
@@ -99,7 +86,7 @@ internal static class HostUsage
                                  mean of the game's cached screen radiance, measured each frame, as a grey of its
                                  luminance (tint 0) or with its colour (tint 1); or a constant grey (0.6)
           --shared-exponent-programs <text,...>
-                                 with --typed-image-views, programs whose names hold a text filter sampled R9G9B9E5 light
+                                 programs whose names hold a text filter sampled R9G9B9E5 light
                                  in R32_UINT themselves (default indirect_diffuse_lighting~; each sample grows a lot)
           --typeless-targets     GPU-written R8G8B8A8/B8G8R8A8/B8G8R8X8/R8 UNORM textures made typeless, so a view in
                                  their sRGB or integer member reads as the game asked (off by default)
@@ -116,8 +103,6 @@ internal static class HostUsage
                                  for those it cannot lower or dxil.dll rejects; dxc: dxc for all
           --pipeline-cache <dir> disk cache of built pipelines (default: <work-dir>\pipeline-cache)
           --no-pipeline-cache    build every pipeline anew and store none
-          --eager-pipelines      build every pipeline the cache lacks at creation; default: those earlier boots
-                                 used (pipelines-used.bin) at creation, the others when first set
           --warm-pipelines <shaders.rpf|blob>  no game: build the pipelines earlier boots asked for (first-use order),
                                  then every pipeline of the console pipeline cache, into the disk cache (with
                                  --shader-dir, --translated-dir), resuming where a run stopped
@@ -146,9 +131,9 @@ internal static class HostUsage
                                  in @superstep holds only the mesh programs it names that would run as supersteps
           --no-draws             no pipeline is built and every draw and dispatch is skipped (black picture): the frame
                                  time is then the game's own CPU and our shims outside the draws
-          --mirror-table-records reach|full|<n>  records every descriptor-table bind mirrors (default 64): full
-                                 (1024) gives lighting its inputs but mesh programs then reach data they hang on;
-                                 reach mirrors each draw's tables as far as its programs read
+          --mirror-table-records full|<n>  records every descriptor-table bind mirrors (default 64): full
+                                 (1024) gives lighting its inputs but mesh programs then reach data they hang on
+          --no-mirror-table-reach  draws do not mirror their tables as far as their programs read (by default they do)
           --d3d12-dred           DRED alone (auto-breadcrumbs, page faults, the removal report), without the debug layer
           --d3d12-skip <i:n,...> D3D12.X slots that do nothing (list:51, queue:35, device:n), to bisect GPU faults
           --d3d12-trace-queues   log the first queue submissions, signals and waits (cross-queue protocol)
@@ -158,7 +143,6 @@ internal static class HostUsage
                                  across queues
           --frame-log <n>        every n-th frame and every slow one: the CPU side of the frame (our submit path,
                                  texture refresh, descriptor mirroring, GC pauses and collections, the present)
-          --gc-sustained         the GC in SustainedLowLatency mode: no blocking full collections unless memory is low
           --gpu-upload-heaps     the descriptor window, address map and user-data ring in GPU upload heaps (resizable
                                  BAR) where the device has them, not write-combined system memory
           --vram-twin-ceiling <presents>[,pool][,<MiB>]
@@ -169,14 +153,11 @@ internal static class HostUsage
                                  wrote it) instead of a clamp pass before each; mesh programs take a 4-byte payload
           --no-clamp-enhanced-barriers  three legacy transitions per ExecuteIndirect on the indirect-argument scratch
                                  instead of enhanced barriers (one per clamp, the default where the device has them)
-          --typeless-depth       depth textures in a typed depth format made typeless, so the game's shader views read them
           --no-gpu-timeout       the game's command queues without the GPU timeout: long work stalls instead of removing the device
           --d3dkmt-watch         log failing graphics kernel calls (D3DKMT), MarkDeviceAsError and device states: who removes the device
           --driver-background-work  leave the driver's background shader recompiles on (off by default: their results fill its shader tables;
                                  Windows refuses to turn them off without developer mode: the log warns, see docs/running.md)
-          --discard-driver-measurements  leave them on and discard the driver's measurements every 2 s (what a refusal falls back to)
           --no-shader-table-guard  do not hold the first uses of pipelines when the driver's shader table is nearly full
-          --pipeline-shader-budget <MiB>  DXIL the built pipelines may hold before unused ones are given up and rebuilt at their next use (default 0 = never)
           --output WxH           the title renders and presents at one of its modes (1280x720, 1664x936, 1920x1080,
                                  2560x1440, 3840x2160) instead of its settings' 3840x2160; build 1.0.2.1 only
           --gpu-keep-awake       a compute queue of ours runs a small looped dispatch while the game submitted within 250 ms,
@@ -219,15 +200,10 @@ internal static class HostUsage
                                  of a compute pipeline whose name contains t, with what it reads and writes,
                                  for fivestar shader replay
           --capture-dispatch-dir <dir>  where the captures go (default: captures)
-          --retire-unmapped-textures  release textures over memory the game unmaps (default: only counted)
           --keep-unmapped-textures  keep textures over memory the game unmapped that no view record names (default:
                                  retired after 120 presents unmapped and 60 unnamed, their views nulled)
-          --stale-in-first-page  a new texture retires an older one it overlaps only when it starts in that one's first
-                                 4 KiB (streamed textures keep only their small levels; default: any overlap retires)
           --frame-rate <r>       30 (the console's, default), 60 or uncapped: the frame events' interval and vsync
           --watch-transient      check the game's transient-memory pool and log the first corrupted node
-          --watch-pool-pages     check the game's small-block pool pages for headers its allocator did not write
-          --watch-4g-lines       log changes to the first 64 KiB after each 4 GiB line of GPU-writable game memory
           --skip-compute-chains  skip the rest of a command list's dispatches after one skipped for a stand-in
           --empty-indirect-after-skip  a command list's ExecuteIndirects after a compute dispatch skipped for a stand-in run nothing
           --retire-waits-all-queues  a submission holding the game's retire write waits for every other queue
@@ -244,12 +220,9 @@ internal static class HostUsage
           --present-wait-idle <ms>  no list submitted for this long counts as a blocked CPU (250): a cycle check of a
                                  blocked thread, and with --release-waits the release of waits held past a present
           --watch-decorations    every 150 presents log the ped decoration atlas manager's queue, bake list and slots
-          --no-any-lane-exchange  mesh programs keep their whole-wave floor and superstep form (a test)
           --log-file-reads <text,...>  the sample line counts the DirectStorage requests of files whose path holds a text
           --no-window-guard      programs' stores and atomics through 32-bit pointers reach the descriptor window (by
                                  default they are dropped and counted per program at each captured present)
-          --buffer-records-heap-index  buffer descriptor records hold the desktop heap index where the console has the
-                                 view's base address (the behaviour before; programs that build pointers from a V# break)
           --typed-buffer-views   buffer views at slots programs reach by heap index keep the game's typed or structured
                                  kind (the behaviour before); by default they are raw, as programs read them
           --address-uavs <mode>  buffer UAVs the game makes at an address (device slot 71): bound (default), null (every
@@ -257,8 +230,8 @@ internal static class HostUsage
           --check-null-addresses  root views, indirect argument and count buffers, bottom-of-pipe writes and buffer
                                  copies that would reach a null GPU address or read past their buffer are logged
                                  (the first 8 of each kind, with list and pipeline) and dropped
-          --depth-twins          UAVs of a depth texture's depth or stencil plane write a colour twin, copied into it
-                                 before the next draw that binds it (needs --mirror-table-records reach)
+          --no-depth-twins       UAVs of a depth texture's depth or stencil plane are null views; by default they write a
+                                 colour twin, copied into the depth before the next draw that binds it
           --target-clear-census  every 300 presents, the render targets bound in the frame before, how many the game cleared
                                  and those it never cleared; GPU-written textures made over one another's memory, once each
           --clear-targets-each-frame
@@ -269,9 +242,6 @@ internal static class HostUsage
           --watch-hang           log the game's main state, loading-screen flags and heartbeat, and every thread's
                                  stack while the heartbeat its hang watchdog checks stands still
           --watch-movies         log the game's Bink movies: each one's state as it changes, its frame every 5 s
-          --break-line-writes    with --watch-4g-lines: hardware write breakpoints on every thread at + 0, + 0xbf8 and
-                                 + 0x1be0 of the game's 2.2 GiB graphics heap; each CPU write there is logged with
-                                 its instruction and stack (a GPU write raises nothing)
           --d3d12-trace-draws    log what the first draws bind (pipeline, targets, vertex buffers, tables) and read
                                  their render targets back
           --d3d12-trace-pipeline <text,...>  with the draw trace, also log the draws of pipelines named with any of the
@@ -316,14 +286,12 @@ internal static class HostUsage
                                  the UAV-only outputs of the same shape)
           --log-draws off|brief|full  per-draw text of the draw trace: brief (default) writes traced work only, full also
                                  the first draws and those after each captured present (each read back), off none
-          --capture-when-world   with the draw trace, capture 3 frames 100 presents apart from the first present that
-                                 records over 1000 draws and dispatches (the world), wherever it arrives
           --probe-pipeline <text>  mesh programs named with <text> are made with probe code: per group its output
                                  counts, culling, vertex 0's position and the load sites that read out of range,
                                  unmapped pages or null records, summed up at each captured present (--capture-presents);
                                  pixel and compute programs per wave, with the first float site whose value is NaN or Inf
-          --d3d12-dump-targets   the draw trace, and in the frame after each captured present every render and depth
-                                 target read back when a list leaves it, as PNG in the capture folder
+          --census-passes <text,...>  with the draw trace: every census lists the pipelines and targets whose name
+                                 holds one of the texts in full, however few their draws
           --dump-frame <n|world[+n]|Ns>  the draw trace, and in the frame after present n (world+n: n presents after the
                                  first world frame, 300 for world; Ns: N seconds after start) every target and UAV texture at
                                  least 480 wide read back after each pass that wrote it, as NNN-pass-WxH-fmtF.png
@@ -362,8 +330,6 @@ internal static class HostUsage
                                  bloom, tone map) are skipped while stand-ins instead of waited for up to 60 s at first use
           --no-map-readback      a Map of a small GPU-written target (the exposure statistics) leaves the game's memory as
                                  it is (default: the GPU's texels are read back into it)
-          --map-readback-wait    such a Map waits for the GPU to finish all submitted work and reads the row then (default:
-                                 it gets the row of a copy an earlier Map started, and the game's thread does not wait)
           --xdsp-convolution     run the XDsp convolution effects on the CPU (default: silence; response format inferred)
           --audio-capture <wav>  record what the game plays (process loopback, 48 kHz stereo) and print how much had sound
           --desktop-timers       keep 15.6 ms timer ticks (default with --run: 1 ms, which the game's audio mixer needs)

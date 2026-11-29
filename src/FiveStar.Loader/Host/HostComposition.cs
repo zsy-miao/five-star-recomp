@@ -42,9 +42,7 @@ internal static class HostComposition
         Shims.D3D12X.DebugLayer.DispatchCaptures.Folder = options.CaptureDispatchDirectory;
         Shims.D3D12X.DebugLayer.DispatchCaptures.TranslatedFolder = options.TranslatedDirectory;
 
-        Shims.D3D12X.Resources.GpuTextureRegistry.RetireUnmapped = options.RetireUnmappedTextures;
         Shims.D3D12X.Resources.GpuTextureRegistry.RetireUnreferenced = !options.KeepUnmappedTextures;
-        Shims.D3D12X.Resources.GpuTextureRegistry.StaleInFirstPage = options.StaleInFirstPage;
     }
 
     private static readonly TimeSpan LoadWindowSpan = TimeSpan.FromSeconds(120);
@@ -90,12 +88,9 @@ internal static class HostComposition
         Shims.D3D12X.Binding.PipelineStores.Enabled = options.IndirectGather;
 
         Shims.D3D12X.Present.GpuKeepAwake.Mode = options.GpuKeepAwake;
-        Shims.D3D12X.Pipelines.DepthFormats.TypelessDepth = options.TypelessDepth;
         Shims.D3D12X.XboxDeviceMethods.NoGpuTimeout = options.NoGpuTimeout;
-        Shims.D3D12X.Pipelines.PipelineEviction.SetBudget(options.PipelineShaderBudget);
 
         Shims.D3D12X.BackgroundProcessing.Keep = options.DriverBackgroundWork;
-        Shims.D3D12X.BackgroundProcessing.DiscardOnly = options.DiscardDriverMeasurements;
         Shims.D3D12X.Pipelines.ShaderTableGuard.Enabled = !options.NoShaderTableGuard;
         Shims.D3D12X.Binding.GpuUploadHeaps.Enabled = options.GpuUploadHeaps;
 
@@ -105,7 +100,6 @@ internal static class HostComposition
 
         Shims.D3D12X.DebugLayer.DrawCensus.Passes = options.CensusPasses;
         Shims.D3D12X.Binding.PassControls.Rules = Shims.D3D12X.Binding.PassRules.Parse(options.HoldPasses, options.StubPasses);
-        Shims.D3D12X.Binding.BufferRecords.HeapIndexOnly = options.BufferRecordsHeapIndex;
         Shims.D3D12X.Binding.RawBufferViews.Enabled = !options.TypedBufferViews;
         Shims.D3D12X.DebugLayer.NullAddressCheck.Enabled = options.CheckNullAddresses;
         Shims.D3D12X.XboxAddressUnorderedViews.Mode = Shims.D3D12X.XboxAddressUnorderedViews.ParseMode(options.AddressUavs);
@@ -133,7 +127,6 @@ internal static class HostComposition
         Shims.D3D12X.Binding.WindowGuard.Enabled = !options.NoWindowGuard;
         Shims.D3D12X.Pipelines.EssentialPipelines.Lighting = !options.NoLightingWaits;
         Shims.D3D12X.Resources.MapReadback.Enabled = !options.NoMapReadback;
-        Shims.D3D12X.Resources.MapReadback.Wait = options.MapReadbackWait;
     }
 
     /// <summary>The in-place window of <c>--in-place-window</c> (MB), or the default for 0.</summary>
@@ -174,7 +167,7 @@ internal static class HostComposition
 
         UnbuildablePipelines.OpenIn(cache);
         PipelineHost.Current = options.HostPipelines ? new PipelineHost(Environment.ProcessPath!) : null;
-        var folders = new PipelineFolders(options.ShaderDirectory, options.TranslatedDirectory, cache) { EagerBuilds = options.EagerPipelines };
+        var folders = new PipelineFolders(options.ShaderDirectory, options.TranslatedDirectory, cache);
 
         if (folders.Programs is not null && !options.NoOnDemand)
         {
@@ -244,7 +237,7 @@ internal static class HostComposition
     /// <summary>Placed texture heaps, kept aliases and the budget of views' textures over memory never mapped.</summary>
     private static void ApplyTextureLimits(HostOptions options)
     {
-        Shims.D3D12X.Resources.PlacedTextureHeaps.Enabled = options.PlacedTextures;
+        Shims.D3D12X.Resources.PlacedTextureHeaps.Enabled = true;
         Shims.D3D12X.Resources.GpuTextureRegistry.KeptAliases = options.KeptAliases;
         Shims.D3D12X.Resources.GpuTextures.UnmappedViewBudget = options.UnmappedViewBudgetBytes;
         Shims.D3D12X.Resources.TextureRefreshWorker.WaitAtSubmit = options.TextureRefreshWait;
@@ -282,8 +275,8 @@ internal static class HostComposition
 
         return FiveStar.Shaders.Compilation.CorpusOptions.DefaultTranslation with
         {
-            Loops = options.LoopCaps, SuperstepCarry = options.SuperstepCarry, RoundsPerStop = options.SuperstepRoundsPerStop, FastWaves = options.FastWaves,
-            TypedImageViews = options.TypedImageViews, SharedExponentPrograms = sharedExponent, MeshPayload = options.MeshLaunch, AnyLaneExchange = !options.NoAnyLaneExchange,
+            Loops = options.LoopCaps,
+            TypedImageViews = options.TypedImageViews, SharedExponentPrograms = sharedExponent, MeshPayload = options.MeshLaunch,
         };
     }
 

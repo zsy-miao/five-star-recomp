@@ -9,7 +9,7 @@ the Windows system DLL.
 | Library | Replacement |
 |---|---|
 | `xmem.dll` | allocation on `VirtualAlloc`; physical pages are pieces of shared memory sections mapped into placeholder ranges, so one page seen at two addresses holds the same data, as on the console |
-| `d3d12_xs.dll` | the device on a desktop D3D12 device: desktop-compatible methods forward through generated thunks, console-only ones are logged; compute queues, command lists and frame pacing; root-signature helpers forwarded to `d3d12.dll` |
+| `d3d12_xs.dll` | the device on a desktop D3D12 device: desktop-compatible methods forward through generated thunks, the console-only ones the game calls are translated; compute queues, command lists and frame pacing; root-signature helpers forwarded to `d3d12.dll` |
 | `xg_xs.dll` | texture layout computers over the console's tiling (sizes, mip offsets, tiling, copies in and out) |
 | `xcrdapi.dll` | DirectStorage: files read on worker threads and zlib chunks inflated into memory, exactly as stored |
 | `xapu.dll` | the console's Opus decoder queue, run on the CPU |

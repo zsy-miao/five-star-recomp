@@ -4,6 +4,7 @@
 - [Status](Status.md)
 - [Roadmap](Roadmap.md)
 - [Platforms and performance](Platforms-and-Performance.md)
+- [Architecture](https://github.com/ThatRecompDev/five-star-recomp/blob/main/docs/architecture.md)
 
 **Research**
 

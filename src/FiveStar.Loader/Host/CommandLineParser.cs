@@ -114,8 +114,8 @@ internal sealed class CommandLineParser
                 return SetRunEnd(option);
             case "--input-script":
                 return SetInputScript();
-            case "--allow-real-input" or "--script-input-only":
-                return SetRealInput(option);
+            case "--allow-real-input":
+                return SetRealInput();
             case "--sample-threads":
                 return SetSampleThreads();
             case "--profile-threads" or "--profile-managed" or "--cpu-sample":
@@ -134,7 +134,7 @@ internal sealed class CommandLineParser
                 return SetTraceQueues();
             case "--d3d12-breadcrumbs" or "--gpu-timings" or "--gpu-timings-pipelines":
                 return SetBreadcrumbs(option);
-            case "--d3d12-trace-draws" or "--d3d12-trace-pipeline" or "--d3d12-trace-records" or "--d3d12-describe-views" or "--d3d12-watch-target" or "--d3d12-watch-limit" or "--d3d12-watch-rendered" or "--log-draws" or "--capture-when-world" or "--d3d12-dump-targets" or "--dump-frame" or "--dump-frame-dir" or "--dump-frame-max" or "--dump-frame-filter" or "--dump-frame-min-width" or "--probe-pipeline" or "--census-passes" or "--hold-passes" or "--stub-passes" or "--watch-address" or "--log-skips":
+            case "--d3d12-trace-draws" or "--d3d12-trace-pipeline" or "--d3d12-trace-records" or "--d3d12-describe-views" or "--d3d12-watch-target" or "--d3d12-watch-limit" or "--d3d12-watch-rendered" or "--log-draws" or "--dump-frame" or "--dump-frame-dir" or "--dump-frame-max" or "--dump-frame-filter" or "--dump-frame-min-width" or "--probe-pipeline" or "--census-passes" or "--hold-passes" or "--stub-passes" or "--watch-address" or "--log-skips":
                 return SetTraceDraws(option);
             case "--capture-dir" or "--capture-presents" or "--pix-capture" or "--pix-capture-dir" or "--script-capture-run":
                 return SetCapture(option);
@@ -162,14 +162,12 @@ internal sealed class CommandLineParser
     {
         switch (option)
         {
-            case "--watch-transient" or "--watch-hang" or "--skip-compute-chains" or "--empty-indirect-after-skip" or "--retire-waits-all-queues" or "--serialize-queues" or "--keep-waits-at-present" or "--keep-all-waits" or "--no-split-at-waits" or "--user-data-constants" or "--buffer-records-heap-index" or "--typed-buffer-views" or "--check-null-addresses" or "--no-window-guard" or "--trace-pool-stores" or "--watch-pool-pages":
+            case "--watch-transient" or "--watch-hang" or "--skip-compute-chains" or "--empty-indirect-after-skip" or "--retire-waits-all-queues" or "--serialize-queues" or "--keep-waits-at-present" or "--keep-all-waits" or "--no-split-at-waits" or "--user-data-constants" or "--typed-buffer-views" or "--check-null-addresses" or "--no-window-guard" or "--trace-pool-stores":
                 return SetWatch(option);
-            case "--watch-4g-lines":
-                return SetFourGiBLines();
-            case "--present-wait-idle" or "--log-file-reads" or "--watch-decorations" or "--no-any-lane-exchange" or "--release-waits" or "--watch-all-waits":
+            case "--present-wait-idle" or "--log-file-reads" or "--watch-decorations" or "--release-waits" or "--watch-all-waits":
                 return SetWaitIdleOrFileReads(option);
-            case "--watch-movies" or "--break-line-writes":
-                return SetMoviesOrLineBreaks(option);
+            case "--watch-movies":
+                return SetWatchMovies();
             case "--screens":
                 return SetScreensFile();
             case "--audio-capture":
@@ -192,10 +190,6 @@ internal sealed class CommandLineParser
                 return SetWarmSplit(option);
             case "--warm-match":
                 return Add(_options.WarmMatches);
-            case "--eager-pipelines":
-                _options.EagerPipelines = true;
-
-                return true;
             case "--warm-used-only" or "--warm-load-cached":
                 return SetWarmFlag(option);
             case "--program-cache" or "--shader-overrides":
@@ -208,7 +202,7 @@ internal sealed class CommandLineParser
                 _options.Dxc = Path.GetFullPath(Next());
 
                 return true;
-            case "--shader-jobs" or "--loop-caps" or "--force-cull-none" or "--skip-pipelines" or "--mirror-table-records" or "--plain-supersteps" or "--host-pipelines" or "--superstep-round-budget" or "--fast-waves":
+            case "--shader-jobs" or "--loop-caps" or "--force-cull-none" or "--skip-pipelines" or "--mirror-table-records" or "--host-pipelines":
                 return SetShaderJobs(option);
             case "--shader-backend":
                 return SetShaderBackend();
@@ -288,7 +282,7 @@ internal sealed class CommandLineParser
     }
 
     /// <summary>
-    /// --shader-jobs N, --loop-caps victory|default|compute,geometry,pixel, --plain-supersteps, --fast-waves, --host-pipelines (programs made on demand) or
+    /// --shader-jobs N, --loop-caps victory|default|compute,geometry,pixel, --host-pipelines (programs made on demand) or
     /// --force-cull-none text or --skip-pipelines text,....
     /// </summary>
     private bool SetShaderJobs(string option)
@@ -301,20 +295,6 @@ internal sealed class CommandLineParser
         if (option == "--skip-pipelines")
         {
             _options.SkipPipelines = Shims.D3D12X.Pipelines.SkippedPipelines.Parse(Next());
-
-            return true;
-        }
-
-        if (option == "--plain-supersteps")
-        {
-            _options.SuperstepCarry = false;
-
-            return true;
-        }
-
-        if (option == "--fast-waves")
-        {
-            _options.FastWaves = true;
 
             return true;
         }
@@ -333,13 +313,6 @@ internal sealed class CommandLineParser
             return true;
         }
 
-        if (option == "--superstep-round-budget")
-        {
-            _options.SuperstepRoundsPerStop = int.Parse(Next(), CultureInfo.InvariantCulture);
-
-            return true;
-        }
-
         if (option == "--loop-caps")
         {
             _options.LoopCaps = FiveStar.Shaders.Translation.Core.LoopCaps.Parse(Next()) ?? throw new ArgumentException("--loop-caps takes victory, default or compute,geometry,pixel");
@@ -352,14 +325,13 @@ internal sealed class CommandLineParser
         return true;
     }
 
-    /// <summary>--mirror-table-records reach, full or a count.</summary>
+    /// <summary>--mirror-table-records full or a count.</summary>
     private bool SetMirrorTableRecords(string value)
     {
-        _options.MirrorTableReach = value.Equals("reach", StringComparison.OrdinalIgnoreCase);
-
-        if (!_options.MirrorTableReach)
+        // "reach" names the default and is still accepted.
+        if (!value.Equals("reach", StringComparison.OrdinalIgnoreCase))
         {
-            _options.MirrorTableRecords = Shims.D3D12X.Binding.DescriptorWindow.ParseTableRecords(value) ?? throw new ArgumentException("--mirror-table-records takes reach, full or a count from 1 to 1024");
+            _options.MirrorTableRecords = Shims.D3D12X.Binding.DescriptorWindow.ParseTableRecords(value) ?? throw new ArgumentException("--mirror-table-records takes full or a count from 1 to 1024");
         }
 
         return true;
@@ -572,9 +544,16 @@ internal sealed class CommandLineParser
         return true;
     }
 
-    private bool SetRealInput(string option)
+    private bool SetRealInput()
     {
-        _options.AllowRealInput = option == "--allow-real-input";
+        _options.AllowRealInput = true;
+
+        return true;
+    }
+
+    private bool SetWatchMovies()
+    {
+        _options.WatchMovies = true;
 
         return true;
     }
@@ -634,14 +613,6 @@ internal sealed class CommandLineParser
     private bool SetSampleThreads()
     {
         _options.SampleThreads = TimeSpan.FromSeconds(double.Parse(Next(), CultureInfo.InvariantCulture));
-
-        return true;
-    }
-
-    /// <summary><c>--retire-unmapped-textures</c>.</summary>
-    private bool SetRetireUnmapped()
-    {
-        _options.RetireUnmappedTextures = true;
 
         return true;
     }
@@ -778,14 +749,8 @@ internal sealed class CommandLineParser
                 return SetNanScan(option);
             case "--capture-dispatch" or "--capture-dispatch-dir":
                 return SetCaptureDispatch(option);
-            case "--retire-unmapped-textures":
-                return SetRetireUnmapped();
             case "--keep-unmapped-textures":
                 _options.KeepUnmappedTextures = true;
-
-                return true;
-            case "--stale-in-first-page":
-                _options.StaleInFirstPage = true;
 
                 return true;
             case "--min-free-memory":
@@ -836,12 +801,12 @@ internal sealed class CommandLineParser
                 return true;
             case "--direct-indirect":
                 return SetDirectIndirect();
-            case "--mirror-whole-heap" or "--no-mirror-whole-heap":
-                _options.MirrorWholeHeap = option == "--mirror-whole-heap";
+            case "--mirror-whole-heap":
+                _options.MirrorWholeHeap = true;
 
                 return true;
-            case "--mirror-at-submission" or "--no-mirror-at-submission":
-                _options.MirrorAtSubmission = option == "--mirror-at-submission";
+            case "--no-mirror-at-submission":
+                _options.MirrorAtSubmission = false;
 
                 return true;
             case "--indirect-work-budget":
@@ -862,16 +827,8 @@ internal sealed class CommandLineParser
                 _options.DriverBackgroundWork = true;
 
                 return true;
-            case "--discard-driver-measurements":
-                _options.DiscardDriverMeasurements = true;
-
-                return true;
             case "--no-shader-table-guard":
                 _options.NoShaderTableGuard = true;
-
-                return true;
-            case "--pipeline-shader-budget":
-                _options.PipelineShaderBudget = int.Parse(Next(), System.Globalization.CultureInfo.InvariantCulture);
 
                 return true;
             default:
@@ -884,16 +841,8 @@ internal sealed class CommandLineParser
     {
         switch (option)
         {
-            case "--placed-textures":
-                _options.PlacedTextures = true;
-
-                return true;
-            case "--typed-image-views":
-                _options.TypedImageViews = true;
-
-                return true;
-            case "--no-shared-exponent-copies":
-                _options.SharedExponentCopies = false;
+            case "--typed-image-views" or "--no-typed-image-views":
+                _options.TypedImageViews = option == "--typed-image-views";
 
                 return true;
             case "--shared-exponent-programs":
@@ -904,8 +853,12 @@ internal sealed class CommandLineParser
                 _options.D3D12ProbeTraced = true;
 
                 return true;
-            case "--depth-twins":
-                _options.DepthTwins = true;
+            case "--no-mirror-table-reach":
+                _options.MirrorTableReach = false;
+
+                return true;
+            case "--depth-twins" or "--no-depth-twins":
+                _options.DepthTwins = option == "--depth-twins";
 
                 return true;
             case "--typeless-targets":
@@ -914,10 +867,6 @@ internal sealed class CommandLineParser
                 return true;
             case "--texture-refresh-wait":
                 _options.TextureRefreshWait = true;
-
-                return true;
-            case "--committed-textures":
-                _options.PlacedTextures = false;
 
                 return true;
             case "--prebuild-jobs":
@@ -979,10 +928,6 @@ internal sealed class CommandLineParser
 
                 return true;
 
-            case "--map-readback-wait":
-                _options.MapReadbackWait = true;
-
-                return true;
             case "--clamp-enhanced-barriers":
                 _options.ClampEnhancedBarriers = true;
 
@@ -1004,14 +949,6 @@ internal sealed class CommandLineParser
 
                 return true;
 
-            case "--typeless-depth":
-                _options.TypelessDepth = true;
-
-                return true;
-            case "--gc-sustained":
-                _options.SustainedGc = true;
-
-                return true;
             case "--frame-log":
                 _options.FrameLog = Math.Max(1, int.Parse(Next(), CultureInfo.InvariantCulture));
 
@@ -1258,21 +1195,6 @@ internal sealed class CommandLineParser
         return true;
     }
 
-    /// <summary><c>--watch-movies</c> and <c>--break-line-writes</c>.</summary>
-    private bool SetMoviesOrLineBreaks(string option)
-    {
-        if (option == "--watch-movies")
-        {
-            _options.WatchMovies = true;
-        }
-        else
-        {
-            _options.BreakLineWrites = true;
-        }
-
-        return true;
-    }
-
     /// <summary><c>--present-wait-idle &lt;ms&gt;</c> or <c>--log-file-reads &lt;text,...&gt;</c>.</summary>
     private bool SetWaitIdleOrFileReads(string option)
     {
@@ -1283,12 +1205,11 @@ internal sealed class CommandLineParser
             return true;
         }
 
-        if (option is "--watch-decorations" or "--no-any-lane-exchange" or "--release-waits" or "--watch-all-waits")
+        if (option is "--watch-decorations" or "--release-waits" or "--watch-all-waits")
         {
             _options.ReleaseWaits |= option == "--release-waits";
             _options.WatchAllWaits |= option == "--watch-all-waits";
             _options.WatchDecorations |= option == "--watch-decorations";
-            _options.NoAnyLaneExchange |= option == "--no-any-lane-exchange";
 
             return true;
         }
@@ -1303,14 +1224,6 @@ internal sealed class CommandLineParser
     {
         _options.DesktopTimers |= option == "--desktop-timers";
         _options.StabilityGate |= option == "--stability-gate";
-
-        return true;
-    }
-
-    /// <summary><c>--watch-4g-lines</c>.</summary>
-    private bool SetFourGiBLines()
-    {
-        _options.WatchFourGiBLines = true;
 
         return true;
     }
@@ -1333,10 +1246,6 @@ internal sealed class CommandLineParser
             _options.KeepWaitsAtPresent |= option == "--keep-waits-at-present";
             _options.KeepAllWaits |= option == "--keep-all-waits";
         }
-        else if (option == "--watch-pool-pages")
-        {
-            _options.WatchPoolPages = true;
-        }
         else if (option == "--no-split-at-waits")
         {
             _options.SplitAtWaits = false;
@@ -1344,10 +1253,6 @@ internal sealed class CommandLineParser
         else if (option == "--user-data-constants")
         {
             _options.UserDataConstants = true;
-        }
-        else if (option == "--buffer-records-heap-index")
-        {
-            _options.BufferRecordsHeapIndex = true;
         }
         else if (option == "--typed-buffer-views")
         {
@@ -1427,11 +1332,6 @@ internal sealed class CommandLineParser
             _options.LogDraws = Enum.TryParse<Shims.D3D12X.DebugLayer.DrawLogLevel>(Next(), ignoreCase: true, out var level) ? level : throw new CommandLineException("--log-draws takes off, brief or full");
         }
 
-        if (option == "--capture-when-world")
-        {
-            _options.CaptureWhenWorld = true;
-        }
-
         SetDumps(option);
 
         return true;
@@ -1478,14 +1378,9 @@ internal sealed class CommandLineParser
         _options.DumpFrameWorldOffset = worldOffset;
     }
 
-    /// <summary><c>--d3d12-dump-targets</c> and <c>--dump-frame n</c> with <c>-dir</c>, <c>-max</c> and <c>-filter</c>.</summary>
+    /// <summary><c>--dump-frame n</c> with <c>-dir</c>, <c>-max</c> and <c>-filter</c>.</summary>
     private void SetDumps(string option)
     {
-        if (option == "--d3d12-dump-targets")
-        {
-            _options.D3D12DumpTargets = true;
-        }
-
         if (option == "--dump-frame")
         {
             SetDumpFrame(Next());

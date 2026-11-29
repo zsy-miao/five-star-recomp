@@ -16,9 +16,6 @@ namespace FiveStar.Loader.Shims.D3D12X.Pipelines;
 /// </summary>
 internal sealed unsafe class ProgramCode
 {
-    private static long _liveBytes;
-    private static long _liveCount;
-
     private readonly byte* _bytes;
 
     private ProgramCode(int length)
@@ -26,23 +23,13 @@ internal sealed unsafe class ProgramCode
         Length = length;
         _bytes = (byte*)NativeMemory.Alloc((nuint)Math.Max(length, 1));
         GC.AddMemoryPressure(Math.Max(length, 1));
-        Interlocked.Add(ref _liveBytes, length);
-        Interlocked.Increment(ref _liveCount);
     }
 
     ~ProgramCode()
     {
         NativeMemory.Free(_bytes);
         GC.RemoveMemoryPressure(Math.Max(Length, 1));
-        Interlocked.Add(ref _liveBytes, -Length);
-        Interlocked.Decrement(ref _liveCount);
     }
-
-    /// <summary>Bytes of DXIL in native memory now, over every program not yet finalized.</summary>
-    public static long LiveBytes => Interlocked.Read(ref _liveBytes);
-
-    /// <summary>Programs whose native bytes are not freed yet.</summary>
-    public static long LiveCount => Interlocked.Read(ref _liveCount);
 
     public int Length { get; }
 

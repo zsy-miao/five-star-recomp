@@ -52,9 +52,6 @@ internal sealed class ImageLoader
 
     public IReadOnlyDictionary<string, nint> SystemModules => _resolver.SystemHandles;
 
-    /// <summary>Images in the order they finished initializing (dependencies first).</summary>
-    public IReadOnlyList<LoadedImage> InitOrder => _initOrder;
-
     /// <summary>
     /// The image that plays the process executable: the configured main module, else the first mapped executable,
     /// else the first image the user loaded, else the first mapped image.

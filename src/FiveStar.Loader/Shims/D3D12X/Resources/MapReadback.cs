@@ -39,12 +39,6 @@ internal static unsafe class MapReadback
     public static bool Enabled { get; set; } = true;
 
     /// <summary>
-    /// <c>--map-readback-wait</c>: every Map waits for the GPU to finish all submitted work and reads the row back then,
-    /// as before <see cref="AsyncMapReadback"/>. Off by default.
-    /// </summary>
-    public static bool Wait { get; set; }
-
-    /// <summary>
     /// Maps that wrote the GPU's texels into the game's memory after a wait, those that could not, those served by a copy
     /// an earlier Map started, and the game's time waiting.
     /// </summary>
@@ -82,14 +76,6 @@ internal static unsafe class MapReadback
 
         if (texture is null || texture.Address != address || !Takes(texture))
         {
-            return;
-        }
-
-        if (Wait)
-        {
-            WaitAndFill(device, texture, throttle, game);
-            Trace(texture, game, "read after a wait");
-
             return;
         }
 

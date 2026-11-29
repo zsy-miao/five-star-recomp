@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Buffers.Binary;
-using FiveStar.Formats.Common;
 using FiveStar.Formats.Compression;
 using FiveStar.Formats.Tests.Support;
 using FiveStar.Formats.Ttpf;

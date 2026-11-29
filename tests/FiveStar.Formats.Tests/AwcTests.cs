@@ -3,7 +3,6 @@
 
 using System.Buffers.Binary;
 using FiveStar.Formats.Audio;
-using FiveStar.Formats.Common;
 using FiveStar.Formats.Tests.Support;
 using Xunit;
 

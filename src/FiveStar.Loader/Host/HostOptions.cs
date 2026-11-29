@@ -101,9 +101,6 @@ internal sealed record HostOptions
     /// </summary>
     public bool WarmLoadCached { get; set; }
 
-    /// <summary>Every pipeline the cache lacks is built at creation, not on first use.</summary>
-    public bool EagerPipelines { get; set; }
-
     /// <summary>The program cache folder of programs made on demand (<c>--program-cache</c>); null means the work folder's.</summary>
     public string? ProgramCache { get; set; }
 
@@ -119,19 +116,8 @@ internal sealed record HostOptions
     /// <summary><c>--shader-backend dxc</c>: programs made on demand compile with dxc instead of the DXIL backend.</summary>
     public bool DxcBackend { get; set; }
 
-    /// <summary>
-    /// Read-only console textures go to shared heaps instead of a committed resource each (the default;
-    /// <c>--committed-textures</c> turns it off). A released texture's range stays mapped, as console memory does, so a
-    /// stale read the game still makes hits memory instead of a freed resource (issue #23; w28 lost the device at 185 s
-    /// without it, w29 ran 1,018 s into gameplay with it).
-    /// </summary>
-    public bool PlacedTextures { get; set; } = true;
-
-    /// <summary>Integer texture views loaded, gathered and stored through integer declarations (<c>--typed-image-views</c>); part of the program cache identity.</summary>
-    public bool TypedImageViews { get; set; }
-
-    /// <summary>R9G9B9E5 views of R32_UINT light read a shadow the texels are copied into (on; <c>--no-shared-exponent-copies</c> leaves the decode to the programs).</summary>
-    public bool SharedExponentCopies { get; set; } = true;
+    /// <summary>Integer texture views loaded, gathered and stored through integer declarations (on; <c>--no-typed-image-views</c> turns it off); part of the program cache identity.</summary>
+    public bool TypedImageViews { get; set; } = true;
 
     /// <summary>Each R9G9B9E5 shadow's first copies are logged with their states (<c>--trace-shadows</c>).</summary>
     public bool TraceShadows { get; set; }
@@ -146,7 +132,7 @@ internal sealed record HostOptions
     public float RtAmbientLevel { get; set; } = Shims.D3D12X.Binding.RtStandIns.AmbientLevel;
 
     /// <summary>
-    /// With <c>--typed-image-views</c>: the programs whose 2D samples filter shared-exponent light themselves, by name part
+    /// The programs whose 2D samples filter shared-exponent light themselves, by name part
     /// (<c>--shared-exponent-programs &lt;text,...&gt;</c>; TranslationOptions.SharedExponentPrograms). By default the indirect
     /// diffuse lighting's, which read the screen probes' R9G9B9E5 light; the filter costs too much DXIL to give every program.
     /// </summary>
@@ -269,23 +255,14 @@ internal sealed record HostOptions
     /// <summary>Records every descriptor-table bind mirrors (<c>--mirror-table-records full|&lt;n&gt;</c>).</summary>
     public uint MirrorTableRecords { get; set; } = Shims.D3D12X.Binding.DescriptorWindow.DefaultTableRecords;
 
-    /// <summary>Draws also mirror as far as their programs read past each table pointer (<c>--mirror-table-records reach</c>).</summary>
-    public bool MirrorTableReach { get; set; }
+    /// <summary>Draws also mirror as far as their programs read past each table pointer (on; <c>--no-mirror-table-reach</c> turns it off).</summary>
+    public bool MirrorTableReach { get; set; } = true;
 
     /// <summary>Loop caps of programs made on demand (<c>--loop-caps victory|default|compute,geometry,pixel</c>); null for the translator's own.</summary>
     public FiveStar.Shaders.Translation.Core.LoopCaps? LoopCaps { get; set; }
 
     /// <summary>Heavy pipelines are built first in a pipeline host held to memory and time limits (<c>--host-pipelines</c>).</summary>
     public bool HostPipelines { get; set; }
-
-    /// <summary>Superstep forms made on demand carry registers by liveness; <c>--plain-supersteps</c> turns it off.</summary>
-    public bool SuperstepCarry { get; set; } = true;
-
-    /// <summary><c>--fast-waves</c>: mesh programs made on demand may run approximately instead of in the superstep form (TranslationOptions.FastWaves).</summary>
-    public bool FastWaves { get; set; }
-
-    /// <summary>A superstep program's group rounds per wave-operation stop (<c>--superstep-round-budget</c>); null for the loop caps' bound.</summary>
-    public int? SuperstepRoundsPerStop { get; set; }
 
     /// <summary>With the debug layer, also GPU-based validation (<c>--d3d12-gpu-validation</c>).</summary>
     public bool D3D12GpuValidation { get; set; }
@@ -307,9 +284,6 @@ internal sealed record HostOptions
 
     /// <summary>Every how many frames the CPU frame breakdown is logged (<c>--frame-log</c>); 0 is off.</summary>
     public int FrameLog { get; set; }
-
-    /// <summary>The GC runs in SustainedLowLatency mode: no blocking full collections unless memory runs low (<c>--gc-sustained</c>).</summary>
-    public bool SustainedGc { get; set; }
 
     /// <summary>Mesh draws launched by an amplification stage of ours instead of clamped by a compute pass (<c>--mesh-launch</c>).</summary>
     public bool MeshLaunch { get; set; }
@@ -344,9 +318,6 @@ internal sealed record HostOptions
     /// </summary>
     public bool IndirectBatch { get; set; } = true;
 
-    /// <summary>Depth textures in a typed depth format made in its typeless family, so shader views read them (<c>--typeless-depth</c>).</summary>
-    public bool TypelessDepth { get; set; }
-
     /// <summary>The game's command queues are made without the GPU timeout (<c>--no-gpu-timeout</c>): work past Windows' 2 s limit stalls instead of removing the device.</summary>
     public bool NoGpuTimeout { get; set; }
 
@@ -356,14 +327,9 @@ internal sealed record HostOptions
     /// <summary>The driver's background shader work stays on (<c>--driver-background-work</c>); off by default.</summary>
     public bool DriverBackgroundWork { get; set; }
 
-    /// <summary>The driver's measurements are discarded every few seconds and its background work left on (<c>--discard-driver-measurements</c>): what a machine without developer mode gets, to measure.</summary>
-    public bool DiscardDriverMeasurements { get; set; }
-
     /// <summary>First uses of pipelines are not held when the driver's shader tables are nearly full (<c>--no-shader-table-guard</c>).</summary>
     public bool NoShaderTableGuard { get; set; }
 
-    /// <summary>MiB of DXIL the built pipelines may hold before unused ones are given up (<c>--pipeline-shader-budget</c>); 0 gives up none.</summary>
-    public int PipelineShaderBudget { get; set; } = Shims.D3D12X.Pipelines.PipelineEviction.DefaultBudgetMiB;
     /// <summary>The descriptor window, the address map and the user-data ring in GPU upload heaps where the device has them (<c>--gpu-upload-heaps</c>).</summary>
     public bool GpuUploadHeaps { get; set; }
 
@@ -420,32 +386,17 @@ internal sealed record HostOptions
     /// <summary>Where captured dispatches go (<c>--capture-dispatch-dir</c>).</summary>
     public string CaptureDispatchDirectory { get; set; } = Path.GetFullPath("captures");
 
-    /// <summary>Retire textures over memory the game unmaps (<c>--retire-unmapped-textures</c>); off: they are only counted.</summary>
-    public bool RetireUnmappedTextures { get; set; }
-
     /// <summary>Keep textures over unmapped memory no view record names (<c>--keep-unmapped-textures</c>); off: they are retired.</summary>
     public bool KeepUnmappedTextures { get; set; }
 
-    /// <summary>A new texture retires an older one only when it starts in that one's first 4 KiB (<c>--stale-in-first-page</c>); off: any overlap.</summary>
-    public bool StaleInFirstPage { get; set; }
-
     /// <summary>Check the game's transient-memory pool for corrupted nodes (<c>--watch-transient</c>).</summary>
     public bool WatchTransient { get; set; }
-
-    /// <summary>Check the game's small-block pool pages for headers the CPU did not write (<c>--watch-pool-pages</c>).</summary>
-    public bool WatchPoolPages { get; set; }
-
-    /// <summary>Watch the first 64 KiB after each 4 GiB line of GPU-writable game memory for changes (<c>--watch-4g-lines</c>).</summary>
-    public bool WatchFourGiBLines { get; set; }
 
     /// <summary>Follow the game's hang watchdog, main state and loading-screen flags (<c>--watch-hang</c>).</summary>
     public bool WatchHang { get; set; }
 
     /// <summary>Follow the game's Bink movies: state changes and frame numbers (<c>--watch-movies</c>).</summary>
     public bool WatchMovies { get; set; }
-
-    /// <summary>With the 4 GiB line watch, hardware write breakpoints at the start of the game's graphics heap name its CPU writers (<c>--break-line-writes</c>).</summary>
-    public bool BreakLineWrites { get; set; }
 
     /// <summary>Skip the rest of a recording's compute after a skipped dispatch (<c>--skip-compute-chains</c>).</summary>
     public bool SkipComputeChains { get; set; }
@@ -486,9 +437,6 @@ internal sealed record HostOptions
     /// <summary>Log the ped decoration atlas manager's state (<c>--watch-decorations</c>).</summary>
     public bool WatchDecorations { get; set; }
 
-    /// <summary>Mesh programs made without any-lane exchanges (<c>--no-any-lane-exchange</c>, a test).</summary>
-    public bool NoAnyLaneExchange { get; set; }
-
     /// <summary>Texts naming the DirectStorage files whose requests the sample line counts (<c>--log-file-reads</c>).</summary>
     public string? LogFileReads { get; set; }
 
@@ -501,17 +449,14 @@ internal sealed record HostOptions
     /// <summary>User data as root constants instead of the ring's root CBV (<c>--user-data-constants</c>), with programs made on demand.</summary>
     public bool UserDataConstants { get; set; }
 
-    /// <summary>Buffer descriptor records keep the desktop heap index in dword 0, not the console base (<c>--buffer-records-heap-index</c>).</summary>
-    public bool BufferRecordsHeapIndex { get; set; }
-
     /// <summary>Buffer views at heap slots programs reach by index keep the game's kind, not raw (<c>--typed-buffer-views</c>).</summary>
     public bool TypedBufferViews { get; set; }
 
     /// <summary>Operations that would reach a null GPU address or read past their buffer are logged and dropped (<c>--check-null-addresses</c>).</summary>
     public bool CheckNullAddresses { get; set; }
 
-    /// <summary>UAVs of depth textures go to colour twins written back into the depth before draws (<c>--depth-twins</c>).</summary>
-    public bool DepthTwins { get; set; }
+    /// <summary>UAVs of depth textures go to colour twins written back into the depth before draws (on; <c>--no-depth-twins</c> turns it off).</summary>
+    public bool DepthTwins { get; set; } = true;
 
     /// <summary>Census lines of the render targets bound, cleared by the game and never cleared, and of GPU-written textures made over one another (<c>--target-clear-census</c>).</summary>
     public bool TargetClearCensus { get; set; }
@@ -533,9 +478,6 @@ internal sealed record HostOptions
 
     /// <summary>What draws bind and what their targets hold, in the log (<c>--d3d12-trace-draws</c>).</summary>
     public bool D3D12TraceDraws { get; set; }
-
-    /// <summary>With the draw trace, every target of the frame after a captured present as a PNG (<c>--d3d12-dump-targets</c>).</summary>
-    public bool D3D12DumpTargets { get; set; }
 
     /// <summary>The present after which every pass's targets are written as PNGs (<c>--dump-frame n</c>); 0 for none.</summary>
     public long DumpFrame { get; set; }
@@ -605,9 +547,6 @@ internal sealed record HostOptions
 
     /// <summary>How much per-draw text the draw trace writes (<c>--log-draws off|brief|full</c>).</summary>
     public Shims.D3D12X.DebugLayer.DrawLogLevel LogDraws { get; set; } = Shims.D3D12X.DebugLayer.DrawLogLevel.Brief;
-
-    /// <summary>Captures 3 frames 100 presents apart from the first present that draws the world (<c>--capture-when-world</c>).</summary>
-    public bool CaptureWhenWorld { get; set; }
 
     /// <summary>Passes held while a producer is missing this frame (<c>--hold-passes consumer=producer|...;...</c>).</summary>
     public string? HoldPasses { get; set; }
@@ -684,9 +623,6 @@ internal sealed record HostOptions
 
     /// <summary><c>--no-map-readback</c>: a Map of a small GPU-written target leaves the game's memory as it is (MapReadback).</summary>
     public bool NoMapReadback { get; set; }
-
-    /// <summary><c>--map-readback-wait</c>: every such Map waits for the GPU to finish all submitted work, as before AsyncMapReadback.</summary>
-    public bool MapReadbackWait { get; set; }
 
     /// <summary>Run the XDsp convolution effects on the CPU instead of returning silence (<c>--xdsp-convolution</c>).</summary>
     public bool XDspConvolution { get; set; }

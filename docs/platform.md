@@ -105,3 +105,93 @@ for each module, its thunks without a name as comments. The GDK is a free downlo
 
 - The XVD fields from 0x2A0 on (printed as hex).
 - The `Catalog000.bin` payload.
+
+## Device type
+
+`--device-type <n>` sets what `XSystemGetDeviceType` returns (default 7, Series X). The title does not pick its
+Series X or Series S profile from it: it reads `ConsoleMode` under
+`HKLM\Software\Microsoft\Windows NT\CurrentVersion\OEM` (0x60 Series S, 0x64 Series X; code at +0x55deb88, tested at
++0x75140). The loader does not answer that read, so the title runs its Series X profile.
+
+## The thunk ABI in the loader
+
+GDK titles link `xgameruntime.lib`, which loads `xgameruntime.dll`, looks up `InitializeApiImpl`,
+`InitializeApiImplEx`, `InitializeApiImplEx2`, `QueryApiImpl`, `UninitializeApiImpl` and `XErrorReport`, and implements
+every `X*` call as `QueryApiImpl(&clsid, &iid, &object)` followed by a COM-style call through the object's vtable.
+`libHttpClient.GDK.dll` contains this library.
+
+```mermaid
+sequenceDiagram
+  participant T as GDK thunk in the image
+  participant Q as loader QueryApiImpl
+  participant O as object for (clsid, iid)
+  participant S as shim
+  T->>Q: QueryApiImpl(&clsid, &iid, &object)
+  alt pair in the --gdk-abi table
+    Q-->>T: the object of that pair
+  else no table entry
+    Q-->>T: REGDB_E_CLASSNOTREG
+  end
+  T->>O: call through vtable slot n
+  alt slot mapped to a function
+    O->>S: generated thunk drops this, shifts the arguments
+    S-->>T: result
+  else unmapped slot
+    O-->>T: E_NOTIMPL
+  end
+  T->>O: Release (slot 2)
+  O-->>T: no-op reference count
+```
+
+The loader answers `LoadLibraryExW("xgameruntime.dll")` with a virtual module, makes the `InitializeApiImpl*`
+functions succeed and logs `XErrorReport`. `QueryApiImpl` builds one object per (clsid, iid) from a table of
+`(clsid, iid, slot) -> function name`: slots 0..2 are IUnknown (no-op reference counting), and each mapped slot is a
+generated thunk that drops `this` and shifts the arguments one position (integer registers, the stack, `xmm1..3`) into
+the named shim. Unmapped slots return E_NOTIMPL. A pair without a table entry returns `REGDB_E_CLASSNOTREG`, and each
+requested pair is logged once.
+
+The table is loaded with `--gdk-abi <file>`, one entry per line, `#` starting a comment:
+
+```
+# clsid                                  iid                                    slot  function
+11111111-2222-3333-4444-555555555555   66666666-7777-8888-9999-aaaaaaaaaaaa   3     XTaskQueueCreate
+```
+
+The repository ships no table; `fivestar platform gdk-abi` builds one from the public PC GDK (see
+[platform.md](platform.md)). Without `--gdk-abi` the loader reads the newest 64-bit `xgameruntime.lib` under
+`Program Files (x86)\Microsoft GDK` the same way; with no GDK it warns and the table stays empty. With an empty table
+every thunk fails: `HCInitialize` of `libHttpClient.GDK.dll` returns `0x89240107`, and the executable, whose
+`XSystemGetXboxLiveSandboxId` buffer then stays empty, matches none of `RETAIL`, `CERT`, `RKTR.99`, `CERT.DEBUG` or
+the `RKTR` prefix and hits an `int3` (RVA `0x3dda76b`).
+
+## Network seal
+
+No connection leaves the process, whatever `--network` says. The executable imports WinHTTP and Winsock (most of
+ws2_32 by ordinal), `libHttpClient.GDK.dll` and `XCurl.dll` import WinHTTP; these entry points are shims for every
+importer, by name and by ordinal, and `GetProcAddress` on the system DLL hands out the same shims.
+
+| Entry point | Sealed answer |
+|---|---|
+| `WinHttpConnect` | NULL, ERROR_WINHTTP_NAME_NOT_RESOLVED: no connection handle ever exists |
+| `WinHttpOpenRequest`, `WinHttpSendRequest`, `WinHttpReceiveResponse`, `WinHttpReadData`, `WinHttpWriteData`, `WinHttpQueryDataAvailable` | NULL or FALSE, ERROR_WINHTTP_CANNOT_CONNECT |
+| `getaddrinfo`, `GetAddrInfoW`, `GetAddrInfoExW`, `GetAddrInfoExA`, `gethostbyname`, `gethostbyaddr` | WSAHOST_NOT_FOUND; `getaddrinfo` and `GetAddrInfoW` of this computer's own name, `""` and `localhost` go to Windows, which answers them from the local interfaces |
+| `connect`, `WSAConnect`, `WSAConnectByName{W,A}`, `WSAConnectByList`, `sendto`, `WSASendTo` | SOCKET_ERROR or FALSE, WSAENETUNREACH (WSAHOST_NOT_FOUND for the by-name connects) |
+| `listen` | WSAENETDOWN |
+| `WSAIoctl` | WSAEOPNOTSUPP, so ConnectEx and WSASendMsg cannot be fetched |
+| `HCInitialize` (libHttpClient) | installs a perform function with `HCSetHttpCallPerformFunction`, then runs the library's own; every `HCHttpCallPerformAsync` completes with network error HRESULT_FROM_WIN32(ERROR_WINHTTP_NAME_NOT_RESOLVED) |
+
+Sockets are still created and bound, so a bound UDP port can appear (the game binds 0.0.0.0:3074 once its host-name
+lookup succeeds), but nothing can be sent from it. Each blocked target is logged once as
+`[network] blocked <function> <host:port | URL>`, each local lookup as `[network] allowed ...`. Session, option,
+header and URL-cracking WinHTTP functions stay with the system DLL; they send nothing.
+
+**How the executable reads the hint.** Three call sites; each checks the HRESULT and reads one field.
+
+| Reader | Field | Used for |
+|---|---|---|
+| "has internet" (RVA `0xf9d80`; false without a call while a global byte flag is set) | level 3 or 4 | an online-state monitor (RVA `0x266ea0`, which flips its online flag on a change), a ten-state machine (RVA `0x3dd4e10`, which without internet records failure reason 12), two more callers |
+| "network initialized" (RVA `0x18e7260`, behind `XGameRuntimeIsFeatureAvailable(XNetworking)`) | `networkInitialized` | three callers |
+| start-up wait (RVA `0x1cf8f00`) | `networkInitialized` | when false: registers a change callback with an event as context and waits on it, then unregisters |
+
+Levels Unknown, None and LocalAccess therefore take the same branches; only InternetAccess and
+ConstrainedInternetAccess differ.

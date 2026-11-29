@@ -39,58 +39,35 @@ flowchart LR
 ```
 
 - **Registry** (`GpuTextureRegistry`): textures sorted by console address over the span of their XG layout; lookups
-  take no lock. A texture registered over an overlapping range retires the old one; the overlapped textures are one run
-  by address, found by binary search, instead of a sort (sorting 15,000 textures per registration kept a loading screen
-  busy for seconds a frame, and the game's hang watchdog ended the boot). The textures are two runs sorted by start
-  (TextureRanges): a large one rebuilt every 256 registrations and a small one of the textures registered since, the
-  only one a registration copies; a retired texture of the large one is flagged until the rebuild. Copying the whole
-  array around the run per registration allocated 1.4 GB in w126's 20 s window (81% of the managed allocations): the
-  game makes about 250,000 textures over streaming memory it reuses. A page the game maps or unmaps marks only the
-  textures over it too, instead of scanning them all.
-  A slot-70 Texture2D view that skips a texture's large levels (MostDetailedMip, or the whole part of
-  ResourceMinLODClamp) reads a texture of the levels it reads, when those lie at the same bytes (ResidentLevels;
-  counted as ViewResident): the game keeps a streamed texture's small levels and packs the next texture over the large
-  ones (w179: 1024x1024 textures of 0xab000 bytes 0x4000 apart), so a texture of the whole desc retired its neighbours,
-  their views went null and the G-buffer's albedo read 0. The game makes several views of one texture (w180: all its
-  levels, then from levels 3 and 4): a view whose levels the texture registered at its address holds reads that one,
-  and when a larger one replaces it the held views are written over the larger one from their level, not nulled.
-  A view's MostDetailedMip follows the levels in memory (w182's census: 0 to 3 of 9 mips). When the game streams the
-  large levels out it packs the next texture inside the old range: the texture there, if views of it are held, is
-  shrunk to the levels before the new one (counted as TextureShrunk) and its views are written over the smaller one,
-  where the new one used to retire it (w180: albedo 0) or, with --stale-in-first-page, all were kept whole (w182:
-  20 GiB of video memory).
-  A read-only texture whose views descriptors still hold is never retired by one that starts at another address
-  (w186: views of all levels are made at packed addresses too, and 107,000 small textures behind them were retired
-  and nulled); the new one's view reads the levels that lie before the first such texture inside its range (counted
-  as ViewFitted). One with no views held, or replaced at its own address, is retired as before.
-  --trace-views also logs a census of the texture views by levels and outcome (ViewCensus) and, per traced draw, the
-  views its material names in the bindless table (MaterialViewTrace).
-  --stale-in-first-page (off by default) retires an older read-only texture only when the new one starts in its first
-  4 KiB: the game keeps a streamed texture's small levels, which come first, and places the next texture over the large
-  ones. Replaying w126's registrations it cuts them from 264,000 to 133,000 (the same desc made again at the same address
-  from 132,000 to 8,000) but keeps 61,000 textures alive instead of 21,600 (18.8 GB of console bytes instead of 9.8),
-  each with all its levels. Ranges may then overlap; a lookup takes the texture that starts last. A texture the CPU maps
-  (a Bink plane) is never retired by one that starts before it and ends inside it, whatever the flag: in w165/w166 a
-  streamed texture's missing large levels retired playing credits videos' chroma planes, their views went null and the
-  cards drew green. Of those over the same range (other
-  views of the same memory, or a streaming slot reused) the newest keeps its reference until shutdown, since
-  descriptors written earlier may still name it (`--kept-aliases <n>`, default 1; it was 2, a second texture of video
-  memory per reused slot charged to commit, while a placed texture's heap range stays mapped after release anyway), and older ones are released 30 presents later; any other is
-  released 8 presents later (the memory went to something else), and either only once every queue has finished the work
-  it had submitted when its grace ended (its shim fences; taken when the grace ends, not only at the retire, so a list
-  recorded before the retire and submitted during the grace is waited for too; every texture whose grace ended takes the
-  same values at once, as w128 released one texture per GPU latency when only the queue's head took them), so no list
-  still on the GPU can sample it; the
-  release itself runs outside the registry's lock. The grace
-  was 600 and 120 presents without the fences; boot w36 held 4,905 retired textures, their video memory charged to
-  commit, when commit reached its limit. Keeping them all was a leak: in the
-  opening cutscene the game streams textures through the same memory, about 45,000 were made in 7 minutes, and once
-  video memory was full the process grew by 2 to 3 GB every 30 s until the machine ran out.
-  Textures over memory the game unmaps (XMem pages unmapped at their GPU address) are counted (`N live over unmapped
-  memory` in the texture counters) and, with `--retire-unmapped-textures`, retired and released 8 presents later: only a
-  new texture over the same range retires one otherwise, and #13's long run (w79, w80 alike) grew its placed texture heaps
-  from 0.5 to 10.5 GB. Off by default: if the game maps the pages again at the same address and reads through descriptors
-  it made before (slot 70 or records copied from them), those would name a released texture.
+  take no lock. The game makes about 250,000 textures over streaming memory it reuses, so a registration touches only
+  the run of textures it overlaps (binary search; `TextureRanges` keeps a large sorted run rebuilt every 256
+  registrations and a small one of the textures registered since). Ranges may overlap; a lookup takes the texture
+  that starts last.
+
+  The game keeps a streamed texture's small levels, which come first, and packs the next texture where the large
+  levels were. The rules that follow from that:
+
+  | Case | What the registry does | Counter |
+  |---|---|---|
+  | A new texture overlaps an older one | the older one is retired, unless a rule below keeps it | |
+  | A view skips a texture's large levels (MostDetailedMip, ResourceMinLODClamp) | it reads a texture of only the levels it reads, when those lie at the same bytes (`ResidentLevels`) | ViewResident |
+  | Several views of one texture at different levels | a view whose levels the registered texture holds reads that one; when a larger one replaces it the held views are written over the larger one from their level | |
+  | A new texture lands inside a read-only one whose views are held | the old one is shrunk to the levels before the new one and its views are written over the smaller one | TextureShrunk |
+  | A read-only texture whose views are held, and a new one at another address | never retired by it; the new one's view reads the levels before the first such texture in its range | ViewFitted |
+  | A texture the CPU maps (a video plane), and one that starts before it and ends inside it | never retired by it | |
+  | Textures over memory the game unmaps | counted (`N live over unmapped memory`); retired once no view record names them (below) | |
+
+  A retired texture is released after a grace period, and only once every queue has finished the work it had
+  submitted when the grace ended, so no list still on the GPU can sample it:
+
+  | Retired texture | Released |
+  |---|---|
+  | the newest over exactly one reused range (`--kept-aliases <n>`, default 1) | at shutdown: descriptors written earlier may still name it |
+  | older ones over that range | 30 presents later |
+  | any other (the memory went to something else) | 8 presents later |
+
+  The release itself runs outside the registry's lock. `--trace-views` logs a census of the texture views by levels
+  and outcome (`ViewCensus`) and, per traced draw, the views its material names (`MaterialViewTrace`).
 - **Texture lifetime: views at release** (`ReleasedTextureViews`). Before the registry releases any texture (replaced,
   aged alias, unmapped), every descriptor still holding one of its SRVs or UAVs is written again: over the texture now
   at its address when that one has its shape, format and flags, else as a null view of the same dimension. The handles
@@ -98,21 +75,17 @@ flowchart LR
   GPU-written textures included), and a descriptor copy carries its source's entry, so copies into tables are covered.
   A texture whose views were rewritten waits for the queues' work submitted after the rewrite (its fences), then goes;
   one without views goes at once. A released R32_UINT source's shared-exponent shadow and a depth texture's twins stop
-  copying from it. Before this only the unmapped retirement nulled views: every boot lost the device (0x887a0005, DRED
-  empty) minutes into the world, and a replay showed heap index 16903 holding a BC7 sRGB SRV over the BC5 texture that
-  had taken its address. The log shows `texture release: N released textures had views held, X nulled, Y written over
+  copying from it. The log shows `texture release: N released textures had views held, X nulled, Y written over
   the texture replacing them, Z unaccounted` at each power of two, and `texture release: ...` once per kind of view it
   could not account for (with `--check-view-liveness`, a view another path wrote; a shadow; a twin). Limits: a
   descriptor the game rewrites while the release writes it can lose the race; descriptor rings are not tracked.
-- **Placed textures** (on by default, `--committed-textures` turns it off, `PlacedTextureHeaps`; a released texture's range stays mapped,
-  so a stale read the game still makes hits memory, as on the console, instead of a freed resource: issue #23, and w28
-  lost the device at 185 s without it while w29 ran 1,018 s into gameplay with it): read-only single-sample textures
-  are placed in shared 256 MB default heaps (non-RT/DS textures only, every heap tier) instead of a committed resource
-  each; the driver's write-combined system memory grew by about 0.55 MB per committed texture (22,000 textures, 17 GB
-  by 275 s of a cold boot). A texture larger than 64 MB gets a heap of its own. A COM object set as the texture's
+- **Placed textures** (`PlacedTextureHeaps`; a released texture's range stays mapped, so a stale read the game still
+  makes hits memory, as on the console, instead of a freed resource: issue #23): read-only single-sample textures
+  are placed in shared 64 MiB default heaps (non-RT/DS textures only, every heap tier) instead of a committed resource
+  each; the driver's write-combined system memory grew by about 0.55 MB per committed texture. A texture larger than 16 MiB gets a heap of its own. A COM object set as the texture's
   private data gives its range back when the runtime destroys the texture; the registry's grace periods keep the GPU
   off a range before it is reused, and the upload writes the new texture whole before it is read. A shared heap empty for
-  60 s goes back to the driver, past one kept for new textures (w36 held 58 heaps, 14.5 GB of commit); the sample line
+  60 s goes back to the driver, past one kept for new textures; the sample line
   gives the heaps' size, the bytes in use and the heaps returned.
 - **Slot 133** (`GpuTextures.CreatePlaced`): a committed desktop texture in its home state ([Barriers](#barriers)).
   With ALLOW_RENDER_TARGET, ALLOW_DEPTH_STENCIL or ALLOW_UNORDERED_ACCESS it is GPU-written and never filled from
@@ -121,10 +94,8 @@ flowchart LR
   the game reads its exposure statistics from a 1x1 and a 5x1 RGBA32F target that way, once a frame; the row is written
   at offset 0 (facts after Leonida). A target's first Map waits for the GPU to finish all submitted work and reads the
   row back then; every Map also starts a copy on a private queue that waits on the GPU for the work submitted so far
-  (`AsyncMapReadback`), and later Maps write the row of the last finished copy without a wait, one Map older. Waiting
-  at every Map (`--map-readback-wait`) drained the GPU once a frame while the game's thread recorded the rest of it:
-  in w121 a world frame's GPU work spanned the whole frame with 12 to 89 ms in which no queue was busy, and the game's
-  thread waited up to 117 ms there.
+  (`AsyncMapReadback`), and later Maps write the row of the last finished copy without a wait, one Map older (a wait at every Map
+  drained the GPU once a frame).
 - **Slot 70, replaced textures**: a view of a GPU-written texture's extent whose address a newer GPU-written texture of another shape took reads the replaced one (retired or kept, counted as ViewResolvedReplaced), not a null view: the game keeps drawing into it through its old depth views (w120c: format-53 shadow pages re-made at other sizes). A retired texture whose depth view was bound, or which a view found, within its grace is kept another grace.
 - **Slot 70** (`AddressShaderViews`): the registered texture at the view's address with the same extent and format
   (a GPU-written one with the same extent, whatever its format); else, when every byte of the desc's XG layout is
@@ -183,7 +154,6 @@ flowchart LR
   (`TextureViewHandles`); `WindowRecordIndices` counts the records naming each heap index. A retired texture's views
   still at their handles become null views of the same dimension first (`ViewNulled`), so a record naming one later
   reads zeros, as the console reads unmapped memory. Without a mirrored window (a descriptor ring) none is retired.
-  `--retire-unmapped-textures` still retires any texture unmapped for 600 presents, named or not.
 - **Heap slack and kept aliases**: shared texture heaps are 64 MiB (256 before) and a texture goes into the fullest
   heap with room, so the emptier ones drain and go back (checked once a frame); w111b kept 2 to 3 GB of its 12 GB of
   heaps unused and returned none. Retired textures kept over their range for older descriptors stay within 512 MiB
@@ -193,7 +163,7 @@ flowchart LR
 - **Views over memory never mapped** (`ViewCreatedUnmapped`) make textures only within `--unmapped-view-budget` (MiB,
   default 1024) of live such textures: a texture stops counting when a page under it is mapped or it is released.
   Past the budget such a view is a null descriptor (`ViewUnmappedOverBudget`). They count as over unmapped memory in
-  the summary, so `--retire-unmapped-textures` retires them too. w110/w111b made 134k-227k of them; the placed heaps
+  the summary. Boots made 134k-227k of them; the placed heaps
   grew to 12 GB against the game's 7 GB of physical pages. The texture counters line ends with their live bytes, the
   bytes of the retired textures kept over their range, and the uploader's upload buffers (one past 32 MiB is not kept).
 - **Textures in XMem reservations** are read page by page (`GameMemorySource.Gather`, `UploadGathered`): each 64 KiB
@@ -408,3 +378,49 @@ formats; none was seen.
 - The slot-70 view desc's +0x3C (3 or -4 from a texture flag) and the sampler desc's +0x10 and +0x14.
 - Whether the game's copy calls should refresh textures without a new view (DirectStorage writes do).
 - Slot-70 views over memory outside the XMem reservations that is unreadable stay null descriptors (`ViewNull`).
+
+## Depth twins
+
+The console writes depth textures through UAVs (the tiled lighting writes each pixel's material class into the depth
+plane and reads its mask from the stencil plane); the desktop refuses a UAV of a depth or stencil plane. `DepthTwins`
+gives such a UAV a colour twin instead and keeps the two sides in step. On by default; `--no-depth-twins` makes the
+UAV a null view again.
+
+```mermaid
+flowchart LR
+  uav["UAV of a depth<br/>or stencil plane"] --> twin["colour twin<br/>R32F, R16, R8_UINT"]
+  twin -->|"full-screen copy before the<br/>next draw that binds the depth"| plane["depth or<br/>stencil plane"]
+  plane -->|"prelude before a list<br/>that needs the other side"| twin
+```
+
+| Rule | Detail |
+|---|---|
+| Which views | the depth plane (R32_FLOAT of D32 and D32S8, R16_UNORM or R16_UINT of D16, the console's R16_UNORM_X8 of D16S8) or the stencil plane (R8_UINT or a stencil plane format) |
+| Twin to plane | before the next draw whose depth-stencil view is that texture, once a pass that binds the twin ran; the stencil is copied by a clear and one pass per bit (no SV_StencilRef needed) |
+| 16-bit values | go in as whole steps times asfloat(0x37800080), the float the lighting draws each class at |
+| Order | copies follow submission order: each list notes which side it uses first and how it leaves each, and a list that needs a side the lists before it left behind gets a prelude on a queue of the loader's own, which the list's queue waits for |
+| In-list copies | read the twin through its UAV in the game's heap; skipped (left to the next prelude) once the game wrote another view at that index |
+| Log | the first 32 preludes and every 1000th: `[d3d12_xs] depth twins: prelude N ...` with the totals of both directions |
+
+The design follows VIctory's depth twins (facts only); recording the copies within a list where they are needed
+follows Kelvaroq's fork of it (GPL-3.0-or-later).
+
+**Class depth bounds.** The tiled lighting draws each material class with depth EQUAL against the value it wrote.
+Against the twin's copy of that float EQUAL fails for most pixels, so a pipeline of `VS_TiledLighting` with depth on,
+EQUAL and no depth writes gets GREATER_EQUAL and a depth-bounds test: the floor is set before each draw half a step
+below its class (user SGPR 10), the ceiling is 1.0, and the game's bounds are put back after.
+`--no-class-depth-bounds` keeps EQUAL.
+
+## Options
+
+| Option | Default | Does |
+|---|---|---|
+| `--no-texture-convert-once` | on | read-only textures over XMem pages are read and hashed at every view again, instead of converted when made and when their memory is written ([Converted once](#converted-once)) |
+| `--no-gpu-detile` | on | CPU-mapped textures that change every frame (video planes) are detiled and uploaded by the CPU again, instead of by the GPU from game memory |
+| `--no-typed-image-views` | on | integer views read as `float4` again; by default loads, gathers and stores of integer views go through `uint4`/`int4` declarations chosen by the class each view's record carries in dword 3 ([shader-translation.md](shader-translation.md#resources)); part of the program cache identity |
+| `--shared-exponent-programs <text,...>` | `indirect_diffuse_lighting~` | the programs whose 2D samples decode and filter R9G9B9E5 light in R32_UINT themselves; a boot that sees another program sample such a record lists it in `shared-exponent-programs.txt` in the program cache for the next boot |
+| `--trace-shadows` | off | `[shadows]`: each R9G9B9E5 shadow's first 6 copies with source, list, states and what asked for it (`SharedExponentAliases`) |
+| `--typeless-targets` | off | GPU-written R8G8B8A8, B8G8R8A8, B8G8R8X8 and R8 UNORM textures are made typeless, so a view in their sRGB or integer member reads as the game asked |
+| `--no-depth-twins`, `--no-class-depth-bounds` | on | [Depth twins](#depth-twins) |
+| `--depth-func-override <text=Func;...>` | none | named pipelines get that depth comparison and no stencil test: shows whether the depth or stencil test culls a pass's pixels |
+| `--force-cull-none <text>` | none | named pipelines cull no faces: a winding check |

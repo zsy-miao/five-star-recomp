@@ -11,8 +11,8 @@ work folder (once; later runs reuse it), then starts `fivestar-loader` on the ga
 3. Check: `fivestar doctor <dump folder>`. Every line should say `ok`; a `FAIL` line says what to install or pass.
 4. Run: `fivestar run <dump folder>`.
 
-The first run extracts and translates every shader program (25,908 programs, about an hour on 24 cores, 16 GB of
-disk) before the game starts; it can be stopped and resumed. Later runs start the game in under a second.
+The first run extracts the shader programs before the game starts; each is translated and compiled when the game first
+uses it, so the first boot is slow. `--translate-ahead` translates all 25,908 first (hours, 16 GB of disk).
 
 The game uses four AMD-only instruction families (SSE4a, CLZERO, MONITORX/MWAITX, CLWB). On an Intel CPU the loader
 emulates them in its exception handler and logs a `cpu:` line for each place it does ([cpu.md](cpu.md)).
@@ -79,6 +79,10 @@ flowchart LR
 
    `--translated-dir` is passed with `--translate-ahead` or `--translated`, `--dxc` when run gets it.
 
+   The loader draws with typed image views, depth twins and table reach by default; a command line that named
+   `--typed-image-views`, `--depth-twins` or `--mirror-table-records reach` no longer needs them
+   (`--no-typed-image-views`, `--no-depth-twins`, `--no-mirror-table-reach` turn each off, [loader.md](loader.md#running-it)).
+
    The console shows the loader's milestones (`==` lines, errors, faults with their address, presents); the full log
    is the file. `--pipeline-cache` is left out when the loader options name `--pipeline-cache` or
    `--no-pipeline-cache`. At the end run prints a summary from the loader's lines, for example
@@ -136,11 +140,11 @@ screens, and a privacy policy and terms of service screen, before it loads story
 takes a gamepad here: A confirms, a short press too; the d-pad moves the focus. Scripted keyboard keys did nothing: Space and
 Enter left the black screen standing, Down left the legal screen's focus where it was. The keyboard-and-mouse gamepad has
 no key for A or the d-pad by default, so without a controller bind them with `--input`, for example `a Space` and
-`dpad-down Down` ([loader.md](loader.md#running-the-executable)). The photosensitivity item
+`dpad-down Down` ([input.md](input.md#input-script)). The photosensitivity item
 keeps the focus for 4 s. The two terms items are check boxes that A toggles (scrolling their text with the right
 stick, the mouse, is not required); with both checked Confirm is enabled. The first press after Next gets the focus on the legal screen can be dropped. While pipelines compile the game can miss a
 0.2 s press, and an arrow held 0.5 s or longer repeats. With the input script followed while
-running ([loader.md](loader.md#running-the-executable)) these can be answered from a second shell;
+running ([input.md](input.md#input-script)) these can be answered from a second shell;
 `-- --input-script docs/first-run.input` answers them unattended with the virtual gamepad's buttons: it taps A until the subtitles screen shows, turns
 subtitles on, taps A until the legal screen shows, then waits for each screen it needs rather than for a time. On
 the terms screen it presses A, Down, A, Down, A once each, 4 s apart (a repeated A would clear a box, and the first
@@ -198,3 +202,16 @@ on the line reads `driver background shader work off -> 0x00000000`.
 
 Saves go to the loader's default, `%LOCALAPPDATA%\FiveStar\GdkData\<TitleId>`. The default work folder is on the
 system drive; pass `--work` to put the shaders' 16 GB elsewhere.
+
+## Ending a run by itself
+
+| Option | Ends the run (exit code 3, as `--run-timeout`) |
+|---|---|
+| `--exit-when-done [n]` | n presents (30) after every requested capture is written: each `--capture-presents` present, `--capture-dispatch` entry, `--dump-frame`, `--pix-capture` present and each input-script `capture` and `dump` line |
+| `--exit-after-present <n>` | after present n |
+
+An entry that never fires is given up 600 presents after the last scheduled present and named in the log. A script
+line whose time has not come holds that fallback off.
+
+`--allow-real-input` lets the real keyboard and mouse reach the game beside an input script; by default the game
+sees the scripted keys alone and a fixed cursor, and F9 hands the real ones back ([input.md](input.md)).

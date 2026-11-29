@@ -21,7 +21,7 @@ internal sealed unsafe class ExecutableRunner
 
     private const string ThreadName = "mapped main";
 
-    /// <summary>How often the wait for the entry point looks at <see cref="RunEnd.Requested"/>.</summary>
+    /// <summary>How often the wait for the entry point looks at <see cref="RunEnd.IsRequested"/>.</summary>
     private static readonly TimeSpan Slice = TimeSpan.FromMilliseconds(250);
 
     // winnt.h: THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION.

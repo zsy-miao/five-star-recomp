@@ -33,11 +33,6 @@ internal sealed unsafe class DrawTrace
     private const int TargetsReadBack = 2;
     private const int WindowDraws = 32;
 
-    /// <summary>Targets read back in one dumped frame at most: each costs a readback buffer of its size.</summary>
-    private const int DumpsPerFrame = 96;
-
-    /// <summary>Narrower targets are not dumped: the mip chains and probes filled the cap before the G-buffer.</summary>
-    private const int DumpMinimumWidth = 1024;
     private const long ReportDelay = 2;
     private const uint RecordsShown = 8;
     private const uint VerticesShown = 3;
@@ -69,8 +64,6 @@ internal sealed unsafe class DrawTrace
 
     /// <summary>Work recorded in one present above which the world is drawn (a world frame records thousands, a menu dozens).</summary>
     private const long WorldWork = 1000;
-    private const int WorldCaptures = 3;
-    private const int WorldCaptureSpacing = 100;
 
     /// <summary>When the loader process started (<c>--dump-frame Ns</c> counts from it).</summary>
     private static readonly DateTime Started = ProcessStart();
@@ -95,12 +88,8 @@ internal sealed unsafe class DrawTrace
     /// <summary>Each render-target view's desc after its format: dimension, then the union's first four dwords (mip and slices).</summary>
     private readonly ConcurrentDictionary<nint, (int Dimension, int Mip, int Second, int Third, int Fourth)> _viewShapes = new();
     private readonly ConcurrentDictionary<nint, string> _targetDescriptions = new();
-    private readonly ConcurrentDictionary<nint, int> _dumped = new();
     private readonly ConcurrentDictionary<nint, byte> _indirectProbes = new();
-    private readonly ConcurrentDictionary<nint, long> _targetWidths = new();
     private readonly FrameStageDump _stages = new();
-    private long _dumpPresent;
-    private int _dumps;
     private readonly ConcurrentDictionary<nint, DrawTraceList> _lists = new();
     private readonly FrameCapture _capture;
     private readonly DrawProbes _probes;
@@ -305,7 +294,6 @@ internal sealed unsafe class DrawTrace
 
         // Described while alive: the census reports targets the game may have released since.
         _targetDescriptions[desktop] = Describe(desktop);
-        _targetWidths[desktop] = Width(desktop);
 
         var shape = WatchShape;
 
@@ -399,12 +387,6 @@ internal sealed unsafe class DrawTrace
     }
 
     /// <summary>
-    /// With <c>--d3d12-dump-targets</c>: in the frame after each captured present, every render and depth target is
-    /// read back the 1st, 2nd, 4th, 8th... time a list leaves it (its passes one after another) and written as a PNG beside the captures.
-    /// </summary>
-    public static bool DumpTargets { get; set; }
-
-    /// <summary>
     /// <c>--d3d12-probe-traced</c>: each draw <see cref="PipelineFilter"/> traces also reads back its first render target
     /// (a float target's mean and largest channels too): the exposure texel, the lit HDR, the composite.
     /// </summary>
@@ -425,9 +407,9 @@ internal sealed unsafe class DrawTrace
 
         var state = List(list);
 
-        if (Volatile.Read(ref _dumpPresent) != 0)
+        if (_stages.IsOpen)
         {
-            Dump(list, state);
+            StageTargets(list, state, "targets set");
         }
 
         state.Targets = targets;
@@ -1213,43 +1195,18 @@ internal sealed unsafe class DrawTrace
         Interlocked.CompareExchange(ref _reportAt, Volatile.Read(ref _lastPresent) + ReportDelay, 0);
     }
 
-    /// <summary>
-    /// <c>--capture-when-world</c>: the first present after which the game recorded more than <see cref="WorldWork"/>
-    /// draws, dispatches and ExecuteIndirects (the menus and loading screens record a few dozen) starts captures of
-    /// <see cref="WorldCaptures"/> frames <see cref="WorldCaptureSpacing"/> presents apart, whenever the world arrives.
-    /// </summary>
-    public static bool CaptureWhenWorld { get; set; }
-
-    /// <summary>The <c>--exit-when-done</c> entry of the world trigger, until it schedules its captures.</summary>
-    public const string WorldEntryName = "capture-when-world";
-
-    /// <summary>Starts the world captures at the first present of the world (<see cref="CaptureWhenWorld"/>).</summary>
+    /// <summary>The first present of the world sets the frame dump of <c>--dump-frame world+n</c>.</summary>
     private void TriggerOnWorld(long present)
     {
         long work = Interlocked.Exchange(ref _presentWork, 0);
 
-        if (_worldSeen || work <= WorldWork || (!CaptureWhenWorld && FrameStageDump.WorldOffset < 0))
+        if (_worldSeen || work <= WorldWork || FrameStageDump.WorldOffset < 0)
         {
             return;
         }
 
         _worldSeen = true;
         DumpOnWorld(present, work);
-
-        if (!CaptureWhenWorld)
-        {
-            return;
-        }
-
-        foreach (long frame in WorldFrames(present))
-        {
-            _capture.Add(frame);
-            RunEnd.Expect(FrameCapture.EntryName(frame), frame);
-        }
-
-        RunEnd.Fired(WorldEntryName);
-
-        _log.Info($"  [capture] the world at present {present} ({work} draws and dispatches in it): capturing presents {string.Join(", ", WorldFrames(present))}");
     }
 
     /// <summary>
@@ -1313,12 +1270,6 @@ internal sealed unsafe class DrawTrace
         return process.StartTime;
     }
 
-    /// <summary>The presents the world trigger captures after the first world present <paramref name="present"/>.</summary>
-    public static IEnumerable<long> WorldFrames(long present)
-    {
-        return Enumerable.Range(0, WorldCaptures).Select(i => present + 1 + (i * WorldCaptureSpacing));
-    }
-
     /// <summary>Called after every present; true when probes are due (the caller then waits for the GPU and calls <see cref="Report"/>).</summary>
     public bool ReportDue(long present)
     {
@@ -1343,19 +1294,7 @@ internal sealed unsafe class DrawTrace
             DescribeViews(present);
         }
 
-        // Targets are dumped during the one frame after a captured present.
-        _dumped.Clear();
-        Volatile.Write(ref _dumps, 0);
-        long dumping = 0;
-
         BeginStages(present);
-
-        if ((wanted && DumpTargets) || _stages.IsOpen)
-        {
-            dumping = present;
-        }
-
-        Volatile.Write(ref _dumpPresent, dumping);
         Volatile.Write(ref _lastPresent, present);
 
         return present == Volatile.Read(ref _reportAt);
@@ -1437,52 +1376,6 @@ internal sealed unsafe class DrawTrace
         }
 
         return 0;
-    }
-
-    /// <summary>The list leaves its targets: each one not read back yet this frame is copied now, in the list.</summary>
-    private void Dump(XboxObject* list, DrawTraceList state)
-    {
-        long present = Volatile.Read(ref _dumpPresent);
-
-        if (_stages.IsOpen)
-        {
-            StageTargets(list, state, "targets set");
-
-            return;
-        }
-
-        foreach (nint handle in state.Targets.Append(state.DepthStencil))
-        {
-            if (handle == 0 || !_targetViews.TryGetValue(handle, out var target) || _targetWidths.GetValueOrDefault(target.Resource) < DumpMinimumWidth)
-            {
-                continue;
-            }
-
-            // The 1st, 2nd, 4th, 8th... time a list leaves the target this frame: its passes one after another.
-            int leave = _dumped.AddOrUpdate(target.Resource, 1, static (_, count) => count + 1);
-
-            if ((leave & (leave - 1)) != 0)
-            {
-                continue;
-            }
-
-            if (Interlocked.Increment(ref _dumps) > DumpsPerFrame)
-            {
-                return;
-            }
-
-            int current = _d3d12.ListStates.Find(list)?.Current(target.Resource, target.Home) ?? target.Home;
-            string? png = null;
-
-            if (_capture.Directory is not null)
-            {
-                png = Path.Combine(_capture.Directory, $"present-{present}-target-0x{target.Resource:x}-leave-{leave}.png");
-            }
-
-            string label = $"present {present} target 0x{target.Resource:x} {_targetDescriptions.GetValueOrDefault(target.Resource, "?")} leave {leave}";
-            _probes.Record(_d3d12.Objects.DesktopDevice, list->Inner, target.Resource, current, label, (nint)list, state.Resets, png);
-            Interlocked.CompareExchange(ref _reportAt, Volatile.Read(ref _lastPresent) + ReportDelay, 0);
-        }
     }
 
     private string PipelineName(nint pipeline, bool standIn)
@@ -1778,19 +1671,6 @@ internal sealed unsafe class DrawTrace
         }
 
         return string.Join(' ', Enumerable.Range(0, RectangleInts).Select(i => rect[i]));
-    }
-
-    private static long Width(nint resource)
-    {
-        if (resource == 0)
-        {
-            return 0;
-        }
-
-        Marshal.AddRef(resource);
-        using var desktop = new ID3D12Resource(resource);
-
-        return (long)desktop.Description.Width;
     }
 
     private static string Describe(nint resource)

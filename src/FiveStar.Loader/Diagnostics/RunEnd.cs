@@ -7,7 +7,7 @@ namespace FiveStar.Loader.Diagnostics;
 /// Ends a boot once it has what it was asked for: <c>--exit-after-present N</c> after present N,
 /// <c>--exit-when-done</c> when every one-shot capture fired (<see cref="CaptureCompletion"/>, the input script's capture
 /// and dump lines among them), an input script's <c>exit</c> line once the lines it started are written
-/// (<see cref="ScriptWork"/>). The present path and the script only signal <see cref="Requested"/>; the runner then ends
+/// (<see cref="ScriptWork"/>). The present path and the script only signal <see cref="IsRequested"/>; the runner then ends
 /// the process as <c>--run-timeout</c> does.
 /// </summary>
 internal static class RunEnd
@@ -27,9 +27,6 @@ internal static class RunEnd
 
     /// <summary>Where the ending line goes.</summary>
     public static LoaderLog? Log { get; set; }
-
-    /// <summary>Set once the boot should end.</summary>
-    public static WaitHandle Requested => Signal.WaitHandle;
 
     /// <summary>Whether the boot should end now.</summary>
     public static bool IsRequested => Signal.IsSet;

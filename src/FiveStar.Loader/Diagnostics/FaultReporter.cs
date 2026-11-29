@@ -148,11 +148,10 @@ internal sealed unsafe class FaultReporter
     {
         var code = new X64Emitter();
 
-        // A census guard's hit and a write breakpoint's single step are noted and continued here, before any managed
-        // code (CensusGuards, WriteBreakpoints): the access may be our own C#.
+        // A census guard's and a write guard's hit are noted and continued here, before any managed code
+        // (CensusGuards, WriteGuards): the access may be our own C#.
         code.Data(Memory.CensusGuards.EntryCode());
         code.Data(Memory.WriteGuards.EntryCode());
-        code.Data(WriteBreakpoints.EntryCode());
         code.Data(TestTlsArray);
         int toNoThread = code.JzForward();
         code.Data(FaultEntryCode.Body((nint)handler, PcToModule(), ModuleBase("coreclr.dll"), ModuleBase("clrjit.dll"), _images.Ranges));

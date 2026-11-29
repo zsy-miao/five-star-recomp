@@ -112,19 +112,19 @@ public sealed class GpuTextureRegistryRunTests
     }
 
     [Fact]
-    public void Only_a_texture_starting_in_an_older_ones_first_page_retires_it_and_lookups_take_the_latest_start()
+    public void A_held_texture_is_retired_only_at_its_own_address_and_lookups_take_the_latest_start()
     {
         var random = new Random(19);
-        var registry = new GpuTextureRegistry(() => [], () => []) { OnlyFirstPageStales = true };
+        var registry = new GpuTextureRegistry(() => [], () => []) { Held = _ => true };
         var live = new List<GpuTexture>();
 
-        // Textures of 4 to 64 pages at page starts: most overlaps start past the older one's first page and keep it.
+        // Textures of 4 to 64 pages at page starts, their views held: only one at the same address retires an older one.
         for (int i = 0; i < TextureRanges.RecentLimit * 4; i++)
         {
             ulong address = (ulong)random.Next(0, Textures * 8) * Page;
             ulong size = (ulong)random.Next(4, 65) * Page;
             var texture = new GpuTexture(address, default(ResourceDescription), 0, 0, 0, false, new XgSurface { Size = size });
-            live.RemoveAll(entry => entry.Address <= address && address - entry.Address < GpuTextureRegistry.StalePageBytes);
+            live.RemoveAll(entry => entry.Address == address);
             live.Add(texture);
             registry.Register(texture);
 

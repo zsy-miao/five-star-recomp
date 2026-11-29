@@ -51,7 +51,7 @@ internal enum GpuResourceEvent
     /// <summary>A fill failed: the desktop refused its upload buffer or queue, or the copy did not finish.</summary>
     UploadFailed,
 
-    /// <summary>A texture could not be placed in a shared heap (<c>--placed-textures</c>) and was committed.</summary>
+    /// <summary>A texture could not be placed in a shared heap and was committed.</summary>
     PlacedFailed,
 
     /// <summary>A fill was refused: the console layout does not fit the desktop texture's subresources (left unfilled).</summary>
@@ -104,9 +104,6 @@ internal enum GpuResourceEvent
 
     /// <summary>A null slot-70 view: no texture at the address and none could be made from its memory.</summary>
     ViewNullNoTexture,
-
-    /// <summary>A slot-70 view of a typeless depth texture (<c>--typeless-depth</c>) that would have been null.</summary>
-    ViewDepthResolved,
 
     /// <summary>A slot-70 buffer view past its desktop buffer's end, written with the elements it holds.</summary>
     ViewBufferClamped,

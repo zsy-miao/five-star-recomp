@@ -23,7 +23,7 @@ These protect the project. A change that breaks one of them is closed, however g
    `FIVESTAR_LLVM` names the LLVM `bin` folder, `FIVESTAR_DXC` the `dxc.exe` to use.
 3. The shader test programs are kept assembled in `tests/FiveStar.Shaders.Tests/Assembled`. After adding or changing
    one, run the shader tests once with LLVM: the new `.bin` file appears there; commit it with the test.
-4. The `docs/` folder explains each format and tool; `README.md` lists where to start.
+4. The `docs/` folder explains each format and tool; start at [docs/architecture.md](docs/architecture.md).
 
 ## Code
 

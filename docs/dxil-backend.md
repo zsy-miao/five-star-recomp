@@ -54,118 +54,34 @@ flowchart LR
 | Container | `Container` | shader model 6.7, validator 1.7, PSV0 runtime info version 2; signatures packed as dxc packs them |
 
 **Size.** The driver's compile of a pipeline grows with the DXIL it gets (about 54 s for a 1.27 MB mesh program on
-the RTX 4090, 190 s for a 2.75 MB one), so the backend removes what the translator repeats. `IrBuilder` folds while
-lowering (`ConstantFolding`): integer operations, comparisons and casts of constants, comparisons of a value with
-itself, selects on a constant, and the integer identities; floating-point operations stay as written.
-`ValueNumbering` then walks the dominator tree: a pure instruction (arithmetic, casts, compares, selects, extracts,
-addresses, readnone `dx.op` calls, constant-buffer loads) equal to one in a dominating block is replaced by it, and one
-that reads only constants and entry values moves to the entry, so the descriptor-heap handles each buffer access made
-again in its own branch are made once; buffer and texture reads match only later in the same block with no write,
-atomic or effectful call between; wave operations never match. `fivestar shader dxil --no-optimize` writes the
-unoptimized form for comparison. VIctory reports about 43% fewer host instructions from the same kind of passes.
+an RTX 4090, 190 s for a 2.75 MB one), so the backend removes what the translator repeats. The passes change no
+result: floating-point operations stay as written, and no load, wave, quad or derivative operation moves.
 
-| Program (translated today) | DXIL before | after | instructions before / after |
-|---|---|---|---|
-| `CS_ShadowRenderTiledCascadesCBPPPC`, w32 form | 6.59 MB | 5.26 MB (-20%) | 545,280 / 312,315 |
-| the same, native | 2.77 MB | 2.20 MB (-21%) | |
-| `CS_ScreenProbes_ActivateProbes` | 13.39 MB | 9.98 MB (-25%) | |
-| `MS_VS_TransformD`, w32 form | 2.65 MB | 2.04 MB (-23%) | |
-| the same, native | 2.02 MB | 1.63 MB (-19%) | |
-
-`Simplifier` follows (skipped by `--no-optimize` too), in four rounds, each cleaned by `DeadCode`. A block that only its
-predecessor's unconditional branch reaches joins it (every inlined call and structured region ends in one); a branch on
-a constant or to one block twice becomes unconditional, a phi of one value that value, and `ConstantFolding` folds
-what that decides. Wave and quad reads (ballot, any, read-lane, active ops) are declared nounwind as dxc declares them,
-so no pass removed them: one nothing reads goes, and one with the operands of an earlier one in its block, with no
-effect between them (a discard or barrier may change the lanes), is that one. The translator's EXEC emulation makes
-a ballot pair for every mask write and an any for every SCC, most never read.
-
-| Program (translated today) | after `ValueNumbering` | after `Simplifier` | AMD RX 7800 XT pipeline |
-|---|---|---|---|
-| `CS_RaytracingResolve` (wave32) | 1.57 MB | 1.06 MB (-32%) | 36.5 s, 8.4 GB -> 26.2 s, 3.6 GB |
-| `CS_ScreenProbes_ActivateProbes` (wave64) | 9.98 MB | 8.50 MB (-15%) | over 50 GB either way |
-
-Ported from VIctory's fork (`opt.rs`, THIRD_PARTY_NOTICES.md): `BranchFacts` (in the blocks only one side of a
-conditional branch reaches, its condition is that side's constant, and so are both terms of an `and` that held,
-neither of an `or` that did not, the bit an `xor` with a constant flips and the opposite comparison of the same
-operands); in `Simplifier` joins of the same values from the same blocks, nested selects on one condition, `select c,
-true, false`, a bit widened and tested against 0, casts there and back; in `ConstantFolding` `x | ~0`, `x & x`,
-`x - x`, `x ^ x` and comparisons of float constants; in `ValueNumbering` integer sums, products and bit operations
-either way round, loads from constant tables as pure, and loads from local or shared memory matched later in their
-block until a write. On nine programs (two mesh pairs in both forms, a pixel, two large compute) instructions fell
-about 2%, blocks 5 to 19% and phis 3 to 14% (`CS_RaytracingResolve`: 183,934 to 179,585 instructions, 13,295 to
-10,817 blocks); the RTX 4090's pipeline builds took the same time within noise (the w32 `TransformD` 182 to 177 s,
-`CS_RaytracingResolve` 24 to 25 s), and the backend's own compile time did not change measurably.
-
-All five pass dxil.dll validation. What is left is mostly the wave emulation's control flow: in the cascade program
-73,515 phis (about 6 operands each) and 124,610 blocks, which neither pass touches.
-
-**What LLVM still finds.** dxcompiler.dll's `IDxcOptimizer` (the interface `dxopt` wraps) runs LLVM passes on a DXIL
-part. Run over the backend's output with dxc -O3's module pipeline after `-dxilgen` (`dxc -Odump`, Windows SDK
-10.0.26100; HL-only passes, loop unrolling and finalization left out), 20 forms of 15 programs:
-
-| Program | DXIL | instructions | blocks | phis |
-|---|---|---|---|---|
-| `MS_VS_TransformD_aa739e09` | 55 KB | -10% | -18% | -20% |
-| `TL_PS_PBR_MATERIAL_STANDARD` | 172 KB | 33,783 -> 30,499 (-10%) | 2,481 -> 1,998 (-19%) | -31% |
-| `TL_PS_PBR_MATERIAL_STANDARD_GLOBAL_GLINTS` | 255 KB | -9% | -18% | -28% |
-| `MSNC_VS_PropFoliageSkinDeferred` 0468631e | 260 KB | -15% | 3,545 -> 2,180 (-39%) | -30% |
-| `MS_VS_TransformTerrainNormalTint`, native / w32 | 321 / 466 KB | -9% / -20% | -22% / -48% | -22% / -68% |
-| `MSNC_VS_LinearDepthSkin_f1f2249c`, native / w32 | 390 / 572 KB | -10% / -27% | -24% / 10,714 -> 4,708 (-56%) | -24% / -70% |
-| `PS_Textured_Eight_Fire` | 454 KB | -9% | -22% | -28% |
-| `PS_DeferredTextured`, `_AlphaClipNC` (G-buffer) | 540, 582 KB | -12%, -13% | -21%, -21% | -28%, -28% |
-| `CS_ShadowRenderTiledCascadesCBPPPC`, native / w32 | 726 / 1,888 KB | -7% / -36% | -20% / 41,036 -> 14,373 (-65%) | -21% / -83% |
-| `MS_VS_TransformD_c5fd36bb`, native / w32 | 732 / 1,083 KB | -9% / -28% | -24% / 21,618 -> 9,004 (-58%) | -21% / -74% |
-| `MSNC_VS_PropFoliageSkinDeferred` 0470cb3c, native / w32 | 812 / 1,184 KB | -9% / -27% | -23% / -57% | -22% / -73% |
-| `CS_RaytracingResolve` (ped diffraction) | 1,042 KB | -10% | -23% | -19% |
-| `CS_ScreenProbes_ActivateRays` | 3,841 KB | 663,631 -> 603,927 (-9%) | 55,341 -> 40,738 (-26%) | -9% |
-| `CS_ScreenProbes_ActivateProbes` | 4,845 KB | 771,659 -> 497,670 (-36%) | 40,256 -> 26,024 (-35%) | -62% |
-
-`-simplifycfg` alone finds most of the blocks (`TransformD` w32 to 10,975, the cascade w32 to 25,570, `ActivateRays`
-to 44,943); `-instcombine` alone removes no block and 2 to 15% of the instructions. The superstep forms (w32) are where
-the CFG still shrinks by half. The optimized bitcode is not smaller in bytes in most cases (LLVM's writer, compared
-with the module written again without passes), so instructions and blocks are the measure here.
-
-**If-conversion.** Each round of the `Simplifier` (four rounds) first turns a branch whose one or two arms only
-compute into the arms' instructions and a select per phi at the join (`IfConversion`, LLVM's FoldTwoEntryPHINode): an
-arm qualifies when only its branch reaches it, it has no phis and at most 8 instructions, each safe on lanes that
-skipped it (arithmetic but integer division and remainder, compares, casts, selects, extracts, `dx.op` math), and the
-join has at most 8 phis, all scalar. No load, wave, quad or derivative operation moves, so the results are bit for
-bit the same (`DxilIfConversionTests`); `fivestar shader dxil --no-if-conversion` leaves it out.
-
-| Program | blocks before / after | DXIL |
+| Pass | Does | Off with |
 |---|---|---|
-| `TL_PS_PBR_MATERIAL_STANDARD` | 2,481 / 2,107 (-15%) | 172 -> 169 KB |
-| `TL_PS_PBR_MATERIAL_STANDARD_GLOBAL_GLINTS` | 3,297 / 2,811 (-15%) | 255 -> 251 KB |
-| `MS_VS_TransformD_aa739e09` | 540 / 457 (-15%) | 55 KB |
-| `MS_VS_TransformTerrainNormalTint`, native / w32 | 3,604 / 2,821 (-22%), 7,866 / 4,590 (-42%) | -2%, -5% |
-| `MSNC_VS_PropFoliageSkinDeferred` 0468631e | 3,545 / 2,525 (-29%) | -3% |
-| `MSNC_VS_LinearDepthSkin_f1f2249c`, native / w32 | 4,294 / 3,423 (-20%), 10,714 / 6,078 (-43%) | -2%, -6% |
+| `ConstantFolding` (in `IrBuilder`) | folds integer operations, comparisons and casts of constants, comparisons of a value with itself, selects on a constant, integer identities, comparisons of float constants | |
+| `ValueNumbering` | walks the dominator tree: a pure instruction equal to one in a dominating block is replaced by it; one that reads only constants and entry values moves to the entry; buffer and texture reads match only later in the same block with no write between; wave operations never match | `--no-optimize` |
+| `BranchFacts` | in blocks only one side of a branch reaches, its condition is that side's constant (and the terms of an `and` that held, of an `or` that did not) | |
+| `Simplifier` (four rounds, each cleaned by `DeadCode`) | joins a block with its only predecessor; branches on a constant become unconditional; a phi of one value becomes that value; nested selects on one condition fold; an unread wave or quad read goes, a repeated one with no effect between is the earlier one | `--no-optimize` |
+| `IfConversion` (first in each round) | a branch whose arms only compute (at most 8 safe instructions each, at most 8 scalar phis at the join) becomes the arms' instructions and a select per phi | `--no-if-conversion` |
+| `LlvmPostPass` | dxcompiler.dll's SimplifyCFG and InstCombine over the finished container; the backend's container stands when they fail or dxil.dll refuses the result | on only with `--dxil-llvm-opt` |
 
-dxopt's `-simplifycfg` alone reaches 2,018 blocks on `TL_PS_PBR_MATERIAL_STANDARD` and 5,967 on the LinearDepthSkin w32
-form, so the conversion finds most of what it finds. All pass dxil.dll validation.
+`BranchFacts` and several folds are ported from VIctory's fork (`opt.rs`, THIRD_PARTY_NOTICES.md). All outputs pass
+dxil.dll validation; `DxilIfConversionTests` checks that if-conversion is bit for bit the same.
 
-**LLVM post-pass.** `fivestar shader translate --dxil-llvm-opt` (opt-in) runs dxcompiler.dll's LLVM passes over each
-container the backend makes (`LlvmPostPass`: SimplifyCFG and InstCombine twice, then dead code, dead blocks, unused
-prototypes and globals, which the validator refuses) and validates the result; when the passes fail or dxil.dll
-refuses their output, the backend's container stands. No pass uses fast-math. The pass list is part of the program's
-output identity only when the post-pass runs. LLVM's bitcode writer makes the module larger in bytes (the
-`TL_PS_PBR_MATERIAL_STANDARD` container 169 -> 228 KB at 1,848 blocks) though smaller in blocks and instructions.
-It stays a measurement tool, not the loader's path: RTX 4090 pipeline creation (`fivestar shader pso`, one run each,
-time / peak private memory):
+What the passes buy, on programs translated in November 2026:
 
-| Program | main | if-conversion | and the post-pass |
-|---|---|---|---|
-| `TL_PS_PBR_MATERIAL_STANDARD` | 1.0 s / 0.2 GB | 1.1 s / 0.2 GB | 1.1 s / 0.2 GB |
-| `PS_DeferredTextured` | 4.0 s / 0.3 GB | 3.3 s / 0.3 GB | 2.9 s / 0.3 GB |
-| `MS_VS_TransformD_c5fd36bb`, w32 | 160 s / 2.1 GB | 154 s / 2.1 GB | 139 s / 2.9 GB |
-| `CS_ShadowRenderTiledCascadesCBPPPC`, w32 | 82 s / 4.2 GB | 81 s / 2.7 GB | 236 s / 5.6 GB |
-| `CS_ScreenProbes_ActivateRays` | 243 s / 8.0 GB | 235 s / 7.7 GB | 239 s / 7.6 GB |
-| `CS_ScreenProbes_ActivateProbes` | 96 s / 5.5 GB | 100 s / 5.4 GB | 111 s / 6.5 GB |
+| Measure | Result |
+|---|---|
+| `ValueNumbering`, five large programs | DXIL 19 to 25% smaller (a wave32 cascade-shadow program: 545,280 to 312,315 instructions) |
+| `Simplifier`, `CS_RaytracingResolve` (wave32) | 1.57 to 1.06 MB; its AMD RX 7800 XT pipeline 36.5 s and 8.4 GB to 26.2 s and 3.6 GB |
+| `IfConversion`, six programs | 15 to 43% fewer blocks, DXIL 0 to 6% smaller |
+| the ported folds, nine programs | instructions about 2% fewer, blocks 5 to 19%, phis 3 to 14%; RTX 4090 build times unchanged |
+| what LLVM's `-O3` pipeline still finds, 20 forms of 15 programs | 7 to 36% fewer instructions, 18 to 65% fewer blocks; most of it `-simplifycfg`, most of that in the superstep (wave32) forms |
+| `LlvmPostPass`, RTX 4090 pipeline creation of six programs | from 13% faster to three times slower, and larger containers: a measurement tool, not the loader's path |
 
-The cascade program's middle column also has the uniform wave operations of its superstep form (831 stops to 216,
-[shader-translation.md](shader-translation.md)); the post-pass nearly doubles that form's DXIL (2.96 MB) and triples
-its build.
+What is left is mostly the wave emulation's control flow (in the cascade program 73,515 phis and 124,610 blocks),
+which none of the passes touches.
 
 **Short-circuit evaluation.** `&&`, `||` and `?:` on scalars skip their later operands (HLSL 2021) unless those are
 pure: no assignments, memory reads or wave operations, and calls only of arithmetic intrinsics and pure user
@@ -275,8 +191,7 @@ numeric locals and non-constant statics in memory when the entry point has a swi
 less, 1.2 million instructions, 15,000 phis), valid under dxil.dll; `DxilMemoryLocalsTests` checks a dispatch loop's
 results on WARP both ways. The driver compile of the 13 MB form took about 20 GB.
 
-The translator's superstep carry (`TranslationOptions.SuperstepCarry`, on by default; the loader's and `shader
-translate`'s `--plain-supersteps` turn it off) removes the cause instead. Registers pass between
+The translator's superstep carry (`TranslationOptions.SuperstepCarry`, on by default) removes the cause instead. Registers pass between
 cases through slots (`Waves/SuperstepCarry`): from each case's reads and certain writes it computes which registers
 are live at each case boundary, gives registers never live at the same boundary one slot, and has a case load the
 slots it reads before writing and store what it touched that a later case reads; no register is then live at the

@@ -266,7 +266,7 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
 
     private const int MebibyteShift = 20;
 
-    /// <summary>A page the game mapped or unmapped: the textures over it (at its GPU address, the alias of a CPU range) are marked, or retired (<see cref="GpuTextureRegistry.RetireUnmapped"/>).</summary>
+    /// <summary>A page the game mapped or unmapped: the textures over it (at its GPU address, the alias of a CPU range) are marked (<see cref="GpuTextureRegistry.Unmapped"/>).</summary>
     private void UnmappedTextures(XMemPhysicalMemory memory, nint address, ulong frame)
     {
         nint page = (nint)((ulong)address & ~(XMemPhysicalMemory.PageSize - 1));
@@ -424,7 +424,7 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
         ShaderTableGuard.Attach(standIns, () => Objects.DesktopDevice, _log);
 
         var cache = OpenCache(device2);
-        var factory = new PipelineFactory(device2, root, library, new ProgramSignatures(programs!), warnings, rectangles, standIns, cache) { Journal = OpenJournal(), Lazy = !_pipelineFolders.EagerBuilds, OnDemand = onDemand };
+        var factory = new PipelineFactory(device2, root, library, new ProgramSignatures(programs!), warnings, rectangles, standIns, cache) { Journal = OpenJournal(), Lazy = true, OnDemand = onDemand };
 
         Binding.TableReaches.ProgramFolder = programs;
         Pipelines = new PipelineSlots(factory, warnings);
@@ -567,16 +567,6 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
     {
         _log.Info($"  [d3d12_xs] {ListSubmissions.Summary}");
         _log.Info($"  [d3d12_xs] {Bindings.Layouts.Summary}");
-
-        if (DebugLayer.PoolPageWatch.Started)
-        {
-            _log.Info($"  {DebugLayer.PoolPageWatch.Summary}");
-        }
-
-        if (DebugLayer.FourGiBLineWatch.Started)
-        {
-            _log.Info($"  {DebugLayer.FourGiBLineWatch.Summary}");
-        }
 
         var waits = MemoryWaits.Counts;
         _log.Info($"  [memory wait] {waits.Recorded} recorded: {waits.Held} met at submission, {waits.Deferred} waited for on the GPU, {waits.TimedOut} released by the timeout, {waits.ReleasedForCpu} released for a CPU wait, {waits.Dropped} not kept; {ListSplits.Splits} lists split; {LostListWrites.Landed} writes of lists that failed Close landed from the CPU");

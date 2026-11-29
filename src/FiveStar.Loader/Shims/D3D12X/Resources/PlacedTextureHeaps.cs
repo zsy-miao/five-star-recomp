@@ -10,7 +10,7 @@ using FiveStar.Loader.Shims.D3D12X.Binding;
 namespace FiveStar.Loader.Shims.D3D12X.Resources;
 
 /// <summary>
-/// Read-only console textures placed in shared heaps (<c>--placed-textures</c>, docs/gpu-resources.md) instead of a
+/// Read-only console textures placed in shared heaps (docs/gpu-resources.md) instead of a
 /// committed resource each: a cold boot made 22,000 committed textures by 275 s, and the driver's write-combined system
 /// memory grew by about 0.55 MB per texture (17 GB). Heaps of <see cref="HeapBytes"/> (D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES,
 /// which every heap tier takes) are carved first fit at the resource's alignment; a texture larger than a quarter heap
@@ -63,7 +63,7 @@ internal sealed unsafe class PlacedTextureHeaps
     private long _freed;
     private long _returned;
 
-    /// <summary>Whether read-only textures are placed (on by default; <c>--committed-textures</c> turns it off).</summary>
+    /// <summary>Whether read-only textures are placed: set when the host starts; off in tests that make committed textures.</summary>
     public static bool Enabled { get; set; }
 
     /// <summary>Bytes of the shared heaps now.</summary>

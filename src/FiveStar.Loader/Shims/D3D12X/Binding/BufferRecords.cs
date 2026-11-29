@@ -28,11 +28,10 @@ internal static unsafe class BufferRecords
     /// <summary>Bytes of an element of a raw view.</summary>
     private const uint RawElement = 4;
 
-    private const int ReasonCount = 4;
+    private const int ReasonCount = 3;
 
     private static readonly string[] Reasons =
     [
-        "--buffer-records-heap-index",
         "no console address (a resource the desktop placed or committed)",
         "neither the address map nor the address table has its pages",
         "a UAV whose base another desktop resource covers",
@@ -50,12 +49,6 @@ internal static unsafe class BufferRecords
 
     /// <summary>Records that kept the heap index, per reason.</summary>
     private static readonly int[] KeptCounts = new int[ReasonCount];
-
-    /// <summary>
-    /// <c>--buffer-records-heap-index</c>: buffer records keep the desktop heap index in dword 0 instead of the console
-    /// base address (<see cref="BufferRecord.At"/>), as before.
-    /// </summary>
-    public static bool HeapIndexOnly { get; set; }
 
     /// <summary>
     /// A view's record with its console base (<see cref="BufferRecord.At"/>) where reads, and for a UAV writes, through
@@ -77,11 +70,6 @@ internal static unsafe class BufferRecords
         if (!record.IsBuffer)
         {
             return record;
-        }
-
-        if (HeapIndexOnly)
-        {
-            return Kept(record, kind, KeptReason.Flag, address, desktop);
         }
 
         if (address == 0)

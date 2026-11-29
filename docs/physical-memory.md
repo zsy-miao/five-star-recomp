@@ -424,3 +424,16 @@ mapped at the reservation (in w481 each of its frames was mapped once).
   flags (their meaning is not known, so runs are only consecutive when possible), and 4 MiB alignment for an XMemAlloc
   block with XALLOC_PAGESIZE_4MB (only its alignment code is honoured; a block on 4 MB pages need not start on one).
   Neither has shown up in a fault; both stay as they are until one does.
+
+## Option details
+
+What the loader options of this page do in full; [loader.md](loader.md#running-it) lists every option in one line.
+
+| Option | Meaning |
+|---|---|
+| `--gpu-upload-heaps` | the descriptor window, the address map and the user-data ring in GPU upload heaps (video memory the CPU writes through a resizable BAR) instead of write-combined system memory, where the device reports them (D3D12 options 16); an A/B, off by default: 204 against 212 ms of GPU work a frame in one cutscene on an RTX 4090, within the spread ([physical-memory.md](#what-the-gpu-pays-for-system-memory); `GpuUploadHeaps`, after Kelvaroq's patches 0022 and 0039) |
+| `--vram-twin-ceiling <presents>[,pool][,<MiB>]` | a measurement, not for play: programs read game memory from twins in video memory copied every `<presents>` presents and never synced otherwise, up to `<MiB>` (5120) and the device's local budget; `pool` twins only the streaming pool's windows. The picture is stale; the full form loses the device (GPU-written data read stale). Results in [physical-memory.md](#the-ceiling-twins-that-are-never-synced) (`VramTwins`) |
+| `--bar-graphics-memory` | off by default, an A/B: graphics memory the game commits as CPU write-combined with GPU access (its 2.2 GiB graphics heap; at least 32 MiB, address left to the system) is a GPU upload heap, video memory the CPU writes through the resizable BAR, whose CPU mapping is steered onto the address the game gets (the address space held around CreateHeap, where the driver maps it). One copy: the GPU reads and writes it at video-memory speed, the game's CPU writes land there, and the game does not read write-combined memory back. Our texture fills read it with streaming loads (`WriteCombinedReads`). The desktop device is made at that allocation if the game has not made it yet ([physical-memory.md](#homes-by-attribute), `BarHeapMemory`) |
+| `--evict-windows` | prototype, off by default: section windows are a cache over the GPU's system-memory budget. Programs made on demand report the windows they read without a heap, those open at the next present, and the least recently wanted are released for them; the game's own allocations open by 64 MiB window (ID3D12Device13) ([physical-memory.md](#gpu-visibility)) |
+| `--in-place-window <MB>` | the largest heap opened in place over game memory (OpenExistingHeapFromAddress; 64 to 1024 MB, a power of two, default 1024): page sections and, with ID3D12Device13, the game's own allocations larger than it open in windows of it as they are used. XCL users on NVIDIA lost the device at the world load with the game's memory open in place, less often with a 512 MB window |
+| `--reserve-gpu-system-memory <GB>` | debugging: upload buffers of this size held from device creation, so the GPU's system-memory budget is as tight as on a machine with less RAM (every system-memory allocation meets it, unlike `--section-heap-budget`); they are resident, so they take that much RAM |

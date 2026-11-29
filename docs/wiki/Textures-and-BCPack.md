@@ -78,7 +78,7 @@ On the full dump:
 | Engines | AVX-512, AVX2 and scalar give the same blocks (SHA-256 per page) on all 102,725 pages |
 | Reference | the bcpack-rs Python decoder, given the same tables, gives the same bytes on 828 sampled pages |
 | Mip consistency | 400 random BC1 textures with a BCPack mip 0 and a zlib mip 1: mip 0 downsampled 2x against mip 1, RGB PSNR median 35.8 dB (p10 30.8, p90 41.4). Textures stored as zlib in both mips: median 36.7 dB |
-| Extraction | `fivestar texture extract` reads all 354,520 exportable textures, BC1 BCPack pages included |
+| Extraction | `fivestar texture extract` reads all 354,998 exportable textures, BC1 BCPack pages included |
 
 `fivestar texture bcpack-scan` repeats the first two checks. The tests check the model tables against their published
 checksum, the vectorised inverse against the hardware inverse for every model and input, the synthetic streams of

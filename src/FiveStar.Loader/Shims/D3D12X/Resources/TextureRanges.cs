@@ -11,7 +11,7 @@ namespace FiveStar.Loader.Shims.D3D12X.Resources;
 /// (prefix, texture, suffix) each time: with about 20,000 textures w126 allocated 1.4 GB of arrays in 20 s that way, 81%
 /// of the managed allocations.
 /// <para>
-/// Live ranges may overlap (<see cref="GpuTextureRegistry.StaleInFirstPage"/> keeps a texture whose large levels a newer
+/// Live ranges may overlap (<see cref="GpuTextureRegistry.Retires"/> keeps a held texture whose large levels a newer
 /// one covers), but no two live textures start at the same address. Each run keeps the largest end of its entries up to
 /// each one, so a search walks back from the last start before an address only while some earlier entry can still reach
 /// it: with ranges that do not overlap, that is the one entry it walked back to before.

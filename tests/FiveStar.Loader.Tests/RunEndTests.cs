@@ -57,7 +57,7 @@ public sealed class RunEndTests
     public void A_capture_scheduled_later_holds_the_end_and_moves_the_fallback()
     {
         var captures = new CaptureCompletion(Grace, Fallback);
-        captures.Expect("capture-when-world", 0);
+        captures.Expect("world-trigger", 0);
         captures.Expect("dump-frame", 0);
 
         // Nothing scheduled yet: no fallback, so the run goes on.
@@ -65,7 +65,7 @@ public sealed class RunEndTests
 
         // The world trigger schedules its captures and fires itself; the dump learns its present.
         captures.Expect("capture-presents 5101", 5101);
-        captures.Fired("capture-when-world");
+        captures.Fired("world-trigger");
         captures.Schedule("dump-frame", 5300);
         captures.Fired("capture-presents 5101");
         Assert.Null(captures.AfterPresent(5899));

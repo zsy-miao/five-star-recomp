@@ -16,8 +16,7 @@ namespace FiveStar.Loader.Shims.D3D12X;
 /// MiB); the refusal is a warning that says so, and the driver's measurements are discarded every
 /// <see cref="DiscardSeconds"/> s instead (the same call with the mode every machine may set and
 /// D3D12_MEASUREMENTS_ACTION_DISCARD_PREVIOUS): what the driver optimises from is thrown away before it adds up.
-/// <c>--driver-background-work</c> leaves the driver's default; <c>--discard-driver-measurements</c> discards them
-/// where the mode is not refused too (to measure what discarding alone does).
+/// <c>--driver-background-work</c> leaves the driver's default.
 /// </summary>
 internal static unsafe class BackgroundProcessing
 {
@@ -40,9 +39,6 @@ internal static unsafe class BackgroundProcessing
 
     /// <summary>Whether the driver keeps its default (<c>--driver-background-work</c>).</summary>
     public static bool Keep { get; set; }
-
-    /// <summary>Whether the measurements are discarded even where the mode is set (<c>--discard-driver-measurements</c>), the work left on.</summary>
-    public static bool DiscardOnly { get; set; }
 
     /// <summary>Whether the background work is off: false when it was left on, refused, or not asked for yet.</summary>
     public static bool Off { get; private set; }
@@ -69,11 +65,8 @@ internal static unsafe class BackgroundProcessing
             return;
         }
 
-        if (!DiscardOnly)
-        {
-            hr = Set(device6, DisableBackgroundWork, KeepAll);
-            Off = !HResult.Failed(hr);
-        }
+        hr = Set(device6, DisableBackgroundWork, KeepAll);
+        Off = !HResult.Failed(hr);
 
         if (Off)
         {
@@ -83,11 +76,8 @@ internal static unsafe class BackgroundProcessing
             return;
         }
 
-        if (!DiscardOnly)
-        {
-            Refused = true;
-            log.Warn($"[d3d12_xs] the driver's background shader work could not be turned off: ID3D12Device6::SetBackgroundProcessingMode(DISABLE_BACKGROUND_WORK) -> {HResult.Format(hr)}{Meaning(hr)}. On an NVIDIA card the driver's recompiles then fill its shader tables (512 MiB) within minutes of play and the device is removed (DXGI_ERROR_DEVICE_REMOVED, no GPU fault). Turn on Windows developer mode (Settings > System > For developers) and start again; until then the driver's measurements are discarded every {DiscardSeconds} s, which may slow the recompiles (docs/running.md#developer-mode)");
-        }
+        Refused = true;
+        log.Warn($"[d3d12_xs] the driver's background shader work could not be turned off: ID3D12Device6::SetBackgroundProcessingMode(DISABLE_BACKGROUND_WORK) -> {HResult.Format(hr)}{Meaning(hr)}. On an NVIDIA card the driver's recompiles then fill its shader tables (512 MiB) within minutes of play and the device is removed (DXGI_ERROR_DEVICE_REMOVED, no GPU fault). Turn on Windows developer mode (Settings > System > For developers) and start again; until then the driver's measurements are discarded every {DiscardSeconds} s, which may slow the recompiles (docs/running.md#developer-mode)");
 
         // The reference is kept for the thread, which lives as long as the process.
         nint kept = device6;

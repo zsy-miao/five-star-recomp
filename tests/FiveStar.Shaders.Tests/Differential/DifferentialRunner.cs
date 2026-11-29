@@ -94,7 +94,7 @@ public sealed class DifferentialRunner
     }
 
     /// <summary>
-    /// A mesh program in the form --fast-waves gives it (the native form, approximate on narrower waves) against its
+    /// A mesh program in the form TranslationOptions.FastWaves gives it (the native form, approximate on narrower waves) against its
     /// superstep form (console results), both through the compute fallback on WARP's 4-lane waves, the narrowest there
     /// is. Skipped when fast waves leave the program as it was.
     /// </summary>

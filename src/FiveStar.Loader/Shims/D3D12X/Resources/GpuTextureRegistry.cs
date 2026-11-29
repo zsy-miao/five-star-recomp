@@ -165,22 +165,6 @@ internal sealed class GpuTextureRegistry : IDisposable
         }
     }
 
-    /// <summary>
-    /// <c>--stale-in-first-page</c>: a new texture retires an older one it overlaps only when it starts in that one's first
-    /// <see cref="StalePageBytes"/> bytes (the older one's small levels). The game keeps only a streamed texture's small
-    /// levels, which come first, and places the next texture where the large ones would be (facts from the VIctory fork):
-    /// retiring on any overlap made w126 re-create 132,000 textures with the same desc at the same address, each after a
-    /// neighbour over its large levels had retired it. Off by default: replaying w126's registrations, it keeps 61,000
-    /// textures alive instead of 21,600 (18.8 GB of console bytes instead of 9.8), every one with all its levels.
-    /// </summary>
-    public static bool StaleInFirstPage { get; set; }
-
-    /// <summary>This registry's <see cref="StaleInFirstPage"/>, as it was when the registry was made.</summary>
-    internal bool OnlyFirstPageStales { get; init; } = StaleInFirstPage;
-
-    /// <summary>The bytes at a texture's start a newer texture must start in to retire it under <see cref="StaleInFirstPage"/>.</summary>
-    public const ulong StalePageBytes = 4096;
-
     /// <summary>Whether descriptors still hold views of a texture (<see cref="TextureViewHandles"/>); null: none counts as held.</summary>
     public Func<GpuTexture, bool>? Held { get; set; }
 
@@ -190,11 +174,6 @@ internal sealed class GpuTextureRegistry : IDisposable
         // Its descriptors still hold views and the new texture starts elsewhere: the game has not given it up, and the
         // new one's range claims levels that are not in memory (w186: 107,000 small textures so retired, their views nulled).
         if (!texture.GpuWritten && !older.GpuWritten && texture.Address != older.Address && Held?.Invoke(older) == true)
-        {
-            return false;
-        }
-
-        if (OnlyFirstPageStales && !Stales(texture, older))
         {
             return false;
         }
@@ -212,18 +191,6 @@ internal sealed class GpuTextureRegistry : IDisposable
     internal static bool TailOverMapped(GpuTexture texture, GpuTexture older)
     {
         return older.Watched && texture.Address < older.Address && texture.Address + texture.Size < older.Address + older.Size;
-    }
-
-    /// <summary>Whether <paramref name="texture"/> retires <paramref name="older"/>, a registered texture it overlaps (<see cref="StaleInFirstPage"/>).</summary>
-    internal static bool Stales(GpuTexture texture, GpuTexture older)
-    {
-        // Render targets and the like alias their memory as before: any overlap retires.
-        if (texture.GpuWritten || older.GpuWritten)
-        {
-            return true;
-        }
-
-        return texture.Address >= older.Address && texture.Address - older.Address < StalePageBytes;
     }
 
     /// <summary>
@@ -244,21 +211,9 @@ internal sealed class GpuTextureRegistry : IDisposable
     }
 
     /// <summary>
-    /// <c>--retire-unmapped-textures</c>: a texture whose memory stays unmapped for <see cref="UnmappedGraceFrames"/>
-    /// presents is retired (released after its grace). Off by default: the game maps pages again at the same address and
-    /// may read through descriptors it made before; in w82 the textures over unmapped memory rose to 4,264 (3.4 GB) and
-    /// fell again, so most come back. Without it they are only counted (<see cref="Summary"/>).
-    /// </summary>
-    public static bool RetireUnmapped { get; set; }
-
-    /// <summary>Presents a texture's memory must stay unmapped before <see cref="RetireUnmapped"/> retires it (about 20 s at 30 fps).</summary>
-    public const long UnmappedGraceFrames = 600;
-
-    /// <summary>
     /// The game unmapped the memory at [<paramref name="address"/>, + <paramref name="bytes"/>): textures over it are
-    /// marked with the present it happened at (counted in <see cref="Summary"/>; retired by <see cref="Advance"/> once it
-    /// stays unmapped long enough, with <see cref="RetireUnmapped"/>). Only a new texture over the same range retired one
-    /// before, and #13's long run grew its placed texture heaps from 0.5 to 10.5 GB. Returns how many it marked.
+    /// marked with the present it happened at (counted in <see cref="Summary"/>; retired by <see cref="Advance"/> once no
+    /// view record names them, <see cref="RetireUnreferenced"/>). Returns how many it marked.
     /// </summary>
     public int Unmapped(ulong address, ulong bytes)
     {
@@ -325,12 +280,6 @@ internal sealed class GpuTextureRegistry : IDisposable
             _overUnmapped.Remove(entry);
             _unmappedBytes -= (long)entry.Size;
         }
-    }
-
-    /// <summary>With <see cref="RetireUnmapped"/>, under the lock: retires the textures unmapped since <paramref name="lastFrame"/> or before.</summary>
-    private void RetireLongUnmapped(long lastFrame, List<GpuTexture> retiring)
-    {
-        RetireOverUnmapped(_overUnmapped.Where(entry => entry.UnmappedSince <= lastFrame).ToHashSet(), retiring);
     }
 
     /// <summary>
@@ -458,11 +407,7 @@ internal sealed class GpuTextureRegistry : IDisposable
                 AgeUnreferenced();
             }
 
-            if (RetireUnmapped && _overUnmapped.Count > 0)
-            {
-                RetireLongUnmapped(frame - UnmappedGraceFrames, retiring);
-            }
-            else if (RetireUnreferenced && referenced is not null && _overUnmapped.Count > 0)
+            if (RetireUnreferenced && referenced is not null && _overUnmapped.Count > 0)
             {
                 RetireUnreferencedTextures(frame, referenced, retiring);
             }

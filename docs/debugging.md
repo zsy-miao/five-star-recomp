@@ -1,13 +1,53 @@
 # Debugging
 
-Three tools find faults. Each one sees a different set of them.
+Four tools find faults. Each one sees a different set of them.
 
 | Tool | Sees | Use it for |
 |---|---|---|
-| The loader's fault reporter (`fivestar-loader --run`, [loader.md](loader.md#running-the-executable)) | hardware exceptions whose first 12 frames include a mapped image, from inside the process: image RVA, `.pdata` function, code bytes, registers, the last traced shim calls | faults in game code. It is the first thing to read. |
+| The loader's fault reporter (`fivestar-loader --run`, [below](#running-the-executable)) | hardware exceptions whose first 12 frames include a mapped image, from inside the process: image RVA, `.pdata` function, code bytes, registers, the last traced shim calls | faults in game code. It is the first thing to read. |
 | `fivestar-dbg` (`src/FiveStar.Debugger`) | every exception in the process, from outside it, at first and second chance: module loads, debug output, symbolised stacks, minidumps, the page heap | faults inside coreclr, ntdll's heap manager, a driver or the fault reporter itself, heap corruption, and crashes that leave no log |
 | `--d3d12-debug`, `--d3d12-gpu-validation` ([d3d12x-shim.md](d3d12x-shim.md#debug-layer)) | D3D12 API misuse and GPU faults: debug-layer messages and the DRED report after a device removal | `DXGI_ERROR_DEVICE_REMOVED`, hangs on the GPU, wrong descriptors or barriers |
 | `--aftermath [dir]` ([below](#aftermath)) | GPU faults on NVIDIA as the driver saw them: faulting GPU address and resource, the shaders running, event markers | a removal DRED and the debug layer say nothing about |
+
+## Running the executable
+
+`--run` runs the main executable after loading: its TLS callbacks already ran when its TLS host loaded, then the
+entry point (the CRT startup, the static initializers, then `main`) runs on a thread with the image's
+`SizeOfStackReserve`. Before anything is loaded it turns on two diagnostics:
+
+- **Call trace.** Imports bound to a shim or an unresolved stub go through a thunk that adds the import's id to a
+  256-entry ring (`lock xadd`, only r10 and r11 touched) and jumps on.
+- **Fault reporter.** A first vectored exception handler. For a hardware exception (NTSTATUS severity error, not a
+  customer code) or a breakpoint whose first 12 stack frames include a mapped image, it logs the code (and the access
+  and address of an access violation), the image RVA, the `.pdata` function around it, 16 code bytes, the registers, the 48 bytes around each register that points at readable memory with its allocation (a pointer read from overwritten memory shows what overwrote it),
+  the stack and the last 24 traced calls; after 3 such records one line per fault, at most 64. It always continues the
+  search, so the game's own handlers still run. Its native entry skips threads without a TLS array (exiting ones):
+  managed code cannot run there. Faults it cannot see (inside coreclr or the heap manager) need `fivestar-dbg`
+  ([debugging.md](debugging.md)).
+- **AMD-only instructions.** Before it reports, the handler emulates an illegal-instruction fault at SSE4a, CLZERO,
+  MONITORX/MWAITX or CLWB, which a CPU without them (Intel) raises, and continues the thread ([cpu.md](cpu.md)). The
+  loader logs at start which of them the host lacks; `--cpu intel` reports all four missing and runs the emulation
+  self-test through the handler.
+
+`--run-timeout <s>` suspends the main thread if the entry point has not returned after s seconds, logs the same
+record for it and ends the process with code 3 (TerminateProcess, no cleanup: the game's threads still use the shims,
+and disposing the swap chain under the presenting thread crashed in dxgi). `--trace-system` also traces imports bound to System32 (the ring then covers far\nless time). Run boots in a child process: the CRT ends the process through `exit`.
+
+**Thread sampler.** `--sample-threads` takes a snapshot of each other thread in turn (`ThreadSnapshot`: a generated native routine
+suspends it, reads its context, copies its stack and resumes it without returning to managed code, so a garbage
+collection never waits on a suspended thread; holding it across our own P/Invokes froze a whole run once), then
+unwinds the copy through `.pdata`; the hang watch reads its fence-wait registers the same way. The routine runs on a worker and a snapshot that does not come back in 250 ms is skipped (`[sample] stack capture stuck on thread N`), its worker, handle and buffers abandoned, so the sampler and the hang watch go on; the copy is skipped when rsp lies below the stack's committed limit (a stack the game switched to), which could fault the thread suspended.
+The calling thread is
+never captured: suspending itself, it would never resume.
+The walk stops at the first address outside a module (JIT code). `--cpu-sample` uses the same snapshot (64 KiB of
+stack at most) and, when the walk ends in managed code, scans the copy above it for the first return address into a
+mapped image with a call before it: the game's call into our shim, named from its IAT slot (the call-trace thunk or
+the bound address). A sample is `blocked` when its innermost frame is a waiting system call (the stubs
+`--profile-threads` uses), so the bucket is the wait itself rather than the OS's wait reason; samples are kept as
+addresses and named once per report. Threads with the same stack are grouped;
+mapped frames print as `image+0xrva (fn 0xstart)`. The call counts come from the call-trace thunks, which also count
+calls (`lock inc`) and, under `--run`, wrap the GDK thunk-ABI slots. `OutputDebugString{A,W}` from mapped code is
+logged as `[debug]` (first 4096 messages).
 
 ## fivestar-dbg
 
@@ -130,7 +170,7 @@ met hundreds of them, so all five workers slept for more than 30 s. A first use 
 ready. Waits a game thread can reach inside the loader register with `BlockingWaits`, so a stack that ends in JIT
 code still names the wait (`(waiting in ... for N ms)`). This covers pipeline creation, the compile host and pipeline
 host, the program index and cache identity, present pacing (swap-chain latency, GPU frame throttle, the recorder's
-fence), XAsyncGetStatus, XTaskQueueDispatch and storage reads. w66's main thread sat in a compile-host request that
+fence), XAsyncGetStatus, XTaskQueueDispatch and storage reads. In one boot the main thread sat in a compile-host request that
 showed only as an OS wait. Entering a wait allocates nothing: each thread has one slot, and a nested wait restores the
 outer one. The stall line gives the time spent in each since the
 heartbeat last moved, over all threads (a wait still running shows in its thread's stack instead), then the totals
@@ -152,6 +192,27 @@ was given before that Signal, newest first, each with its last pipeline and whet
 fence among them; or, when no queue was asked yet, the fence's last Signal. The queues keep their last 1,024 calls in
 any case (`QueueProgress`), so this costs nothing until a stall. The game's code is read, never changed.
 
+### What the game's watchdog checks
+
+The game starts a watchdog thread early in its startup (thread function RVA 0x2215a60). Every second it sleeps
+1000 ms and reads `QueryPerformanceCounter`; a global heartbeat timestamp, set by the game's main loops, must change
+at least once in 30 rounds. If it does not, the watchdog calls an optional crash callback and writes to address 0: an
+access violation at **RVA 0x2215c35** (0x2215da9 in its second loop variant). It is a hang detector, not a protection:
+
+| Condition | Effect |
+|---|---|
+| one round took more than 2 s (the process was suspended, a debugger stopped it) | the count restarts |
+| a game event pauses it, another resumes it | no check while paused |
+| the game has open "long operation" scopes | each scope's start time is checked against 300 s instead (behind a game setting) |
+
+So everything the game's startup waits on, up to its first heartbeat, has about 30 s in total, however slow the PC.
+A shim must not spend long on the game's threads during startup. The program index of `--shader-dir` (25 884
+programs in the dump) is the known case: device creation used to open every program, which under file-system load
+(other processes reading the folders, on-access scanning) took over 30 s. The loader now starts the index on a worker
+thread when it reads the command line, waits for it before running the entry point, and `ProgramIndex` saves it in
+the folder as `programs.fspx` (name, stage and hash prefix per program, stamped with every program's name, length and
+write time), so later loads open one file.
+
 ## Memory map
 
 `fivestar-loader --memory-map <s>` walks the address space (VirtualQueryEx) every s seconds and logs `[memory]` lines:
@@ -169,7 +230,7 @@ any case (`QueueProgress`), so this costs nothing until a stall. The game's code
 
 A walk of 200,000 to 300,000 regions takes 0.4 to 1 s. `--min-free-memory <GB>` and `--max-commit <GB>` poll the machine
 every 0.25 s and end the process with a last map (exit code 5). A removed desktop device ends the process too (`DeviceLoss`, exit code 6): at the first sign (a queue fence reading
-UINT64_MAX, a present failing with a removal code, the debug layer's removal event) new submissions are dropped and, s later, after the removal reports are written, the process ends. After w80's removal the game went on until commit about 106 GB; on a 16 GB machine that is a swap storm.
+UINT64_MAX, a present failing with a removal code, the debug layer's removal event) new submissions are dropped and, 3 s later, after the removal reports are written, the process ends. After one removal the game went on until commit about 106 GB; on a 16 GB machine that is a swap storm.
 
 **Story load, before the compile budget** (RTX 4090, 64 GB, programs on demand): private 17 GB at 47 s, 26 GB at 96 s,
 54 GB at 147 s, 60 GB at 165 s; the growth is anonymous memory in power-of-two regions, almost fully committed (8 GB,
@@ -211,7 +272,7 @@ space rather than keep the fragmented commit.
 | Step | What happens |
 |---|---|
 | Loader start | `GFSDK_Aftermath_EnableGpuCrashDumps` (DX; deferred shader debug info only with `--aftermath-shader-info`). The API version is found by asking 0x3ff down to 0x200 until the DLL stops answering `FAIL_VersionMismatch` |
-| Device creation | `GFSDK_Aftermath_DX12_Initialize` with flags 0 by default; `--aftermath-markers` adds markers and call stacks (0x40000001), `--aftermath-resources` resource tracking (0x2, names the resource at a page fault), `--aftermath-shader-info` shader debug info (0x8). Shader debug info and resource tracking took boot w181 from about 28 to 45 GB working set by present 937 (84,000 pipelines). The D3D12 debug layer makes it fail (`FAIL_D3DDebugLayerNotCompatible`): dumps still come, without those |
+| Device creation | `GFSDK_Aftermath_DX12_Initialize` with flags 0 by default; `--aftermath-markers` adds markers and call stacks (0x40000001), `--aftermath-resources` resource tracking (0x2, names the resource at a page fault), `--aftermath-shader-info` shader debug info (0x8). Shader debug info and resource tracking took one boot from about 28 to 45 GB working set by present 937 (84,000 pipelines). The D3D12 debug layer makes it fail (`FAIL_D3DDebugLayerNotCompatible`): dumps still come, without those |
 | Pipeline creation | each shader's `GFSDK_Aftermath_GetShaderHash` over its DXIL is noted with the pipeline |
 | GPU fault | `crash-<time>.nv-gpudmp`, `shader-<id>.nvdbg` per shader the GPU ran (with `--aftermath-shader-info`), `shaders-<time>.tsv` (hash, stage, pipeline, programs); the log gets `[aftermath] crash dump:` with the device status, the faulting GPU VA and the resource there, the active shaders named by our pipelines, and each context's last marker |
 | Device loss | at the first sign (fence, present, debug layer, texture upload), and at a fault in the process once the device is gone (the game's int3 ends the process before the 3 s): `[aftermath] at <sign>: device status, crash dump status`, the `GetPageFaultInformation` result and address, then up to 15 s waiting for the dump, and `[aftermath] crash dump status ...` with the outcome (`NotStarted`: the driver reported no GPU fault) |
@@ -225,6 +286,7 @@ buffer's address and size) and makes `GetPageFaultInformation` answer; `--afterm
 
 Open the dump in Nsight Graphics (File > Open, `.nv-gpudmp`). Add the dump folder to its shader debug info search
 paths (Tools > Options) so it finds the `.nvdbg` files; the shaders then show at the faulting instruction.
+
 ## Stability report
 
 Every fault of the picture found so far had one shape: the port read or wrote title data at another time, or through
@@ -290,61 +352,39 @@ The thresholds come from three boots at the Move around prompt, where hair, clot
 two good ones had at most 163 hot blocks in a pair, the one with the flickering picture (a clamp fault) had more than
 250 in 24 of its 35 pairs and up to 2,190.
 
+## Which option for which question
+
+Loader options that add diagnostics; all are off by default. "Cost" says what the option does to the run.
+
+| Question | Option | What it logs | Cost |
+|---|---|---|---|
+| Where does the CPU side of a frame go? | `--frame-log <n>` | `[frame] present N`: game time (our submit path, texture refresh, waits for a list's previous run, depth-twin preludes, descriptor mirroring, GC pauses) and present time, for every n-th frame and every frame over 250 ms | none |
+| Where does the GPU time go? | `--gpu-timings`, `--gpu-timings-pipelines` | per queue the busy time per frame and the top passes; a pass is a run of work between render-target changes, named by its first pipeline; the loader's own passes are `loader:<what>`; with `-pipelines` a timestamp at every pipeline change | a timestamp query per pass |
+| What is the frame without any GPU work? | `--no-draws` | nothing new: every pipeline stays a stand-in, the picture is black, and the frame log shows the game's own CPU and our shims | no picture |
+| Which game or loader code is hot? | `--cpu-sample <ms>[:<s>]` | every s seconds a table of where up to 8 game threads were: `game` (`fn 0xRVA`), `ours` (shim and method), system DLLs, blocked waits | a suspend per sample |
+| Which managed code is hot? | `--profile-managed <start>[:<s>]` | `<log>.managed.nettrace` (an EventPipe session on itself) and a `.threads.tsv`; `fivestar profile summary <trace>` prints methods per thread class and allocation ticks | small |
+| What do the threads do now and then? | `--sample-threads <s>`, `--profile-threads` | calls per shim, the counters of every subsystem, memory, every thread's stack; with `--profile-threads` the busiest functions | the profile burst slows the game for seconds |
+| Which operation does a stalled queue hang in? | `--d3d12-breadcrumbs` | a marker before every draw and dispatch; a stall names the kind, counts, pipeline and root-table offsets ([d3d12x-shim.md](d3d12x-shim.md#queue-progress)) | a marker per operation |
+| Who removed the device? | `--d3dkmt-watch`, `--d3d12-dred`, `--aftermath` | `[d3dkmt]` failing graphics kernel calls and device states; DRED's breadcrumbs and page fault; Aftermath dumps ([below](#aftermath)) | a jump per kernel call; Aftermath as chosen |
+| What did one frame's passes draw? | `--dump-frame <n\|world[+n]\|Ns>` | every target and UAV texture at least 480 wide as a PNG where a pass stops writing it, named by order and pass (HDR exposed, normals and depth mapped) | readback memory for one frame |
+| Which pass breaks one target? | `--d3d12-watch-target WxH:format` | the targets of that shape read back after every pass that renders into them, in the frame after a captured present | 16 readbacks a frame |
+| What does a present look like in PIX? | `--pix-capture <n,...>` | `<dir>\present-N.wpix` from present N-1 to N; needs PIX installed | one captured frame each |
+| What does one compute dispatch read and write? | `--capture-dispatch <text>[@n\|@pN[:n]]` | the dispatch with its tables and every resource they reach, for `fivestar shader replay` ([shader-commands.md](shader-commands.md#dispatch-replay)) | copies around one dispatch |
+| What do a program's loads and outputs hold? | `--probe-pipeline <text,...>` | per mesh group the output counts and vertex 0; per pixel or compute wave the result; failed range checks, unmapped pages and null records, summed at captured presents | those programs are made anew |
+| Which inputs hold NaN or Inf? | `--d3d12-nan-scan <text>`, `--d3d12-nan-scan-dwords <o>:<n>` | the float textures, buffers and constant buffers of matching draws, searched after the list finished | readbacks; can stall the GPU |
+| What do the table records of a draw resolve to? | `--trace-views <text,...>` | `[view trace]`: each record's console range or desktop view | none on the GPU |
+| Are our copies of title data current? | `--snapshot-self-check <n>[,<text>...]` | mirrored descriptor records, user-data blocks and resolved addresses compared with title memory at the work and at submission; the indirect records the clamp ran empty | CPU compares for one work in n |
+| Do the bound views still exist? | `--check-view-liveness` | `[view liveness]`: released resources, a UAV in an SRV range, a texture view behind a buffer record | a lookup per record per draw |
+| Which operation reaches GPU address 0? | `--check-null-addresses` | the first 8 of each kind of root view, indirect buffer, bottom-of-pipe write or copy that would reach a null address or read past its buffer; they are dropped | none |
+| What does the game read from its exposure targets? | `--trace-exposure <n>` | `[exposure] present N`: the first floats of each one-row target it maps | none |
+| Who reads and writes which game memory? | `--memory-census <file>`, `--memory-census-guards <n>` | per 64 KiB block the CPU, GPU and DirectStorage reads and writes ([physical-memory.md](physical-memory.md#memory-census)) | one guarded page in n |
+| Why does the game think it hangs? | `--watch-hang` | the game's main state, loading-screen flags and heartbeat; every thread's stack while the heartbeat stands still ([above](#hang-watchdog)) | waits go through shims: not for frame-time runs |
+| What do the Bink movies do? | `--watch-movies` | each movie's state as it changes and its frame every 5 s | none |
+| Is the transient pool intact? | `--watch-transient`, `--trace-pool-stores` | the first corrupted node list; programs' stores into the pool ([above](#transient-pool-watch)) | traced programs are made anew |
+
 ## Unknown
 
 - Aftermath: the summary's struct offsets are those of SDK 2026.3 (API version 0x21B); a release that reorders them
   garbles that log line, not the dump.
 - Whether ntdll keeps honouring `PEB.NtGlobalFlag` set at the create-process event in later Windows releases (checked
   on Windows 11 build 26200).
-
-## Frozen PROLOGUE card
-
-After the intro the picture stays on a white card reading PROLOGUE. The game does not stall: it autosaves
-(`SARC0015`), plays the prologue's cutscene (`int_prolo_int_phone.bk2` on a phone) and gives control (the help box
-"Move around / Move the camera" is drawn over the card); a frame dump there holds a lit prison yard in the G-buffer
-and HDR targets (w301, `--dump-frame 600s`). The card is no movie either: `--watch-movies` shows the title movie
-closed a minute earlier. It is stale content: with `--clear-targets-each-frame` the picture is black (w302).
-
-The final composite (`PS_CompositeNMB` with `VS_PassthroughComposite`, into the 1280x720 R10G10B10A2 target) stops
-rasterizing. Its vertex program scales the quad vertices of vertex buffer 0, 0x38 bytes of float pairs at 0x1be0 past
-the 4 GiB line the game's graphics heap starts on. `--d3d12-trace-pipeline CompositeNMB --d3d12-probe-traced` in w303:
-the vertices read 1,1 / 1,0 / 0,1 and the draw runs 860,160 pixel shader invocations up to present 1500; at present
-1800 all but the first float are consecutive ids (0x451930, 0x451931, ...); from present 2800 the first float is
-overwritten too (0x2050d0f, 0x50c44, ...), the triangle has no area, the draw runs 0 pixel shader invocations and the
-target keeps the frame before. The same kind of index run just past a 4 GiB line faulted two world loads
-([loader.md](loader.md), `--watch-4g-lines`, which names the queue executions around each change). Held A presses
-that land in the cutscene skip it: the game then shows a loading spinner (w280).
-
-The writer was a translation fault, fixed in the translator. No CPU thread wrote there: hardware write breakpoints on
-the heap's start (`--break-line-writes`, w318) logged the game's own init writes and nothing for 39 later changes of
-the watched bytes. With `--d3d12-breadcrumbs` the watch counts the pipelines with an operation around each change:
-`cascadeshadows_classify~CS_WriteRasterClassificationResults` was the only one in all 256 windows (w319). That
-program appends dwords of `mask << 16 | id` (`v_or3_b32 v37, v2, v1, v3` after two shifts) to 25 lists through the
-V# in `s[12:15]`, and its prefix-sum loop has `s_mov_b32 s11, s8` at a loop head reached only from the back edge.
-`s8` held a lane mask earlier in emission order, so the move was translated as a wave64 mask move, which also wrote
-`s12` (the mask's high lanes): the low dword of the list buffer's base. The lists then went to
-`base_hi:0 + 4 * index`, the start of the heap. On wave64 `s_mov_b32`, the `_b32` logic operations, `s_cselect_b32`
-and `s_bcnt1_i32_b32` are now integer operations of one dword (`SaluEmitter.TryMoveMask`, `ScalarLogicEmitter`).
-With the fix w321 logs no id run in 780 s, the composite draws 860,160 and then 921,600 pixels after present 2800
-with its vertices intact, and the captures show the credits and the prison yard, though with the lighting faults
-that remain.
-
-## Pool page watch
-
-`--watch-pool-pages` (`PoolPageWatch`) looks for the GPU write that corrupts the game's small-block pools (the pool
-free at 0x14540abb0 and the allocation at 0x144dac530 fault on a garbage header). Their 16 KiB pages live in the
-1.1 GiB coherent graphics heap (XMemVirtualAlloc protect 0x22004) next to GPU data, so a GPU write out of range lands
-there. Header (`PoolPageHeader`): the first qword packs the first free block's offset (low dword), a block count
-(bits 32 to 47) and a counter each compare-exchange moves on by one (bits 48 to 63); +8 and +16 link the page into
-its pool's lists, +34 flags the partial list, and each free block's first dword is the next one's offset.
-
-Every 2 s a thread scans the coherent heaps at a 16 KiB stride for headers that read as one; a page counts once its
-counter was seen moving. Every 100 ms it reads each page's header and the first free block's next-offset, through
-ReadProcessMemory (a plain load faulted when the game freed an allocation between two scans). The pools themselves are
-learned from the pages' list links (pool + 104) and their current page (+144) must stay 0 or a page. A change the
-allocator cannot make (offsets outside the page, the counter not moved forward by 1 to 4,096) read the same twice is
-logged with the page, its first 64 bytes and, per queue, the executions retired since the last check (their last
-pipeline, and their dispatches with `--d3d12-breadcrumbs`). Cost: the scan reads 64 bytes of each of the heap's 73,000
-pages (well under a millisecond of reads every 2 s); a check makes one or two ReadProcessMemory calls per watched page (up to 16,384) on its own
-thread, with no GPU work and nothing on the submitting thread. A write between two checks is caught with the
-executions of that window, not the exact dispatch; breadcrumbs narrow it.

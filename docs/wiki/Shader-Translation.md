@@ -2,7 +2,7 @@
 
 The game ships its GPU programs only as native AMD RDNA (gfx10) machine code. The DXIL inside each shader record has
 its bitcode removed, so the PC driver cannot compile it. The translator turns the machine code into HLSL, which
-`dxc` compiles to DXIL for any PC GPU.
+our DXIL backend (`dxc` as fallback) compiles for any PC GPU, when the game first uses a program.
 
 ```mermaid
 flowchart TD
@@ -15,7 +15,7 @@ flowchart TD
   decode --> translate["translate"]
   dxbc -.->|"signatures"| translate
   translate --> hlsl["HLSL"]
-  hlsl --> dxc["dxc"]
+  hlsl --> dxc["DXIL backend, dxc as fallback"]
   dxc --> dxil["DXIL, shader model 6.7"]
   dxil --> variants["variants.json: the form each GPU runs"]
   dxil --> pso["pipeline checks on a GPU"]
@@ -40,9 +40,9 @@ flowchart TD
 
 | Stage | Programs | Notes |
 |---|---|---|
-| Pixel | 12,049 | helper lanes included in wave operations (Shader Model 6.7) |
-| Vertex | 2,191 | the driver's fetch shader becomes vertex inputs |
-| Compute | 2,684 | |
+| Pixel | 12,067 | helper lanes included in wave operations (Shader Model 6.7) |
+| Vertex | 2,192 | the driver's fetch shader becomes vertex inputs |
+| Compute | 2,689 | |
 | Mesh (NGG) | 8,765 | two phases so output counts are set before any output write; 46 exceed PC's 32 KB output limit and run as compute plus a vertex-pulling vertex shader, a path every mesh program can take on GPUs without mesh shaders |
 | Geometry | 195 | legacy geometry shader with on-chip output; the embedded copy shader runs as a function per emitted vertex |
 

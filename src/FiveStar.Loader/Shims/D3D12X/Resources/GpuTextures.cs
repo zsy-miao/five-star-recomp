@@ -114,7 +114,7 @@ internal sealed unsafe class GpuTextures : IDisposable
     /// <summary>The descriptor handles holding a view of each registered texture (<see cref="TextureViewHandles"/>).</summary>
     public TextureViewHandles Views { get; } = new();
 
-    /// <summary>The shared heaps of placed read-only textures (<c>--placed-textures</c>).</summary>
+    /// <summary>The shared heaps of placed read-only textures.</summary>
     public PlacedTextureHeaps Placed { get; } = new();
 
     /// <summary>
@@ -192,7 +192,7 @@ internal sealed unsafe class GpuTextures : IDisposable
         var texture = Register(address, description, desktop, desc.Format, ShaderResourceState, false);
         ComObject.Release(desktop);
 
-        // Counted as over unmapped memory (the summary; --retire-unmapped-textures retires it if it stays so).
+        // Counted as over unmapped memory (the summary; retired once no view record names it).
         if (charge > 0)
         {
             texture.UnmappedCharge = charge;
@@ -396,9 +396,8 @@ internal sealed unsafe class GpuTextures : IDisposable
     /// A texture made for a view is placed inside a read-only one that starts before <paramref name="address"/> and whose
     /// views are held: the game gave that one's large levels up (it streams them out and packs the next texture there),
     /// so it keeps the levels before the address in a smaller texture, which its views are written over when it is
-    /// released (<see cref="ReleasedTextureViews"/>). The new one used to retire it and its views went null: w180's
-    /// albedo read 0 where w182, keeping every overlapped texture whole (--stale-in-first-page), drew the materials
-    /// at 20 GiB of video memory.
+    /// released (<see cref="ReleasedTextureViews"/>). The new one used to retire it and its views went null: the
+    /// albedo read 0.
     /// </summary>
     private void Shrink(nint device, ulong address)
     {
@@ -974,7 +973,7 @@ internal sealed unsafe class GpuTextures : IDisposable
     }
 
     /// <summary>
-    /// A read-only single-sample texture placed in a shared heap with <c>--placed-textures</c> (<see cref="PlacedTextureHeaps"/>),
+    /// A read-only single-sample texture placed in a shared heap (<see cref="PlacedTextureHeaps"/>),
     /// else (or when placing fails) a committed one.
     /// </summary>
     private int CreateTexture(nint device, ResourceDescription* description, int state, void* clear, bool readOnly, out nint resource)

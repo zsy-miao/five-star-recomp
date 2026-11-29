@@ -76,8 +76,7 @@ the logical processors):
 minutes of a cold boot, 32,000 more still queued), while a scene draws with few of them. So by default a pipeline the
 disk cache lacks is not built at creation: the game gets a stand-in at once, and the build is queued when a command
 list first sets the stand-in (SetPipelineState or a Reset with an initial pipeline). Pipelines an earlier boot used
-(the journal, [Warm-up](#warm-up)) are queued at creation instead, so they are ready by the time the game draws.
-`--eager-pipelines` builds every one at creation, as before. The sample summary counts the stand-ins deferred to first
+(the journal, [Warm-up](#warm-up)) are queued at creation instead, so they are ready by the time the game draws. The sample summary counts the stand-ins deferred to first
 use and how many of them were used.
 
 A stand-in is our own `ID3D12PipelineState` (`StandInPipelineObject`): a vtable, the desktop pipeline once built
@@ -106,79 +105,46 @@ Memory while builds wait (a cold story load queues thousands):
 |---|---|
 | Queued stream | keeps its subobjects and references the programs' DXIL; the native copy the driver reads is made for the cache lookup and again for the build, and freed while the stream waits in the queue (`DesktopStream.Release`) |
 | DXIL | `TranslatedProgramLibrary` keeps the most recently used programs up to 1 GiB and reads older ones again; rectangle-list recipes keep program names, not DXIL. A program's DXIL is native memory (`ProgramCode`), read from its file without a managed copy and freed by the finalizer once no library, recipe or pipeline stream holds the program; a stream points at it for pipeline creation instead of copying it. As managed arrays the ~475 MB sat on the large object heap, which the GC compacts with every thread stopped |
-| Build start | waits for the memory the compile is expected to take (`CompileBudget`, below), since one driver compile can take gigabytes; also the concurrency rule below |
+| Build start | waits for the memory the compile is expected to take (`CompileBudget`, below) |
 
-**Memory.** The story load asks for about 29,000 pipelines the warm cache did not hold (15,000 by 210 s, 14,000 more
-at 870 s); 16 build threads compiling them took the loader from 19 to 74 GB private on a 64 GB machine, and at 978 s
-the commit charge reached the commit limit (129.1 of 129.2 GB) and the process ended without a record. So a build
-thread starts a build only while the machine has 8 GB of commit and 4 GB of physical memory available plus 2 GB of
-each for every compile running, the new one included (`WarmMemoryGuard.RoomForBuild`, polled every 2 s): during the
-load that leaves one to a few compiles instead of 16. Commit counts with the growth Windows can still give the page
+**Memory.** A build thread starts a build only while the machine has 8 GB of commit and 4 GB of physical memory available plus 2 GB of
+each for every compile running, the new one included (`WarmMemoryGuard.RoomForBuild`, polled every 2 s).
+Commit counts with the growth Windows can still give the page
 files (PageFileGrowth): to the configured maximum, or three times the physical memory for a system-managed page
-file, within the free space of its drive less 16 GB. On a machine whose system-managed page file had shrunk to a
-82.6 GB limit, the limit alone parked 15 build threads while 16 to 28 GB of physical memory was free. 
+file, within the free space of its drive less 16 GB.
 
-**Compile budget.** That 2 GB per compile was far too little: the NVIDIA compiler grows a doubling arena per
-pipeline (1, 2, 4, 8 GB, [debugging.md](debugging.md#memory-map)), and six mesh-shader pipelines of 1 to 3 MB of DXIL
-admitted together at 100 s took the loader from 26 to 60 GB private by 165 s and the machine to its commit limit. A
-compile now also waits, on its build thread, until free physical memory and commit cover the reserves (physical: 4 GB plus half the game's RAM-backed growth over the last minute, at most 8 GB in all; commit: 8 GB of the system commit left now, without the growth Windows could still give the page file, which kept the check from ever refusing in boot w35 until its device was removed at 77.4 of 79.4 GB committed; an urgent compile, a stand-in the game shows, needs only the 4 GB floor and its own estimate: boot w21 held build threads 236 s in all by 175 s with 11 to 15 GB free behind a reserve of up to 10 GB and one running compile's 7 GB estimate),
-its estimate (2,816 bytes per byte of DXIL, 0.5 to 16 GB: the plain superstep form of one foliage mesh pipeline, 13 MB of DXIL, took about 20 GB of nvgpucomp64 arenas by itself; with the superstep carry it is 2.75 MB and took 6.4 GB; on AMD adapters, PCI vendor 0x1002, the estimate is 4 GB per MB plus 2 GB per MB squared, at most 48 GB: issue #19 measured one program alone at 1.0, 4.9, 17.2 and over 30 GB for 0.48, 1.5, 2.9 and 5.0 MB of DXIL on an RX 7800 XT; a compile whose estimate and the 4 GB floor pass the machine's physical memory is never admitted: its pipeline stays a stand-in, logged once and recorded with the vendor and driver version in `unbuildable.txt` in the pipeline cache folder, and no build thread waits for it; with `--host-pipelines` (off by default) a compile of more than 2 MB of DXIL runs first in a child process, `fivestar-loader --pipeline-host` (`PipelineHost`), which a job object holds to the free memory less the floor (at most 24 GB, 48 GB on AMD) and which is ended after 10 minutes: one that passes a limit stays a stand-in and is recorded like an unbuildable one, one that builds leaves the pipeline in the driver's disk cache, which the loader's own create of it then reads, since the host is the same executable (on an RTX 4090 the 2.75 MB foliage pipeline took 191 s in one process and 0.06 s in the next; loading it in a new process from its `GetCachedBlob` still took 95 s and 6.8 GB, so the host returns no blob); fitted on the private peaks of 101 compiles measured in a boot: alone at most 0.40 GB, with others running at most 4.70 GB and 2.69 GB per MB) and what the running compiles are still reserved: their whole estimates for their first 30 s, then the process's RAM-backed growth since each started, between a quarter of its estimate and the whole (in boot w32 one 2 MB compile kept 7.5 GB reserved for minutes while the process grew 4 GB, and nothing else started) (`CompileBudget`; a build thread with a creation no command list waits for gives it back to the queue rather than wait in the budget, and the build queues check only the machine's reserves, not a share per thread, which in w32 held 7 of 16 threads off 1,827 urgent creations; their growth so far used to be subtracted, but that was mostly textures and their video-memory mapping, so in boot w11b seven compiles ran at once and the working set rose by 20 GB in 30 s). Compiles of less than 256 KB of
-DXIL never wait, so a small compute pipeline made on the game's thread is not held up. While an urgent compile (a
-pipeline a command list has set, or one made on a game thread) waits, no other starts, and only half the build threads
-take creations no command list waits for. Among the urgent ones, the build whose stand-in the game misses most goes first: skipped in the most frames, then the most draws and dispatches skipped (`StandInUse`), so what is drawn every frame is built before what was drawn once (a cold boot after a translator change queued about 1,500 behind about 85,000 stand-ins). Two ceilings bound the loader itself: at most `--max-driver-compiles`
-(by default one per 5 GB of RAM, 2 to 12: 12 on a 64 GB machine, 6 on 32 GB, 3 on 16 GB, whose page file cannot be counted on for the arenas' commit; a safety ceiling: a cap of 4 refused 1,660 compiles by 154 s in boot w33 and one of 6 refused 6,486 by 493 s in w35, while free memory refused 291 and 845) compiles of 256 KB of DXIL or more at once, and none starts while private bytes, the running ones' remaining
-estimates and its own would pass `--compile-ceiling` (none by default: free memory decides); one always may when none runs. Compiles of more than 2 MB of DXIL run together only while their reservations stay within half of the free memory past the reserve (one at a time before, which refused 1,981 compiles by 493 s in boot w35), and while the game loads (its loading-screen flag is set, or the boot is younger than 120 s) waits unless a command list or a game thread waits for it: w18's spike was a 9 MB compute superstep form compiling for a minute at the story load, and in w19 two 2.8 MB foliage pipelines ran side by side from 47 s and neither finished by 245 s (one alone took 93 s). Private bytes count the
-compile host's and leave out the loader's write-combined memory (the driver's system-memory pools grew by 20 GB after
-the story load and held compiles to one at a time), and program work waits for the same ceiling, so `--warm-pipelines` runs bounded too (a 4-job warm-up
-took free memory from 43 to 7 GB in 2 minutes). A cold boot to 450 s
-reached 40 GB private, 8 GB of it from the 7 compiles that started at the story load. At a warm boot the journal's creations held the budget (build threads
-waited 137 s in it in all) while the game's first uses queued behind them. The sample summary names the
-driver compiles running (pipeline, MB of DXIL, age) and counts those waiting. A pipeline with 4 MiB of DXIL or more goes to a thread of its own
-that also waits for 40 GB of commit, so it never holds up the others; until then its draws stay skipped. The sample summary counts the
-queued builds and the threads waiting for memory.
+**Compile budget** (`CompileBudget`). A driver compile grows a doubling arena per pipeline (1, 2, 4, 8 GB,
+[debugging.md](debugging.md#memory-map)), so several large ones admitted together take the machine to its commit
+limit. A compile of 256 KB of DXIL or more therefore waits on its build thread until all of these hold; smaller ones
+never wait.
+
+| Check | Rule |
+|---|---|
+| Physical memory | 4 GB free plus half the game's RAM-backed growth over the last minute (at most 8 GB in all) |
+| Commit | 8 GB of the system commit left now, not counting what the page file could still grow |
+| Its own estimate | 2,816 bytes per byte of DXIL, 0.5 to 16 GB; on AMD adapters 4 GB per MB plus 2 GB per MB squared, at most 48 GB |
+| Running compiles | their whole estimates for their first 30 s, then the process's growth since each started, between a quarter of its estimate and the whole |
+| `--max-driver-compiles` | at most this many at once: by default one per 5 GB of RAM, 2 to 12 |
+| `--compile-ceiling` | none starts while private bytes, the running estimates and its own would pass it (default: none) |
+| More than 2 MB of DXIL | together only while their reservations stay within half of the free memory past the reserve; while the game loads, only when a command list or a game thread waits for it |
+| 4 MiB of DXIL or more | a thread of its own, which also waits for 40 GB of commit |
+
+| Case | What happens |
+|---|---|
+| An urgent compile (a pipeline a command list has set, or one made on a game thread) | needs only the 4 GB floor and its own estimate; while it waits no other starts, and only half the build threads take creations nobody waits for |
+| Several urgent ones | the stand-in the game misses most goes first: skipped in the most frames, then the most skipped draws (`StandInUse`) |
+| An estimate past the machine's physical memory | never admitted: the pipeline stays a stand-in, logged once and recorded with vendor and driver version in `unbuildable.txt` in the pipeline cache folder |
+| `--host-pipelines` and more than 2 MB of DXIL | compiled first in a child process (`fivestar-loader --pipeline-host`, `PipelineHost`) that a job object holds to the free memory less the floor (at most 24 GB, 48 GB on AMD) for at most 10 minutes; past a limit it is recorded like an unbuildable one, else the loader's own create reads the pipeline from the driver's disk cache |
+| No compile runs | one always may start |
+
+Private bytes count the compile host's and leave out the loader's write-combined memory. Program work waits for the
+same ceiling, so `--warm-pipelines` runs bounded too. The sample summary names the driver compiles running (pipeline,
+MB of DXIL, age) and counts the queued builds and the threads waiting for memory.
 
 ### Programs on demand
 
-As console emulators do, the loader translates and compiles a program when a pipeline first needs it, so a boot needs
-no up-front translation (`fivestar shader translate`, about 2 hours and 36 dxc CPU-hours for all 25,908 programs).
-`OnDemandPrograms` is the program library: a program comes from `--translated-dir` when given and there, else from the
-program cache, else it is made. Code: `OnDemandPrograms`, `ProgramProducer`, `ProgramWorkers`, `OnDemandStart`.
-
-```mermaid
-flowchart LR
-  create["creation (any slot)"] --> have{"every program in the translation or the program cache?"}
-  have -->|"yes"| usual["as before: disk cache, or build (stand-in after 1 s)"]
-  have -->|"no"| stand["stand-in; start now (journal pipeline, --eager-pipelines) or on first use"]
-  stand --> make["worker: translate, pick the form, compile in-process"]
-  make --> file["program cache: name.dxil"]
-  file --> build["recipe and build as before"]
-```
-
-| Item | Rule |
-|---|---|
-| Making a program | `CorpusTranslator.TranslateFile` with the default translator choices; the form the adapter runs is picked as with `variants.json` (native, wave32 variant, mesh superstep form) and only that one is compiled. A mesh fallback is not compiled: pipelines cannot run it |
-| Compiler | `--shader-backend dxil` (the default): the [DXIL backend](dxil-backend.md) (`DxilBackendCompiler`), each container checked by dxil.dll's validator; a program it cannot lower or the validator rejects goes to dxc, and the summary counts both (`DXIL backend N, dxc M (U not lowered, I rejected by validation)`). The backend runs in a compile host, the loader itself started as `fivestar-loader --compile-host [dxil.dll]` with server GC (`CompileHost`): in the loader process its allocations paused the game's threads (81 s of GC pauses in the slow frames of a cold boot, against 1.5 s with dxc), and a compiler crash no longer ends the game. The host makes programs whole: it translates the program, picks the adapter's form and compiles it, and sends back only the source of a form the backend did not take, which the loader compiles with dxc; so the translator's allocations stay out of the loader too. The host compiles at most three sources of 2,000,000 characters or more at a time (16 at once took it to 8 to 12 GB) and compacts its heap when it goes idle above 4 GB. A host that ends is started again at the next request, the requests it held go to dxc; a request not answered in 120 s goes to dxc (the slowest program took 37 s), and a host that answered nothing meanwhile is wedged and is ended; when none starts the backend runs in the loader. A small program compiled at start brings the host up before a game thread needs it. The summary adds `compile host: N started, E ended, G GB private`. `--shader-backend dxc`: dxc alone, in the loader |
-| dxc | `DxcLibraryCompiler`: the DXC API of `dxcompiler.dll` (IDxcCompiler3) in the loader process, with `dxil.dll` loaded first so the DXIL is signed, and the arguments of dxc.exe, so the DXIL (and the disk cache key) is the one `translate` writes. Vertex, mesh and geometry programs compile with `-Gis` (no fast-math reassociation or contraction), so two passes computing the same position round it the same (a depth prepass and an EQUAL test; SharpEmu marks such operations precise, facts only); the DXIL backend writes no fast-math flags at all. Found from `--dxc`, `FIVESTAR_DXC`, beside the loader, then the Windows SDK; without it programs are not made on demand |
-| -Od (dxc) | for sources over 2,500,000 characters, and for sources whose -O3 compile timed out or took 180 s or more in a `compile-times.tsv` (of `--translated-dir` and the program cache's own); an in-process compile cannot be stopped, so there is no time limit |
-| Threads | `--shader-jobs` (default half the logical processors with the backend, whose workers wait for the compile host about 80% of the time: offline, 8 workers made 21 to 23 programs/s and 16 made 27; a quarter with dxc) and one more for sources of 2,000,000 characters or more, so a compile of minutes holds up nothing else. Work a command list waits for goes before prefetched work, and only half the threads take prefetched work: a warm boot's journal queues a thousand programs or more at once. A thread waits for memory before it takes work, so urgent work queued meanwhile is taken first. Work starts only while the reserves and 512 MB per running program are free (`WarmMemoryGuard.RoomForPrograms`; the heavy thread `RoomForHeavyBuild`): the largest tiled-lighting program peaks at 175 MB in a whole `fivestar shader dxil` process. Counting a driver build's 2 GB each kept 11 to 15 of 16 threads waiting in boot w36 while 3,000 programs were queued |
-| Prefetch | at device creation the programs of the journal's pipelines are queued in first-use order |
-| Priority | the first time a command list sets a stand-in, its programs and its queued creation become urgent (StandInPipelines.Promote, PipelineBuildQueue.Promote): they go before the journal's pipelines and every prefetched program. Before, a journal pipeline's stand-in kept the prefetch priority when the game used it, and at the story load programs were ready after 238 s on average. Among urgent programs, those whose stand-ins the frames skip most go first (`ProgramJob.Score`, the highest `StandInUse.Score` of the stand-ins waiting, read when a worker picks), as the pipeline creations do. In boot w36 the urgent queue was first come, first served: the tiled-lighting and composite passes, skipped every present from 92 s, got their pipelines at 380 to 440 s for about 3 s of work each (translation under 1 s, DXIL 0.3 to 1.4 s, driver 1 to 8 s) |
-| Small compute | a compute pipeline whose shader container is 16 KB or less (the culling chain's argument initialisers) waits up to 250 ms at its first use, its queued creation run on the game's thread when memory allows, so it is rarely a stand-in: a skipped initialiser leaves its consumers stale counters. Programs it lacks are translated and compiled at that first use on a task of their own, and the creation then runs on another (a small program takes milliseconds; the workers' queue took a minute or more during the story load), unless a worker already runs them or they are heavy; the game's thread waits for either only until its budget ends, then keeps the stand-in while both finish (on a 15.6 GB machine making them inline held game threads 5.3 s in one stall, #13); it is never left sleeping on programs being made elsewhere, never runs its creation while other compiles wait in the compile budget, nor one the budget has no room for (it goes back to the build threads, urgent, and the stand-in stays: in boot w12b a game thread waited in the budget until the hang watchdog ended the game), and all game threads share a first-use budget (FirstUseBudget: 0.25 s per second, at most 1 s), past which a first use keeps its stand-in; inline making takes 0.25 to 0.5 s per program under load, and waiting held the game's Subrender workers 250 ms per stand-in, past the game's 30 s hang watchdog ([debugging.md](debugging.md#hang-watchdog)). The summary counts them (small compute pipelines made at first use, those with programs made inline, and those not waited for) |
-| Small graphics | a graphics pipeline whose programs total 32 KB or less (full-screen clears and blits, the Scaleform UI shaders) gets the same first-use build: in boot w115 the UI target's VS_Clear + PS_Clear pair was created behind 2,620 queued builds, its clear draws were skipped and the UI's frames piled up (two credit cards overlaid). Their programs, when made on demand, are made at that first use too (32 KB of console shaders or less). |
-| Essential | clears, blits and the Scaleform UI programs (VS_Clear, PS_Clear*, VS_Blit*, PS_Blit*, sgd2 F* and V*; EssentialPipelines) are made at their first use whatever the budgets: the game's thread waits up to 10 s, the hang watchdog paused, its programs made inline or by the workers and its build started even while other compiles wait (a tiny one never waits in the compile budget). The summary counts them (clears, blits and UI pipelines made at first use, those not within 10 s) and lists the most skipped pipelines with how each comes (built at creation, at first use, programs on demand, held) |
-| Lighting | the cascade shadow casters (every `*_CascadeShadows_*` program: the ped casters, PedTransformPreSkinD, were stand-ins at their first use around present 1065 in w459 while the draw casters waited), shadow masks, tiled lighting, TL_PS, average luminance, exposure, bloom and tone map (`EssentialPipelines.Lighting`) wait at their first use as with `--wait-pipelines` (up to 60 s, the hang watchdog paused), so no frame lights with part of the chain: boot w120 washed out with the main cascade shadow draw a stand-in, w119 with it built did not. `--no-lighting-waits` skips them while stand-ins, as before. The summary counts them (lighting pipelines waited for at first use, those not within 60 s) |
-| One-shot passes | the ped decoration bake (BakeDecorations) and the runtime BC compressors (texturecompression~) wait at their first use as the lighting chain does, even with `--no-lighting-waits`, and are counted with it: the game runs them once and keeps the result, so skipped work is lost for the boot (w454 first used a bake pipeline unbuilt at present 724; w452 skipped 10 dispatches of CS_CompressBC7Mip0) |
-| Skipped work | the first 64 pipelines whose work a list skipped are logged by name (`--log-skips <name,...>` logs, past that, each first use while unbuilt and each skipped draw or dispatch of the stand-ins whose name holds one of these, the first 20 and every 500th, with the present: whether a one-shot pass ran while a stand-in); the summary counts the lists that ran work after a skipped dispatch or draw, with the most frequent names. With `--skip-compute-chains` (off by default) a skipped dispatch or ExecuteIndirect also skips every later one of its recording (counted: skipped after a skipped one of their list); it did not stop the story-load corruption and skipped thousands of dispatches |
-| Program cache | `--program-cache` (default `<work-dir>\program-cache`; `fivestar run` passes `<work>\program-cache`): `<identity>/<adapter>/<name>.dxil`. The identity hashes FiveStar.Shaders (or the loader when published as one file), the translator choices, the compiler (backend or dxc), the DXC files and arguments and the runtime headers, so a new translator or another `--shader-backend` starts a new folder. The adapter folder names the shader model, wave lane range, mesh tier and measured mesh wave (`-ms64`). A failure that would repeat (translator refusal, no form for the adapter, a source error from the compiler) is kept as `<name>.fail` and not retried with the same identity. Compiled programs are also kept by what they were compiled from, in `content/<aa>/<key>.dxil` beside the identity folders (`ProgramContentStore`): the key hashes the HLSL, the profile and optimization level, what the program reads from the runtime headers and the compiler (dxc's files, or the DXIL backend's sources: every source of FiveStar.Shaders but `Translation/`, hashed at build as the `CompilerSources` assembly metadata). A new translator starts a new identity folder, but each program it translates to the same HLSL is copied from the store instead of compiled, and its pipelines, keyed by DXIL, stay in the pipeline cache; only the programs whose HLSL changed compile again. The compile host and the loader share the store. What a program reads from the headers (`PreludeClosure`) is everything in them but function bodies (defines, structs, statics, globals, declarations; comments and blank lines left out) and the functions its text reaches by name, transitively, every overload of a name. A prelude change to a function a program does not reach leaves its key: the DXIL backend and dxc both compile it to the same bytes (on 52 sampled programs, an unused function added near the top and a changed `FmtLoad`: the 28 programs without a formatted load were byte-identical with both compilers, the 24 with one were not). Over the 47 prelude commits from 11-19 to 11-26 a mean 62% of those programs' keys moved (0% for 8 of them, 100% for 20 that changed a define, a global or another non-function line, or a function every program reaches), where before every change moved them all. With dxc as the compiler (`--shader-backend dxc`) its identity still holds the whole headers |
-| Rectangle lists | a geometry shader missing from `rect-gs/` is compiled into `<program cache>/rect-gs/` on the first rectangle-list draw |
-
-`--no-on-demand` turns this off (only `--translated-dir` provides programs). The sample summary adds
-`programs on demand: N asked for, M translated, of which R restored from the content store, C compiled, K found compiled, ready after A s on average and B s at
-most, F failed (count cause; ...), Q queued, R running, W waiting for memory`, and the stand-ins count those `with
-programs made on demand`.
-
-dxc compiles inside the loader, so a dxc crash ends the game; `fivestar shader translate` keeps dxc.exe (one
-process per compile, killed at its time limit) for the full run.
+The loader translates and compiles a program when a pipeline first needs it, in a compile host process, and keeps
+it in the program cache: [programs-on-demand.md](programs-on-demand.md).
 
 ### Linked producers
 
@@ -195,117 +161,13 @@ own threads. The summary of programs on demand counts the pairs that needed a li
 
 ### Disk cache
 
-The driver's own shader cache stores a compile only once it finishes, so a boot that ends before the largest
-programs are built compiles them again next time. `PipelineLibraryCache` keeps every built desktop pipeline in
-`ID3D12PipelineLibrary1` files in `--pipeline-cache <dir>` (default `<work-dir>\pipeline-cache`; `--no-pipeline-cache`
-turns it off).
-
-```mermaid
-flowchart LR
-  desc["game description"] --> stream["desktop stream + key"]
-  stream --> hit{"key in the cache?"}
-  hit -->|"yes"| load["LoadPipeline on the calling thread"]
-  hit -->|"no, or the driver refuses the load"| build["build thread (stand-in after 1 s)"]
-  build --> store["StorePipeline into this process's library"]
-  store --> file["written every minute or 2,048 pipelines, at the end of a timed-out run and at exit"]
-```
-
-| Item | Rule |
-|---|---|
-| Key (pipeline name) | the first 16 bytes of a SHA-256 over the stream: each subobject's type and payload, the DXIL itself in place of shader pointers, the input element count and the elements' semantic names and fields; the root signature is left out (the salt covers it). Everything the loader substitutes (renamed input elements, render-target and depth format substitutes, the program variant's DXIL) is in the stream, so in the key. The padding of the blend and depth-stencil descs is zeroed first (`StatePadding`): the game leaves stack bytes there, which gave one pipeline a new key on every boot |
-| Salt | SHA-256 of a format string and the serialized bindless root signature; files with another salt are deleted. The format string's number goes up whenever keys or streams change (now 2) |
-| Refusals | `LoadPipeline` compares the stream with the one the pipeline was stored with. A key the driver refuses is built anew and not offered to the driver again in that process. Mesh pipelines were all refused (debug-layer warning 972) until their stream named the topology type: the runtime keeps the mesh shader's output topology as the pipeline's, and a stream without the subobject reads as undefined. Translated mesh programs output triangles, so mesh streams carry `TRIANGLE` (checked on WARP by `D3D12XPipelineKeyTests`) |
-| Segment file `<utc time>-<pid>-<n>.psolib` | `FSPL`, u32 version 1, the 32-byte salt, u32 name count, u32 0, u64 library size, the 16-byte names, then the serialized library at a 256-byte boundary |
-| Opening | every segment is mapped read-only and its names indexed; a background thread gives the segments, newest first, to `CreatePipelineLibrary` (8 segments, 830 MB: 0.9 s) while the device is created. A pipeline whose segment is not open yet is built as if not cached. A segment the driver refuses (D3D12_ERROR_ADAPTER_NOT_FOUND, D3D12_ERROR_DRIVER_VERSION_MISMATCH, a damaged blob) is deleted |
-| New pipelines | go to an empty library of this process. At most 5 s after a pipeline is stored, after every 256 new ones and at exit it is sealed (a new empty library takes new ones at once), written to a segment file of its own through a `.tmp` file and a rename, and replaced by that file mapped read-only; no lock the game waits on is held while the driver serializes. A boot that is killed or crashes loses at most those few seconds of builds; once a minute it lost up to a minute's, thousands at a boot's start, and the next boot sat on a black screen building them again. Idle stretches write nothing, so segments come in bursts while the game builds |
-| Journaled pipelines not cached | at device creation the journal's pipelines whose programs are made are looked up in the cache (`JournalCoverage`); when some are missing one line says how many (the game builds them at first use, and the screen may stay black meanwhile), then every 30 s how many of them are built and cached, until none is left or nothing changes for 5 minutes. Those whose programs are not made yet are looked up at each line |
-| Size | past 32 GiB the oldest segments are deleted when the cache opens |
-| Other processes' segments | once a minute the folder is listed again and segments other processes wrote since are mapped and opened (`PipelineLibraryCache.Refresh`): a warm-up run beside the game hands its pipelines to the game within about two minutes, and the warm-up skips what the game built. A segment the process cannot use is passed over, not deleted |
-
-A build that finds its key in the cache when its thread takes it loads the pipeline instead: the game asks for the
-same desktop pipeline again (game pipelines that differ only in what the desktop form drops, such as the root
-signature) while the first build still waits in the queue.
-
-Processes never write each other's segments, so the game and the warm-up can share the folder, also at the same time
-([running.md](running.md#warm-up-in-the-background)). A cache hit is
-synchronous: the game gets the desktop pipeline itself, never a stand-in. The sample summary counts loads, stores and
-loads the driver refused.
+Built pipelines are kept in a disk cache keyed by their DXIL and state, so a later boot loads them instead of
+compiling: [pipeline-disk-cache.md](pipeline-disk-cache.md).
 
 ### Warm-up
 
-`fivestar-loader --warm-pipelines <shaders.rpf | cache blob> --shader-dir <fssm> [--translated-dir <dxil>]
-[--program-cache <dir>] [--pipeline-cache <dir>] [--warm-jobs N] [--warm-step K] [--warm-match text] [--warm-used-only]`
-runs no game. Programs come from the translation and the program cache, and those both lack are made on demand
-first, as in the game ([Programs on demand](#programs-on-demand)), so the game's next boot finds programs and
-pipelines ready. On the
-default adapter it first takes the pipelines earlier boots asked for (the journal, below) in the order the game first
-asked, then (unless `--warm-used-only`) reads the console pipeline cache ([pipeline-cache.md](pipeline-cache.md)) and
-turns every compute and graphics record into the description slots 67 and 57 would get, and builds each through the same factory as the game, on
-`--warm-jobs` threads (default 4), without a time limit. No build starts while less than 8 GB of commit is available; a pipeline with 4 MiB of DXIL or more is built alone on its own thread and only with 40 GB of commit available, else it is left out (logged) for a later run or the game: one ray-traced shadow program passed 30 GB in the NVIDIA driver. Compute pipelines go first, the
-largest code first. A pipeline whose key is cached is skipped, so a stopped run (Ctrl+C finishes the running builds
-and writes the cache) resumes; pipelines the driver refuses are listed in `warm-failures.txt` in the cache folder
-and not retried while their key stays the same. Builds over 20 s are named in the log; every 30 s it prints the
-counts. `--warm-step K` takes every K-th record, `--warm-match` only records with a program whose name contains the
-text. With `--d3d12-debug` the runtime's reason for each refused pipeline goes to the log. Its builds go through the same compile budget as a boot's, `--min-free-memory` and `--max-commit` end it (and its helper processes) as they end a boot, and with `--host-pipelines` its heavy compiles run in pipeline hosts, so a quiet-slot pre-build after a merge stays within memory: `fivestar-loader --warm-pipelines <shaders.rpf> --warm-used-only --shader-dir <fssm> --program-cache <dir> --pipeline-cache <dir> --warm-jobs 2 --host-pipelines --min-free-memory 6 --max-commit 100 --log warm.log`. `fivestar setup` runs it as the `pipeline-warm` step ([setup.md](setup.md)).
-
-**Processes.** `--warm-processes <n>` (default one per 16 GB of RAM, 1 to 4: 3 on a 64 GB machine) splits the warm-up
-over that many processes of the loader (`WarmShards`, `--warm-shard i/n`), each building every n-th pipeline into the
-same cache with its share of the threads and of `--max-driver-compiles`; their lines reach the log prefixed with their
-shard, and every 30 s a `warm-up shards` line gives the run's progress and the time left. One process admits one compile
-of more than 2 MB at a time, so the 4-thread warm-up of a 4,195-pipeline journal held at 0.8 pipelines a second (2,651
-refusals of that rule in 28 minutes, while its compiles grew private bytes by only 1.5 GB); n processes admit n. Pipelines
-of 4 MiB of DXIL or more are left to a last pass in the parent, one at a time, after the shards end. A shard ended by a
-memory limit or Ctrl+C leaves its pipelines to that pass or to a new run, which skips what the cache holds.
-
-**Modes.** The warm-up takes the boot's translation and pipeline modes from its own options, and a mode change
-leaves the cached pipelines unused: `--mesh-launch` gives mesh programs a payload (a new program-cache folder) and its
-pipelines an amplification stage (a new DXIL key). Boot w115 ran `--mesh-launch` on a cache warmed without it: 3,121
-programs were made on demand (none in w113 without it, on the same cache), ready after 58 s on average, and it skipped
-3.3 million draws and dispatches against w113's 1.4 million. Warm with the boot's exact modes before the
-first boot of a new mode:
-`fivestar-loader --warm-pipelines <shaders.rpf> --warm-used-only --shader-dir <fssm> --program-cache <dir> --pipeline-cache <dir> --mesh-launch --typed-image-views --skip-pipelines <the boot's list> --warm-jobs 2 --min-free-memory 6 --max-commit 100 --log warm.log`
-(with `fivestar run --warm`, put the same options after `--`).
-
-**The driver's own cache.** The driver keeps the machine code it compiles in a shader cache of its own, which appears
-to be shared by every executable and keyed on the shaders: a pipeline loaded from the disk cache is compiled again when
-that cache lacks it. `--warm-load-cached` loads each pipeline the disk cache holds instead of skipping it, which warms
-that cache: its shards loaded 7 to 14 a second each, the same pipelines loaded again went at 190 a second, and 286
-pipelines warmed that way loaded in under a second each time from builds that had never run (a new executable, the
-same one with a new timestamp, two commits). Boots after a warm-up with it (w497, w498) had no pipeline built a
-minute late; w407, without it, had 929. The gain is on a cold driver cache: an RTX 5090 tester (#64) emptied it before
-each of three 8-minute boots and the warmed one had 15% lower median frame time; on an already warm driver cache the
-flag changes nothing measurable. The driver keeps little (about 35 MiB after a boot), and the warm-up builds a few
-pipelines of the used set that a given run never asks for.
-
-Slot 86 streams and slot 55 derives are not in the console cache; the journal brings them to the warm-up.
-
-**Journal.** A boot appends every description whose pipeline a command list first sets (all five slots, derives
-included; with `--eager-pipelines` every description at creation) to `pipelines-used.bin` in the cache folder, once
-each, in first-use order across boots (`PipelineJournal`). A pipeline the disk cache answered is not seen at use, so it
-enters the journal on the first boot that has to build it (after a new translation). The idea of keeping the last
-run's pipelines and starting them during loading follows VIctory (THIRD_PARTY_NOTICES.md). A record
-holds the description with each shader as its 24-byte code-block prefix, not its translation, so it still names the
-pipeline after a new translation, which makes every cached pipeline stale (the DXIL is in the key). A vertex shader
-given as a container then takes its input signature from the extracted program of that prefix, the same ISG1. Each
-record is flushed at once, so a boot that crashes keeps what it asked for; a record cut off is dropped when the next
-boot opens the file. `--warm-step` and `--warm-match` apply to the journal's pipelines too.
-
-**Prebuild.** From device creation on, a boot builds every journal pipeline the disk cache lacks, in first-use
-order (`JournalPrebuild`, `--prebuild-jobs <n>` threads of below-normal priority; off by default until a boot A/B shows it helps without adding device removals: w64d ended at a commit charge of 82 of 79.4 GB with 12 compiles in flight, and testers have 16 GB machines): before, a
-journal pipeline was queued only when the game created it, just before its first use, so the world's G-buffer
-pipelines each cost a 20 to 60 s driver compile at the cutscene (w64e took over 10 minutes to reach the world). A
-prebuild never waits in the compile budget: one that may not start now is given back and tried again in a pass 30 s
-later, as is one whose programs or linked producer the boot's prefetch has not made yet; the prebuild ends after 20
-passes in a row that build nothing. The sample line counts what it built, found cached, gave back and refused. The
-idea follows VIctory, which starts the last run's pipelines at device creation (THIRD_PARTY_NOTICES.md).
-
-**Measured (RTX 4090, 64 GB, 4 jobs, driver cache partly warm).** Every 20th record (1,409 pipelines): 1,367 handled
-in 26 minutes, 981 built into 137 MB (about 140 KiB each), the rest refused by the runtime (E_INVALIDARG, the stage
-linkage errors under Unknown). Graphics pipelines with a mesh shader take 2 to 6.5 minutes each and dominate, so the
-full 28,164 take about 9 hours. Alone, the screen-probe compute programs take 73 to 109 s; the ray-traced shadow
-programs in the dispatch-loop form took over 500 s and more than 30 GB in the driver. A 180 s boot after an empty
-cache stores about 56,000 pipelines (the other 15,000 are still queued when it ends); the next boot loads them
-without stand-ins: no stand-in in its first 10 s (against 5,000 cold), 108 presents by then (115 cold).
+`--warm-pipelines` builds pipelines into the disk cache without the game, and the journal of the pipelines earlier
+boots used decides what is built first: [pipeline-disk-cache.md](pipeline-disk-cache.md#warm-up).
 
 ## Pipeline-state stream (slot 86)
 
@@ -486,3 +348,30 @@ unwrapped, so slot 55 receives the desktop pointer it registered.
   fan by the hardware table (type 5).
 - Which pipelines' programs read graphics user SGPRs 0 to 7 as their own; the command list fills them with SGPRs 8
   to 15 for mesh programs ([d3d12x-shim.md](d3d12x-shim.md#binding)).
+
+## Driver shader table
+
+NVIDIA's driver keeps the code of every shader a submitted list used in tables that cannot pass 512 MiB; when they
+cannot grow it removes the device inside ExecuteCommandLists, with no GPU fault. Two things keep the tables below
+that:
+
+| Mechanism | Does | Option |
+|---|---|---|
+| `BackgroundProcessing` | turns the driver's background recompiles off (`SetBackgroundProcessingMode`, DISABLE_BACKGROUND_WORK): their results share the tables and were a third of them. Windows refuses the mode without developer mode ([running.md](running.md#developer-mode)); the loader then warns and discards the driver's measurements every 2 s instead | `--driver-background-work` leaves them on |
+| `ShaderTableGuard` (NVIDIA only) | every 64 presents reads the larger table's size from the driver where its layout is known, else estimates it as 1.5 times the DXIL of the pipelines in use (doubled with the background work on) | `--no-shader-table-guard` |
+
+| Table size | The guard |
+|---|---|
+| 400 MiB | warns once |
+| 470 MiB, until below 440 again | pipelines no list has set yet stay stand-ins (never clears, blits, UI or lighting) |
+| 495 MiB | pipelines unused for a while are given up too (`PipelineEviction`), down to three quarters of the DXIL in use |
+
+On an estimate alone the guard only warns; the log line names its source.
+
+## Held pipelines
+
+`--skip-pipelines <text,...>` keeps pipelines whose programs' names hold one of the texts as stand-ins: never built or
+loaded, their draws skipped and logged once each. A text ending in `@superstep` holds only the mesh programs this
+adapter would run in the superstep form. Prologue boots hold
+`LinearDepthSkin,bvh_,rtdirectionalshadows,ScreenProbes_EvaluateRayRequests_RayBinning`: the linear-depth skinned
+passes alone cost several hundred milliseconds of GPU a frame.

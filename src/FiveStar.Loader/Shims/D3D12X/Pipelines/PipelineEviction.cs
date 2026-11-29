@@ -6,12 +6,12 @@ using FiveStar.Loader.Diagnostics;
 namespace FiveStar.Loader.Shims.D3D12X.Pipelines;
 
 /// <summary>
-/// Keeps the shaders the driver holds within a budget (<c>--pipeline-shader-budget</c>, off by default: the fix of the
-/// device loss it was made for is <see cref="BackgroundProcessing"/>). NVIDIA's driver keeps the code
+/// Keeps the shaders the driver holds within a budget, set only when the driver's shader table is nearly full
+/// (<see cref="Tighten"/>). NVIDIA's driver keeps the code
 /// of every shader of a pipeline a submitted list has used, for as long as a pipeline with that shader lives, in tables
 /// that cannot pass 512 MiB; the translated programs are large (0.2 MB of DXIL on average), the game never releases a
-/// pipeline, and boots w186 to w222 lost the device at about 2,200 shaders, when the tables' growth failed inside
-/// ExecuteCommandLists (docs/loader.md, the option's row). Every <see cref="Every"/> presents, while the built
+/// pipeline, and the device was lost at about 2,200 shaders, when the tables' growth failed inside
+/// ExecuteCommandLists. Every <see cref="Every"/> presents, while the built
 /// stand-ins hold more DXIL than the budget, those no command list has set for a while are given up
 /// (<see cref="StandInPipelines.Evict"/>) and built again at their next use; a given-up pipeline is released once the
 /// queues have run what was submitted <see cref="ReleaseAfter"/> presents later, as lists recorded with it may still run.
@@ -26,12 +26,8 @@ internal static class PipelineEviction
     public const int IdleStart = 600;
     public const int IdleLeast = 150;
     private const int IdleDivisor = 2;
-    private const int MiBShift = 20;
     private const int TightenNumerator = 3;
     private const int TightenDenominator = 4;
-
-    /// <summary>The default budget: none. In boots w241 and w242 nine tenths of the pipelines in use were set again within 150 presents, so little could be given up.</summary>
-    public const int DefaultBudgetMiB = 0;
 
     private const double MiB = 1024.0 * 1024.0;
 
@@ -46,12 +42,6 @@ internal static class PipelineEviction
 
     /// <summary>DXIL bytes the built stand-ins may hold before idle ones are given up; 0 gives up none.</summary>
     public static long Budget { get; set; }
-
-    /// <summary>Sets <see cref="Budget"/> in MiB.</summary>
-    public static void SetBudget(int megabytes)
-    {
-        Budget = (long)megabytes << MiBShift;
-    }
 
     /// <summary>
     /// The driver's shader table is nearly at its cap (<see cref="ShaderTableGuard"/>): the budget becomes three
