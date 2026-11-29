@@ -103,14 +103,18 @@ public sealed unsafe class D3D12XListSubmissionTests
         return 0;
     }
 
-    /// <summary>ID3D12Fence::SetEventOnCompletion with a null event: the CPU wait.</summary>
+    /// <summary>ID3D12Fence::SetEventOnCompletion: the CPU wait, which ends when the event is signalled (here at once).</summary>
     [UnmanagedCallersOnly]
     private static int SetEvent(nint self, ulong value, nint handle)
     {
         _cpuWaits++;
+        _ = SignalEvent(handle);
 
         return 0;
     }
+
+    [DllImport("kernel32.dll", EntryPoint = "SetEvent")]
+    private static extern int SignalEvent(nint handle);
 
     /// <summary>ID3D12CommandQueue::Wait: the GPU wait.</summary>
     [UnmanagedCallersOnly]

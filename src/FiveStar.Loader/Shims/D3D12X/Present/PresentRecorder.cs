@@ -7,8 +7,14 @@ using FiveStar.Loader.Native;
 namespace FiveStar.Loader.Shims.D3D12X.Present;
 
 /// <summary>
-/// The command list that puts a frame into a back buffer: one allocator per back buffer, retired by a fence, and a
-/// render-target view per buffer for the test pattern. All desktop objects, called through d3d12.h slots.
+/// The command list that puts a frame into a back buffer: allocators retired by a fence, and a render-target view per
+/// buffer for the test pattern. All desktop objects, called through d3d12.h slots.
+/// <para>
+/// A present never waits on the CPU for an earlier one: PresentX returns at once on the console, and the earlier
+/// frame's copy runs after the presenting queue's memory waits, whose writers the presenting thread may submit only
+/// after this present (w501 and w834 sat here for 5 s, every queue held). A frame whose allocators are all still in
+/// use takes another one (<see cref="MaxAllocators"/> at most); the queue keeps the copies in order.
+/// </para>
 /// </summary>
 internal sealed unsafe class PresentRecorder : IDisposable
 {
@@ -44,10 +50,15 @@ internal sealed unsafe class PresentRecorder : IDisposable
     private static readonly Guid HeapId = new("8efb471d-616c-4f49-90f7-127bb763fa51");
     private static readonly Guid FenceId = new("0a753dcf-c4d8-4b91-adf6-be5a60d95a76");
 
+    /// <summary>Allocators at most: the frames that can be queued behind a held wait before the game's own frame wait stops it.</summary>
+    internal const int MaxAllocators = 16;
+
     private readonly nint _device;
-    private readonly nint[] _allocators = new nint[DxgiSwapChain.BufferCount];
-    private readonly ulong[] _retire = new ulong[DxgiSwapChain.BufferCount];
-    private readonly nint[] _retireQueue = new nint[DxgiSwapChain.BufferCount];
+    private readonly nint[] _allocators = new nint[MaxAllocators];
+    private readonly ulong[] _retire = new ulong[MaxAllocators];
+    private int _allocatorCount;
+    private int _slot;
+    private nint _retireQueue;
     private nint _list;
     private nint _fence;
     private nint _heap;
@@ -64,10 +75,18 @@ internal sealed unsafe class PresentRecorder : IDisposable
     /// <summary>The list being recorded, between <see cref="Begin"/> and <see cref="Submit"/>.</summary>
     public nint List => _list;
 
+    /// <summary>The allocator the frame being recorded uses: a slot nothing queued still reads, under <see cref="MaxAllocators"/>.</summary>
+    public uint Slot => (uint)_slot;
+
     /// <summary>Allocators, the list (closed), the fence, its event and the view heap.</summary>
     public int Create()
     {
-        int hr = CreateAllocators();
+        int hr = HResult.Ok;
+
+        for (int i = 0; i < DxgiSwapChain.BufferCount && !HResult.Failed(hr); i++)
+        {
+            hr = CreateAllocator();
+        }
 
         if (HResult.Failed(hr))
         {
@@ -108,12 +127,18 @@ internal sealed unsafe class PresentRecorder : IDisposable
         return _heapStart + (nint)(index * _viewSize);
     }
 
-    /// <summary>Waits until back buffer <paramref name="index"/>'s last frame is done, then opens the list on its allocator.</summary>
+    /// <summary>Opens the list on an allocator whose last frame is done, a new one when none is.</summary>
     [HotPath]
-    public void Begin(uint index)
+    public void Begin()
     {
-        WaitFor(_retire[index], _retireQueue[index]);
-        nint allocator = _allocators[index];
+        _slot = Retired(new ReadOnlySpan<ulong>(_retire, 0, _allocatorCount), Completed());
+
+        if (_slot < 0)
+        {
+            _slot = Spare();
+        }
+
+        nint allocator = _allocators[_slot];
         _ = ((delegate* unmanaged<nint, int>)ComObject.Slot(allocator, AllocatorResetSlot))(allocator);
         _ = ((delegate* unmanaged<nint, nint, nint, int>)ComObject.Slot(_list, ListResetSlot))(_list, allocator, 0);
     }
@@ -135,28 +160,74 @@ internal sealed unsafe class PresentRecorder : IDisposable
         copy(_list, &to, 0, 0, 0, &from, box);
     }
 
-    /// <summary>Closes and runs the list on <paramref name="queue"/>, and marks back buffer <paramref name="index"/> busy.</summary>
+    /// <summary>The first of <paramref name="retire"/> (the fence value each allocator's last frame ends at) the fence has reached; -1 for none.</summary>
+    internal static int Retired(ReadOnlySpan<ulong> retire, ulong completed)
+    {
+        for (int i = 0; i < retire.Length; i++)
+        {
+            if (retire[i] <= completed)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// Another allocator for a frame recorded while every earlier one is still queued; with <see cref="MaxAllocators"/>
+    /// in use (or none to be had) the oldest frame is waited for, a block that breaks a cycle of ours
+    /// (<see cref="MemoryWaits.CpuBlocked"/>).
+    /// </summary>
+    private int Spare()
+    {
+        if (_allocatorCount < MaxAllocators && !HResult.Failed(CreateAllocator()))
+        {
+            MemoryWaitReleases.SpareAllocator();
+
+            return _allocatorCount - 1;
+        }
+
+        int oldest = 0;
+
+        for (int i = 1; i < _allocatorCount; i++)
+        {
+            if (_retire[i] < _retire[oldest])
+            {
+                oldest = i;
+            }
+        }
+
+        WaitFor(_retire[oldest], _retireQueue, "present recorder fence");
+
+        return oldest;
+    }
+
+    /// <summary>Closes and runs the list on <paramref name="queue"/>, and marks its allocator busy.</summary>
     [HotPath]
-    public void Submit(nint queue, uint index)
+    public void Submit(nint queue)
     {
         _ = ((delegate* unmanaged<nint, int>)ComObject.Slot(_list, CloseSlot))(_list);
         nint list = _list;
         ((delegate* unmanaged<nint, uint, nint*, void>)ComObject.Slot(queue, ExecuteCommandListsSlot))(queue, 1, &list);
-        _retire[index] = Signal(queue);
-        _retireQueue[index] = queue;
+        _retire[_slot] = Signal(queue);
+        _retireQueue = queue;
     }
 
-    /// <summary>Waits until the GPU has finished everything submitted on <paramref name="queue"/> so far.</summary>
+    /// <summary>
+    /// Waits until the GPU has finished everything submitted on <paramref name="queue"/> so far (a capture, a screen
+    /// sample, a resize): a block the console does not have, which breaks a cycle of ours (<see cref="MemoryWaits.CpuBlocked"/>).
+    /// </summary>
     public void WaitIdle(nint queue)
     {
-        WaitFor(Signal(queue), queue);
+        WaitFor(Signal(queue), queue, "presenting queue idle for a capture or a resize");
     }
 
     public void Dispose()
     {
-        foreach (nint allocator in _allocators)
+        for (int i = 0; i < _allocatorCount; i++)
         {
-            ComObject.Release(allocator);
+            ComObject.Release(_allocators[i]);
         }
 
         ComObject.Release(_list);
@@ -178,41 +249,46 @@ internal sealed unsafe class PresentRecorder : IDisposable
         return _signaled;
     }
 
-    [HotPath]
-    private void WaitFor(ulong value, nint queue)
+    private void WaitFor(ulong value, nint queue, string site)
     {
-        ulong done = ((delegate* unmanaged<nint, ulong>)ComObject.Slot(_fence, GetCompletedValueSlot))(_fence);
-
-        if (value == 0 || done >= value)
+        if (value == 0 || Completed() >= value)
         {
             return;
         }
 
-        // The back buffer's last copy runs after its queue's held waits, whose writers this thread may submit only
-        // after the present (w501 sat here for 5 s with the waits kept across presents).
+        // The work runs after its queue's held waits, whose writers this thread may submit only after the present.
         MemoryWaits.ReleaseOn(queue);
+        var work = AwaitedWork.OnInner(queue);
         _ = ((delegate* unmanaged<nint, ulong, nint, int>)ComObject.Slot(_fence, SetEventOnCompletionSlot))(_fence, value, _event);
-        using var wait = BlockingWaits.Enter("present recorder fence");
-        _ = PresentNative.WaitForSingleObject(_event, PresentNative.Infinite);
+        using var wait = BlockingWaits.Enter(site);
+
+        while (Completed() < value)
+        {
+            _ = MemoryWaits.CpuBlocked(work, WaitRelease.PresentBlock, site);
+            _ = PresentNative.WaitForSingleObject(_event, CpuBlock.SliceMilliseconds);
+        }
     }
 
-    private int CreateAllocators()
+    private ulong Completed()
+    {
+        return ((delegate* unmanaged<nint, ulong>)ComObject.Slot(_fence, GetCompletedValueSlot))(_fence);
+    }
+
+    /// <summary>One more allocator, at <see cref="_allocatorCount"/>; free from the start.</summary>
+    private int CreateAllocator()
     {
         Guid allocatorId = AllocatorId;
-        var create = (delegate* unmanaged<nint, int, Guid*, nint*, int>)ComObject.Slot(_device, CreateCommandAllocatorSlot);
+        nint allocator = 0;
+        int hr = ((delegate* unmanaged<nint, int, Guid*, nint*, int>)ComObject.Slot(_device, CreateCommandAllocatorSlot))(_device, DirectList, &allocatorId, &allocator);
 
-        for (int i = 0; i < _allocators.Length; i++)
+        if (HResult.Failed(hr))
         {
-            nint allocator = 0;
-            int hr = create(_device, DirectList, &allocatorId, &allocator);
-
-            if (HResult.Failed(hr))
-            {
-                return hr;
-            }
-
-            _allocators[i] = allocator;
+            return hr;
         }
+
+        _allocators[_allocatorCount] = allocator;
+        _retire[_allocatorCount] = 0;
+        _allocatorCount++;
 
         return HResult.Ok;
     }

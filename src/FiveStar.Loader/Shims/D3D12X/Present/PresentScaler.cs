@@ -290,7 +290,7 @@ internal sealed unsafe class PresentScaler : IDisposable
 
     private int CreateHeap()
     {
-        var description = new DescriptorHeapDescription { Type = ViewHeap, Count = DxgiSwapChain.BufferCount, Flags = ShaderVisible };
+        var description = new DescriptorHeapDescription { Type = ViewHeap, Count = PresentRecorder.MaxAllocators, Flags = ShaderVisible };
         Guid heapId = HeapId;
         nint heap = 0;
         int hr = ((delegate* unmanaged<nint, DescriptorHeapDescription*, Guid*, nint*, int>)ComObject.Slot(_device, CreateDescriptorHeapSlot))(_device, &description, &heapId, &heap);

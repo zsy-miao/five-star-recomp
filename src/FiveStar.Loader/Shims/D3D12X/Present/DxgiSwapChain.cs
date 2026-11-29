@@ -49,6 +49,9 @@ internal sealed unsafe class DxgiSwapChain : IDisposable
     /// <summary>How long a present waits for the latency object before going on.</summary>
     private const uint LatencyTimeoutMilliseconds = 1000;
 
+    /// <summary>WAIT_OBJECT_0 (winbase.h).</summary>
+    private const uint WaitObject0 = 0;
+
     private static readonly Guid Factory2Id = new("50c83a1c-e072-4c48-87b0-3630fa36a6d0");
     private static readonly Guid SwapChain3Id = new("94d99bdb-f1f8-4ab0-b236-7da0170edab1");
     private static readonly Guid ResourceId = new("696442be-a72e-4059-bc79-5b5c98040fad");
@@ -120,12 +123,33 @@ internal sealed unsafe class DxgiSwapChain : IDisposable
         return ((delegate* unmanaged<nint, uint>)ComObject.Slot(_swapChain, GetCurrentBackBufferIndexSlot))(_swapChain);
     }
 
-    /// <summary>Blocks until the swap chain takes another frame (at most <see cref="MaximumFrameLatency"/> queued).</summary>
+    /// <summary>
+    /// Blocks until the swap chain takes another frame (at most <see cref="MaximumFrameLatency"/> queued), unless the
+    /// frames queued on <paramref name="queue"/> (the desktop queue that presents) stand behind a memory wait whose
+    /// writer is not submitted: the presenting thread may submit that writer next (<see cref="MemoryWaits.Starves"/>).
+    /// </summary>
     [HotPath]
-    public void WaitForFrame()
+    public void WaitForFrame(nint queue)
     {
         using var wait = BlockingWaits.Enter("swap chain frame latency");
-        _ = PresentNative.WaitForSingleObject(_waitable, LatencyTimeoutMilliseconds);
+        var work = AwaitedWork.OnInner(queue);
+
+        long deadline = Environment.TickCount64 + LatencyTimeoutMilliseconds;
+
+        while (Environment.TickCount64 < deadline)
+        {
+            if (PresentNative.WaitForSingleObject(_waitable, CpuBlock.SliceMilliseconds) == WaitObject0)
+            {
+                return;
+            }
+
+            if (MemoryWaits.Starves(work))
+            {
+                MemoryWaitReleases.LatencyGaveWay();
+
+                return;
+            }
+        }
     }
 
     [HotPath]

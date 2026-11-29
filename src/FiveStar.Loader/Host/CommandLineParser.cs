@@ -166,7 +166,7 @@ internal sealed class CommandLineParser
                 return SetWatch(option);
             case "--watch-4g-lines":
                 return SetFourGiBLines();
-            case "--present-wait-idle" or "--log-file-reads" or "--watch-decorations" or "--no-any-lane-exchange":
+            case "--present-wait-idle" or "--log-file-reads" or "--watch-decorations" or "--no-any-lane-exchange" or "--release-waits":
                 return SetWaitIdleOrFileReads(option);
             case "--watch-movies" or "--break-line-writes":
                 return SetMoviesOrLineBreaks(option);
@@ -1261,8 +1261,9 @@ internal sealed class CommandLineParser
             return true;
         }
 
-        if (option is "--watch-decorations" or "--no-any-lane-exchange")
+        if (option is "--watch-decorations" or "--no-any-lane-exchange" or "--release-waits")
         {
+            _options.ReleaseWaits |= option == "--release-waits";
             _options.WatchDecorations |= option == "--watch-decorations";
             _options.NoAnyLaneExchange |= option == "--no-any-lane-exchange";
 

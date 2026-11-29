@@ -46,9 +46,11 @@ internal static unsafe class PresentSlots
                 d3d12x.Pacer.Presented(planes->Token);
             }
 
-            // A memory wait is not kept across a present for long (victory-gta6 forces its held work there): the game's
-            // own frame wait (0x142474f80) can stand behind it while the writer is next frame's work (a 5 s stall, then
-            // a removed device, at the first story-load frame). It goes once submissions stop (MemoryWaits.HoldPastPresent).
+            MemoryWaits.Submitting();
+
+            // A present does nothing to the memory waits, as on the console. With --release-waits one is not kept
+            // across a present for long (victory-gta6 forces its held work there); it goes once submissions stop
+            // (MemoryWaits.HoldPastPresent).
             if (!MemoryWaits.KeepAtPresent)
             {
                 MemoryWaits.ReleaseAll(WaitRelease.Present);

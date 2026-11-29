@@ -23,9 +23,8 @@ namespace FiveStar.Loader.Shims.D3D12X;
 /// </summary>
 internal static unsafe class ListSubmissions
 {
-    /// <summary>ID3D12Fence::GetCompletedValue and ::SetEventOnCompletion; ID3D12CommandQueue::Signal and ::Wait (d3d12.h).</summary>
+    /// <summary>ID3D12Fence::GetCompletedValue; ID3D12CommandQueue::Signal and ::Wait (d3d12.h).</summary>
     private const int GetCompletedValueSlot = 8;
-    private const int SetEventOnCompletionSlot = 9;
     private const int QueueSignalSlot = 14;
     private const int QueueWaitSlot = 15;
 
@@ -73,8 +72,7 @@ internal static unsafe class ListSubmissions
         long start = Environment.TickCount64;
         MemoryWaits.ReleaseBehind(fence);
 
-        // A null event makes SetEventOnCompletion return once the value is reached (or the device is removed).
-        _ = ((delegate* unmanaged<nint, ulong, nint, int>)ComObject.Slot(fence, SetEventOnCompletionSlot))(fence, submission->Value, 0);
+        CpuBlock.Wait(fence, submission->Value, WaitRelease.CpuBlock, "a list submitted again while its last run is queued");
         long waited = Environment.TickCount64 - start;
         Present.FrameLog.AddListWait(mark);
 
@@ -101,6 +99,7 @@ internal static unsafe class ListSubmissions
 
         Interlocked.Increment(ref _queueWaits);
         MemoryWaits.ReleaseBehind(fence);
+        MemoryWaits.QueueWaitsFor(queue, fence, value);
         nint inner = queue->Header.Inner;
         _ = ((delegate* unmanaged<nint, nint, ulong, int>)ComObject.Slot(inner, QueueWaitSlot))(inner, fence, value);
     }
@@ -173,6 +172,7 @@ internal static unsafe class ListSubmissions
 
         queue->Fence = fence;
         RetireWaits.Register(queue);
+        MemoryWaits.Follow(queue);
         ShimContext.Runtime.D3D12X.FrameThrottle.Follow(queue);
 
         return true;

@@ -187,12 +187,12 @@ internal sealed unsafe class Presenter : IDisposable
         }
 
         _timeline.Enter();
-        swapChain.WaitForFrame();
+        swapChain.WaitForFrame(_queue);
         _timeline.Mark(PresentTimeline.LatencyWait);
 
         uint index = swapChain.CurrentIndex();
         nint back = swapChain.Buffers[(int)index];
-        recorder.Begin(index);
+        recorder.Begin();
         _timeline.Mark(PresentTimeline.RetireWait);
 
         bool sameSize = swapChain.Width == source.Width && swapChain.Height == source.Height;
@@ -208,7 +208,7 @@ internal sealed unsafe class Presenter : IDisposable
             recorder.Transition(back, TransitionBarrier.RenderTargetState, TransitionBarrier.PresentState);
         }
 
-        recorder.Submit(_queue, index);
+        recorder.Submit(_queue);
         _timeline.Mark(PresentTimeline.Submit);
         int hr = swapChain.Present(FramePacer.SyncInterval);
         _timeline.Mark(PresentTimeline.Present);
@@ -429,7 +429,7 @@ internal sealed unsafe class Presenter : IDisposable
     {
         var swapChain = _swapChain!;
 
-        if (_scaler is not null && _scaler.Record(recorder.List, index, back, recorder.View((int)index), swapChain.Width, swapChain.Height, swapChain.Format, source))
+        if (_scaler is not null && _scaler.Record(recorder.List, recorder.Slot, back, recorder.View((int)index), swapChain.Width, swapChain.Height, swapChain.Format, source))
         {
             return true;
         }

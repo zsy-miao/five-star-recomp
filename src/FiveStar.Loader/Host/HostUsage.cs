@@ -225,12 +225,15 @@ internal static class HostUsage
           --empty-indirect-after-skip  a command list's ExecuteIndirects after a compute dispatch skipped for a stand-in run nothing
           --retire-waits-all-queues  a submission holding the game's retire write waits for every other queue
           --serialize-queues     every submission waits for every other queue's submitted work (cross-queue ordering test)
-          --keep-all-waits       no release lets a memory wait go unmet (present, throttle, CPU block, present recorder);
-                                 only the 5 s timeout ends a cycle (a test)
-          --keep-waits <reason,...>  those release paths keep their memory waits (Present, PresentHold, Throttle,
-                                 CpuBlock, PresentBlock; a test)
-          --keep-waits-at-present  a present does not release the queues' pending memory waits (the 250 ms throttle still does)
-          --present-wait-idle <ms>  memory waits held past a present go once no list was submitted this long (250)
+          --release-waits        memory waits are released unmet by time and place, as before they were all held
+                                 (250 ms past a present, by the throttle, before a CPU block, for the present recorder);
+                                 by default a wait holds until its write lands and only a cycle of ours ends one (an error)
+          --keep-all-waits       with --release-waits: no release lets a memory wait go unmet (a test)
+          --keep-waits <reason,...>  with --release-waits: those release paths keep their memory waits (Present,
+                                 PresentHold, Throttle, CpuBlock, PresentBlock; a test)
+          --keep-waits-at-present  with --release-waits: a present does not release the queues' pending memory waits
+          --present-wait-idle <ms>  no list submitted for this long counts as a blocked CPU (250): a cycle check of a
+                                 blocked thread, and with --release-waits the release of waits held past a present
           --watch-decorations    every 150 presents log the ped decoration atlas manager's queue, bake list and slots
           --no-any-lane-exchange  mesh programs keep their whole-wave floor and superstep form (a test)
           --log-file-reads <text,...>  the sample line counts the DirectStorage requests of files whose path holds a text

@@ -71,19 +71,22 @@ public sealed unsafe class D3D12XMemoryWaitTests
         var list = (XboxObject*)NativeMemory.AllocZeroed(XboxInterfaces.CommandListObjectSize);
         var other = (XboxObject*)NativeMemory.AllocZeroed(XboxInterfaces.CommandListObjectSize);
 
+        // Cells of this test's own: the writers are kept per address for the whole process, and tests run side by side.
+        const ulong Own = 0x7e57_0000_1000;
+
         try
         {
             // The list writes 5 and then waits: for 5 its own order meets the wait, for 6 another queue has to write.
-            MemoryWaitWriters.Wrote(list, Cell, 5, sizeof(ulong));
-            Assert.True(MemoryWaits.MetByOwnWrite(list, Cell, sizeof(ulong), MemoryComparison.GreaterEqual, 5, ulong.MaxValue));
-            Assert.False(MemoryWaits.MetByOwnWrite(list, Cell, sizeof(ulong), MemoryComparison.GreaterEqual, 6, ulong.MaxValue));
-            Assert.False(MemoryWaits.MetByOwnWrite(list, Cell + sizeof(ulong), sizeof(ulong), MemoryComparison.GreaterEqual, 6, ulong.MaxValue));
+            MemoryWaitWriters.Wrote(list, Own, 5, sizeof(ulong));
+            Assert.True(MemoryWaits.MetByOwnWrite(list, Own, sizeof(ulong), MemoryComparison.GreaterEqual, 5, ulong.MaxValue));
+            Assert.False(MemoryWaits.MetByOwnWrite(list, Own, sizeof(ulong), MemoryComparison.GreaterEqual, 6, ulong.MaxValue));
+            Assert.False(MemoryWaits.MetByOwnWrite(list, Own + sizeof(ulong), sizeof(ulong), MemoryComparison.GreaterEqual, 6, ulong.MaxValue));
 
             // A dword written does not tell what a 64-bit wait reads, nor does the cell once another list wrote it.
-            MemoryWaitWriters.Wrote(list, Cell + 0x10, 5, sizeof(uint));
-            Assert.True(MemoryWaits.MetByOwnWrite(list, Cell + 0x10, sizeof(ulong), MemoryComparison.GreaterEqual, 6, ulong.MaxValue));
-            MemoryWaitWriters.Wrote(other, Cell, 9, sizeof(ulong));
-            Assert.True(MemoryWaits.MetByOwnWrite(list, Cell, sizeof(ulong), MemoryComparison.GreaterEqual, 6, ulong.MaxValue));
+            MemoryWaitWriters.Wrote(list, Own + 0x10, 5, sizeof(uint));
+            Assert.True(MemoryWaits.MetByOwnWrite(list, Own + 0x10, sizeof(ulong), MemoryComparison.GreaterEqual, 6, ulong.MaxValue));
+            MemoryWaitWriters.Wrote(other, Own, 9, sizeof(ulong));
+            Assert.True(MemoryWaits.MetByOwnWrite(list, Own, sizeof(ulong), MemoryComparison.GreaterEqual, 6, ulong.MaxValue));
         }
         finally
         {

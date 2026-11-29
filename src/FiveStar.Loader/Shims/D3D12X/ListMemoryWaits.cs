@@ -36,7 +36,7 @@ internal unsafe struct ListMemoryWaits
     /// <summary>1 when a desktop list of the recording failed Close: its bottom-of-pipe writes land from the CPU.</summary>
     public int WritesLost;
 
-    /// <summary>When the list was last submitted (Environment.TickCount64) and to which queue (<see cref="MemoryWaitWriters"/>).</summary>
+    /// <summary>When the list was last submitted (a Stopwatch timestamp) and to which queue (<see cref="MemoryWaitWriters"/>).</summary>
     public long SubmittedAt;
     public int Queue;
     public fixed ulong Address[Capacity];

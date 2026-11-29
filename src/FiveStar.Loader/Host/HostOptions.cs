@@ -450,7 +450,13 @@ internal sealed record HostOptions
     /// <summary>Every submission waits for every other queue's submitted work (<c>--serialize-queues</c>).</summary>
     public bool SerializeQueues { get; set; }
 
-    /// <summary>No release path lets a memory wait go unmet; only the timeout does (<c>--keep-all-waits</c>, a test).</summary>
+    /// <summary>
+    /// Memory waits are released by time and place as before the shim's own blocks gave way to them
+    /// (<c>--release-waits</c>); off, a wait is held until its write lands.
+    /// </summary>
+    public bool ReleaseWaits { get; set; }
+
+    /// <summary>With <c>--release-waits</c>: no release path lets a memory wait go unmet; only the timeout does (<c>--keep-all-waits</c>, a test).</summary>
     public bool KeepAllWaits { get; set; }
 
     /// <summary>The release paths that keep their memory waits (<c>--keep-waits</c>, a test): WaitRelease names, comma-separated.</summary>
