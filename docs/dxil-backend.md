@@ -275,8 +275,7 @@ numeric locals and non-constant statics in memory when the entry point has a swi
 less, 1.2 million instructions, 15,000 phis), valid under dxil.dll; `DxilMemoryLocalsTests` checks a dispatch loop's
 results on WARP both ways. The driver compile of the 13 MB form took about 20 GB.
 
-The translator's superstep carry (`TranslationOptions.SuperstepCarry`, on by default; the loader's and `shader
-translate`'s `--plain-supersteps` turn it off) removes the cause instead. Registers pass between
+The translator's superstep carry (`TranslationOptions.SuperstepCarry`, on by default) removes the cause instead. Registers pass between
 cases through slots (`Waves/SuperstepCarry`): from each case's reads and certain writes it computes which registers
 are live at each case boundary, gives registers never live at the same boundary one slot, and has a case load the
 slots it reads before writing and store what it touched that a later case reads; no register is then live at the

@@ -261,7 +261,7 @@ A superstep program names its cost in its first body line, `// superstep: <stops
 logs it once per program): a round is a group barrier and a run of the dispatch switch to the next stop, so a large
 program's rounds can outlast the driver's timeout well before the caps' bound (`MSNC_VS_LinearDepthSkin_f1f2249c`:
 1,218 stops, a 1.27 MB DXIL, DEVICE_HUNG on its first DispatchMesh(4, 1, 1) on the RTX 4090).
-`TranslationOptions.RoundsPerStop` (the loader's `--superstep-round-budget <k>`, off by default) bounds the rounds at
+`TranslationOptions.RoundsPerStop` (off by default) bounds the rounds at
 k per stop (at least 256) when that is lower; a program cut there culls its draw.
 
 Lower caps cut correct programs short, not only runaways. In the 25,908-program corpus 4,816 of 12,067 pixel programs
@@ -816,7 +816,7 @@ A replacement keeps the translation's interface, since its pipeline is built wit
 ```
 fivestar shader translate <program.fssm | folder> <out> [--cache <dir>] [--retry results.json]
                           [--stages ps,vs,cs,ms,gs] [--jobs N] [--limit N] [--step K] [--no-compile] [--dispatch]
-                          [--native-waves] [--mesh-fallbacks] [--plain-supersteps] [--fast-waves] [--waves min-max,...] [--first-used <pipelines-used.bin>]
+                          [--native-waves] [--mesh-fallbacks] [--fast-waves] [--waves min-max,...] [--first-used <pipelines-used.bin>]
                           [--llvm-disassembler] [--llvm <folder>] [--dxc <path>] [--backend hlsl|dxil|dxil-only]
 ```
 
@@ -827,7 +827,7 @@ DXIL between runs (see Cache). `--retry` re-runs only programs whose status in t
 results. `--no-compile` skips dxc. `--backend dxil` compiles every program with the DXIL backend instead of dxc, and with dxc what the backend cannot lower; `dxil-only` uses no dxc (see [dxil-backend.md](dxil-backend.md)). `--dispatch` emits the dispatch form instead of structured control flow (see Control
 flow). `--native-waves` turns wave emulation off (see Wave size). A compute program pinned to 64 lanes, and a mesh program
 with a floor above 4 (its superstep form), also gets `<name>.w32.hlsl`/`.dxil` where possible; its reason in
-results.json says so (`wave32 variant ok`); `--plain-supersteps` writes superstep forms without the liveness carry (see [dxil-backend.md](dxil-backend.md#size-of-the-superstep-form)). `--mesh-fallbacks` also compiles the mesh fallback of every mesh program
+results.json says so (`wave32 variant ok`); `--mesh-fallbacks` also compiles the mesh fallback of every mesh program
 that compiles (reason `fallback ok`, after `; ` when there is a superstep form), for GPUs without mesh shaders. A compiling
 run ends by writing `variants.json` (see Variant selection). `--llvm-disassembler` disassembles with
 llvm-mc/llvm-objdump instead of `RdnaDecoder` (see Disassembly). Every 10 seconds the command prints programs done,

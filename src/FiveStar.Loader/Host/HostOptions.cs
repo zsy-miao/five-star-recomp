@@ -264,14 +264,8 @@ internal sealed record HostOptions
     /// <summary>Heavy pipelines are built first in a pipeline host held to memory and time limits (<c>--host-pipelines</c>).</summary>
     public bool HostPipelines { get; set; }
 
-    /// <summary>Superstep forms made on demand carry registers by liveness; <c>--plain-supersteps</c> turns it off.</summary>
-    public bool SuperstepCarry { get; set; } = true;
-
     /// <summary><c>--fast-waves</c>: mesh programs made on demand may run approximately instead of in the superstep form (TranslationOptions.FastWaves).</summary>
     public bool FastWaves { get; set; }
-
-    /// <summary>A superstep program's group rounds per wave-operation stop (<c>--superstep-round-budget</c>); null for the loop caps' bound.</summary>
-    public int? SuperstepRoundsPerStop { get; set; }
 
     /// <summary>With the debug layer, also GPU-based validation (<c>--d3d12-gpu-validation</c>).</summary>
     public bool D3D12GpuValidation { get; set; }
