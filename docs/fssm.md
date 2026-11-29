@@ -57,11 +57,18 @@ Input VGPRs are packed from v0 in SPI_PS_INPUT_ENA bit order, skipping disabled 
 | Offset | Size | Field |
 |---|---|---|
 | 0x2BC | 4 | VS_VGPR_COMP_CNT: 0 = v0 only, 3 = v3 (InstanceID) loaded too |
-| 0x29C | 4 | number of param exports (likely) |
+| 0x29C | 4 | number of param exports (the parameter table's entries) |
 | 0x138 | 160 | fetch table (with the fetch flag): 5-byte entries {type (6), attribute, mask, first VGPR, components − 1}; type 0 ends it |
+| 0x1DC | 32 × 6 | parameter table (VS and NGG): entry k is {type, OSG1 register, k, packing}; type 6 a parameter, 7 (rarely 8) a system value also exported as one; type 0 ends it |
 
 A fetch-shader program starts with `s_swappc_b64 s[4:5], s[4:5]`, a call into a driver-generated subroutine that
 loads each table entry's attribute into its VGPRs (from v4, 4-aligned).
+
+The parameter table names the register each `exp paramN` writes. It is not the N-th non-system register in 5,149 of
+the dump's 8,754 vertex and mesh programs with a table: a register packed into an earlier parameter's high f16 halves
+has no entry (MS_VS_TransformD c5fd36bb: registers 1, 2, 3, 5, 6, register 4 in param2's halves), and a clip
+distance can be param0 as well as pos1 (MS_VS_TransformLit a21df8c7, the MirrorReflection programs). Entries are
+always in export order and their count is the field at 0x29C.
 
 ## Compute block (stage 6)
 
@@ -76,6 +83,7 @@ loads each table entry's attribute into its VGPRs (from v4, 4-aligned).
 |---|---|---|
 | 0x55C | 4 | 0x00800080 in every program |
 | 0x560 | 4 | low 16 bits 128; bits 16..23 user SGPR count |
+| 0x1DC, 0x29C | | parameter table and its count, as in the vertex block |
 
 ## Geometry block (stage 3)
 
@@ -114,8 +122,7 @@ then `FIVESTAR_LLVM`, then a default install folder when it exists, then `PATH`.
 ## Unknown
 
 - The byte at 0x101 (an API-level stage id: PS 1, VS 0, CS 3, NGG 6, GS 2).
-- 0x29C as the VS param export count (matches most programs, not all).
-- The meaning of the PS interpolant table flags and the VS output table at 0x1D8.
+- The PS interpolant table's flags, and the parameter table's packing bytes (which halves hold which register).
 - The scratch size; programs that spill set up flat scratch themselves.
 - The NGG fields at 0x55C and 0x560 beyond the user SGPR count.
 - The rest of the GS header after the copy-shader block.

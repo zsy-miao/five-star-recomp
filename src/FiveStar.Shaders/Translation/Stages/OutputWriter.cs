@@ -9,7 +9,8 @@ namespace FiveStar.Shaders.Translation.Stages;
 
 /// <summary>
 /// Writes the internal export struct (Exp: one float4 per export target) and the entry point's Out struct, with the
-/// statements that copy exports to Out members: paramN to the N-th non-system output register, pos0 to SV_Position,
+/// statements that copy exports to Out members: paramN to the output register the parameter table names (else the N-th
+/// non-system one), pos0 to SV_Position,
 /// pos1.. to clip/cull distances, mrtN to SV_TargetN with the signature's type, mrtz to SV_Depth (or its conservative form).
 /// </summary>
 internal sealed class OutputWriter
@@ -30,15 +31,57 @@ internal sealed class OutputWriter
         _state = state;
     }
 
-    /// <summary>The Out register groups of a vertex or mesh shader (empty for other stages).</summary>
+    /// <summary>
+    /// The Out register group of each parameter of a vertex or mesh shader (empty for other stages): the register the
+    /// program's parameter table names (<see cref="Hardware.ShaderConfig.ParamRegisters"/>; none for a system value it also
+    /// exports as a parameter), else the N-th non-system register.
+    /// </summary>
     public List<List<SignatureElement>> OutputRegisters()
+    {
+        return ParamLayout().Groups;
+    }
+
+    /// <summary>
+    /// Each parameter's register group and its position among the non-system registers, the number its Out members and
+    /// f16 halves carry: a pixel shader numbers its inputs by that position (<see cref="PixelAttributes"/>), so a
+    /// parameter after one holding another register's f16 halves (MS_VS_TransformD c5fd36bb) or after a system value
+    /// exported as a parameter (MS_VS_TransformLit a21df8c7) keeps its register and number. Without a table, parameter N
+    /// is the N-th register.
+    /// </summary>
+    private (List<List<SignatureElement>> Groups, List<int> Positions) ParamLayout()
     {
         if (_state.Stage is not ShaderStage.Vertex and not ShaderStage.Mesh)
         {
-            return [];
+            return ([], []);
         }
 
-        return SignatureLayout.Registers(_state.Signatures.Outputs, SignatureLayout.VertexSystemOutputs);
+        var registers = SignatureLayout.Registers(_state.Signatures.Outputs, SignatureLayout.VertexSystemOutputs);
+        var table = _state.Config.ParamRegisters;
+
+        if (table is null || registers.Count == 0)
+        {
+            return (registers, [.. Enumerable.Range(0, registers.Count)]);
+        }
+
+        var groups = new List<List<SignatureElement>>();
+        var positions = new List<int>();
+
+        foreach (var register in table)
+        {
+            var position = registers.FindIndex(group => group[0].Register == register);
+            positions.Add(position);
+
+            if (position < 0)
+            {
+                groups.Add([]);
+            }
+            else
+            {
+                groups.Add(registers[position]);
+            }
+        }
+
+        return (groups, positions);
     }
 
     public void Write(List<string> lines)
@@ -170,14 +213,19 @@ internal sealed class OutputWriter
         var number = Number(target, ParamPrefix);
         var map = _state.OutputMap;
 
+        // Members and halves carry the register's position, which the pixel shader's inputs carry too.
+        var position = number;
+
         if (number < context.Registers.Count)
         {
+            position = context.Positions[number];
+
             foreach (var element in context.Registers[number])
             {
                 var mask = element.Mask;
                 var type = SignatureLayout.TypeName(element);
-                lines.Add($"  {type}{SignatureLayout.Width(mask)} p{number}_{mask} : {element.Name}{element.SemanticIndex};");
-                map.Add($"  o.p{number}_{mask} = {SignatureLayout.FromFloat(element, $"x.{target}.{mask}")};");
+                lines.Add($"  {type}{SignatureLayout.Width(mask)} p{position}_{mask} : {element.Name}{element.SemanticIndex};");
+                map.Add($"  o.p{position}_{mask} = {SignatureLayout.FromFloat(element, $"x.{target}.{mask}")};");
             }
         }
         else if (context.Registers.Count == 0)
@@ -186,10 +234,10 @@ internal sealed class OutputWriter
             map.Add($"  o.{target} = x.{target};");
         }
 
-        if (context.HalfCopies)
+        if (context.HalfCopies && position >= 0)
         {
-            context.HalfLines.Add($"  float4 {target}lo : ATTRLO{number};");
-            context.HalfLines.Add($"  float4 {target}hi : ATTRHI{number};");
+            context.HalfLines.Add($"  float4 {target}lo : ATTRLO{position};");
+            context.HalfLines.Add($"  float4 {target}hi : ATTRHI{position};");
             map.Add($"  o.{target}lo = f16tof32(asuint(x.{target})); o.{target}hi = f16tof32(asuint(x.{target}) >> 16);");
         }
     }
@@ -246,7 +294,7 @@ internal sealed class OutputWriter
             var vertexLike = state.Stage is ShaderStage.Vertex or ShaderStage.Mesh;
             HalfCopies = vertexLike && paramCount > 0 && paramCount <= limit;
 
-            Registers = writer.OutputRegisters();
+            (Registers, Positions) = writer.ParamLayout();
             ClipRegisters = ClipDistances(outputs);
             HasMiscVector = outputs.Any(element => element.SystemValue is "SV_RenderTargetArrayIndex" or "SV_ViewportArrayIndex");
             TargetTypes = [];
@@ -265,7 +313,11 @@ internal sealed class OutputWriter
         /// <summary>Gets the Out members of the unpacked halves, written after all other members.</summary>
         public List<string> HalfLines { get; } = [];
 
+        /// <summary>Each parameter's register group (<see cref="ParamLayout"/>).</summary>
         public List<List<SignatureElement>> Registers { get; }
+
+        /// <summary>Each parameter's register position among the non-system registers (-1 for a system value).</summary>
+        public List<int> Positions { get; }
 
         public List<SignatureElement> ClipRegisters { get; }
 

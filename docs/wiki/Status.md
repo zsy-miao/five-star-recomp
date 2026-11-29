@@ -19,9 +19,13 @@ GTA VI does not run yet. Updated 28 November 2026.
   - Hair: no longer explodes. At every present we released the game's cross-queue memory waits, about 85% of them
     before their writer had run, so hair and exposure passes read half-written memory (the red wash). A wait whose
     writer is already submitted now holds; this also made frames faster (median 497 to 359 ms in the cell scene).
-    Open: detached clumps, orange 16-px motion-blur tiles from saturated velocities.
+    Open: detached clumps.
   - Post-processing: the posterized rings and most of the smear are gone since a translator fix for literal
-    samplers. Velocity: a blit restores saturated values into the velocity target each frame; being traced.
+    samplers. The orange 16-px motion-blur tiles are gone: the velocity target held 240,000-345,000 infinite
+    texels a frame (of 921,600). The memory-wait fix took that to about 70,000; the rest came from vertex and mesh
+    programs writing their outputs to the wrong registers (a register packed into another output's halves, or a
+    clip distance also exported as an output, shifted the later ones), so a G-buffer pass divided by a previous
+    position whose w was 0. With the program's own output table: none (w762).
 - **Device loss (NVIDIA):** fixed in one 14-minute boot. The driver gave the device up inside `ExecuteCommandLists`
   when an internal shader table passed its 512 MiB maximum (no timeout, no GPU fault). A third of the table was the
   driver's background recompiles; the loader now turns those off (`--driver-background-work` turns them on), and
@@ -51,11 +55,9 @@ GTA VI does not run yet. Updated 28 November 2026.
 | Problem | Next step |
 |---|---|
 | Lighting pass shades almost no pixels | find why its depth-equal test fails; then directional light and ambient inputs |
-| Velocity target holds infinities | a blit restores last frame's saturated values; finding what its source view resolves to |
 | Driver shader table has about 160 MiB of headroom | smaller translated shaders |
 | Character depth pass (LinearDepthSkin) too slow to run | held; 333 of its mesh programs now run native, the rest need fewer exchanges |
 | GPU writes to game memory in system RAM are slow | video-memory homes by allocation attributes (`--bar-graphics-memory`, parked: device hang) |
-| Orange 16-px tiles over hair and figure | from saturated velocities (above) |
 | Magenta lines in the yard | the game's own fill of a decoration atlas that never receives real tiles; not traced further yet |
 | Ray tracing | not built; those passes are held and stand-ins fill some outputs |
 ![Progress](progress.svg)
