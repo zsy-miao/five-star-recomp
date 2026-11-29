@@ -109,7 +109,7 @@ provide it before any step runs.
 
 ## Shader cache
 
-The cache (`shader-cache/`, layout in [shader-translation.md](shader-translation.md#cache)) keys every entry by a
+The cache (`shader-cache/`, layout in [shader-commands.md](shader-commands.md#cache)) keys every entry by a
 hash, so the hash does not tell which build made it. Each run of `fivestar shader translate --cache` (which setup
 uses) therefore records the entries it reads or writes in `shader-cache/used/<identity>.txt`, one entry path per
 line, appended as it goes. The identity hashes the translator identity (the sources of FiveStar.Shaders but the DXIL
