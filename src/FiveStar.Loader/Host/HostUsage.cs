@@ -300,6 +300,7 @@ internal static class HostUsage
           --dump-frame-min-width <n>  narrower targets are not dumped (480; 80 takes the lighting's tile masks)
           --capture-dir <dir>    write read-back planes and render targets there as PNG
           --capture-presents <n,...> present numbers whose plane is read back (default 60,300,900,1500)
+          --script-capture-run <n>   each input-script capture line reads back n presents in a row (default 1)
           --pix-capture <n,...>  PIX GPU capture of those presents (WinPixGpuCapturer.dll, winget Microsoft.PIX)
           --pix-capture-dir <dir>  where the present-N.wpix files go (default pix-captures)
           --aftermath [dir]      NVIDIA Nsight Aftermath GPU crash dumps and shader debug info there (default aftermath);

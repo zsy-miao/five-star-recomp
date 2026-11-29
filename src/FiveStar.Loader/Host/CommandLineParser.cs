@@ -136,7 +136,7 @@ internal sealed class CommandLineParser
                 return SetBreadcrumbs(option);
             case "--d3d12-trace-draws" or "--d3d12-trace-pipeline" or "--d3d12-trace-records" or "--d3d12-describe-views" or "--d3d12-watch-target" or "--d3d12-watch-limit" or "--d3d12-watch-rendered" or "--log-draws" or "--capture-when-world" or "--d3d12-dump-targets" or "--dump-frame" or "--dump-frame-dir" or "--dump-frame-max" or "--dump-frame-filter" or "--dump-frame-min-width" or "--probe-pipeline" or "--census-passes" or "--hold-passes" or "--stub-passes" or "--watch-address" or "--log-skips":
                 return SetTraceDraws(option);
-            case "--capture-dir" or "--capture-presents" or "--pix-capture" or "--pix-capture-dir":
+            case "--capture-dir" or "--capture-presents" or "--pix-capture" or "--pix-capture-dir" or "--script-capture-run":
                 return SetCapture(option);
             case "--depth-func-override" or "--no-class-depth-bounds":
                 return SetDepthFuncOverride(option);
@@ -1506,6 +1506,10 @@ internal sealed class CommandLineParser
                 return SetCaptureDirectory();
             case "--capture-presents":
                 return SetCapturePresents();
+            case "--script-capture-run":
+                _options.ScriptCaptureRun = int.TryParse(Next(), NumberStyles.None, CultureInfo.InvariantCulture, out int run) && run >= 1 ? run : throw new CommandLineException("--script-capture-run takes a count of 1 or more");
+
+                return true;
             case "--pix-capture-dir":
                 _options.PixCaptureDirectory = Path.GetFullPath(Next());
 

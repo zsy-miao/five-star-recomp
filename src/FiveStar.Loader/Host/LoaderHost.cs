@@ -636,7 +636,7 @@ internal sealed class LoaderHost
             return null;
         }
 
-        var capture = new FrameCapture(_options.CaptureDirectory, _options.CapturePresents, _log);
+        var capture = new FrameCapture(_options.CaptureDirectory, _options.CapturePresents, _log, _options.ScriptCaptureRun);
 
         // --dump-frame: the present is captured too, so the census and the trace window cover the dumped frame.
         if (_options.DumpFrame > 0)

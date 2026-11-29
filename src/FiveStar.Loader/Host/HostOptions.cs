@@ -573,6 +573,9 @@ internal sealed record HostOptions
     /// <summary>The present numbers whose plane is read back (<c>--capture-presents 60,600</c>).</summary>
     public List<long> CapturePresents { get; } = [.. DefaultCapturePresents];
 
+    /// <summary>Presents in a row each input-script <c>capture</c> line reads back (<c>--script-capture-run</c>, 1 by default).</summary>
+    public int ScriptCaptureRun { get; set; } = 1;
+
     /// <summary>Presents taken as PIX GPU captures (<c>--pix-capture 600</c>); empty takes none.</summary>
     public List<long> PixCapturePresents { get; } = [];
 
