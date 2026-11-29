@@ -97,6 +97,8 @@ internal static unsafe class TextureCopies
             var from = *source;
             var states = D3D12X.ListStates.For(self);
             nint inner = self->Inner;
+            bool coloured = AddressWatch.SlotColours && AddressWatch.Enabled && AddressWatch.IsWatched(D3D12X.Objects, destination->Resource);
+
             var target = Side(states, ref to, ResourceStates.CopyDest);
             var origin = Side(states, ref from, ResourceStates.CopySource);
 
@@ -105,6 +107,13 @@ internal static unsafe class TextureCopies
                 WarnRefused();
 
                 return;
+            }
+
+            // --watch-address texture:WxH:format:slots: the slot's colour tile instead of the game's source.
+            if (coloured && AtlasSlotColours.Source(D3D12X.Objects.DesktopDevice, x, y, &from))
+            {
+                origin = default;
+                box = null;
             }
 
             GpuBreadcrumbs.Before(self, RecordedCommand.CopyBuffer);

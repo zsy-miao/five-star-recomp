@@ -228,6 +228,7 @@ internal static class HostUsage
                                  CpuBlock, PresentBlock; a test)
           --keep-waits-at-present  a present does not release the queues' pending memory waits (the 250 ms throttle still does)
           --present-wait-idle <ms>  memory waits held past a present go once no list was submitted this long (250)
+          --watch-decorations    every 150 presents log the ped decoration atlas manager's queue, bake list and slots
           --log-file-reads <text,...>  the sample line counts the DirectStorage requests of files whose path holds a text
           --no-window-guard      programs' stores and atomics through 32-bit pointers reach the descriptor window (by
                                  default they are dropped and counted per program at each captured present)
@@ -271,7 +272,8 @@ internal static class HostUsage
                                  (and whether the texture there takes them), GPU copies into it with what they
                                  read (a buffer's footprint and bytes, a texture and its state), and every 300
                                  presents its bytes as BC1 magenta, zero and other blocks; texture:WxH:format:drop
-                                 also leaves the game's region copies into those textures out
+                                 also leaves the game's region copies into those textures out; :slots copies a tile
+                                 whose colour names its 264x264 slot instead (AtlasSlotColours)
           --memory-census <file>  who reads and writes each 64 KiB block of game memory, written to <file> every
                                  30 s and at the end (fivestar memory census <file> prints it; docs/physical-memory.md)
           --memory-census-guards <n>  with it, one mapped XMem page in n is guarded at a time to see CPU reads and

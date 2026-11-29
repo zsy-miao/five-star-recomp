@@ -453,6 +453,9 @@ internal sealed record HostOptions
     /// <summary>A present leaves the queues' memory waits held (<c>--keep-waits-at-present</c>).</summary>
     public bool KeepWaitsAtPresent { get; set; }
 
+    /// <summary>Log the ped decoration atlas manager's state (<c>--watch-decorations</c>).</summary>
+    public bool WatchDecorations { get; set; }
+
     /// <summary>Texts naming the DirectStorage files whose requests the sample line counts (<c>--log-file-reads</c>).</summary>
     public string? LogFileReads { get; set; }
 
