@@ -63,6 +63,7 @@ internal sealed unsafe class BarHeapMemory
     private nint[] _buffers = [];
     private long _copies;
     private long _frontEndWrites;
+    private long _indirectReads;
 
     /// <summary><paramref name="device"/> gives the desktop device, making it when the game has not yet; 0 when there is none.</summary>
     public BarHeapMemory(Func<nint> device, LoaderLog log)
@@ -180,6 +181,34 @@ internal sealed unsafe class BarHeapMemory
     private void LogFrontEndWrite(long count, ulong address)
     {
         _log.Info($"  [d3d12_xs] --bar-graphics-memory: bottom-of-pipe write {count} to 0x{address:x} (+0x{Offset(address):x} in its heap)");
+    }
+
+    /// <summary>
+    /// An ExecuteIndirect's argument or count buffer the command processor reads from a GPU upload heap: the first
+    /// <see cref="LoggedCopies"/> are logged with their offset there, then their count at every power of two.
+    /// </summary>
+    [HotPath]
+    public static void IndirectRead(bool count, ulong address, ulong bytes)
+    {
+        var active = Active;
+
+        if (active is null || address == 0 || bytes == 0 || !Contains((nint)address, bytes))
+        {
+            return;
+        }
+
+        long seen = Interlocked.Increment(ref active._indirectReads);
+
+        if (seen <= LoggedCopies || (seen & (seen - 1)) == 0)
+        {
+            active.LogIndirectRead(seen, count, address, bytes);
+        }
+    }
+
+    private void LogIndirectRead(long seen, bool count, ulong address, ulong bytes)
+    {
+        string what = count ? "count" : "arguments";
+        _log.Info($"  [d3d12_xs] --bar-graphics-memory: ExecuteIndirect {seen} reads its {what} at 0x{address:x} (+0x{Offset(address):x} in its heap, 0x{bytes:x} bytes)");
     }
 
     private ulong Offset(ulong address)
