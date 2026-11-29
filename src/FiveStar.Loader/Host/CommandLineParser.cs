@@ -114,8 +114,10 @@ internal sealed class CommandLineParser
                 return SetRunEnd(option);
             case "--input-script":
                 return SetInputScript();
-            case "--allow-real-input" or "--script-input-only":
-                return SetRealInput(option);
+            case "--allow-real-input":
+                _options.AllowRealInput = true;
+
+                return true;
             case "--sample-threads":
                 return SetSampleThreads();
             case "--profile-threads" or "--profile-managed" or "--cpu-sample":
@@ -572,13 +574,6 @@ internal sealed class CommandLineParser
         return true;
     }
 
-    private bool SetRealInput(string option)
-    {
-        _options.AllowRealInput = option == "--allow-real-input";
-
-        return true;
-    }
-
     private bool SetInputScript()
     {
         _options.InputScript = Path.GetFullPath(Next());
@@ -822,12 +817,12 @@ internal sealed class CommandLineParser
                 return true;
             case "--direct-indirect":
                 return SetDirectIndirect();
-            case "--mirror-whole-heap" or "--no-mirror-whole-heap":
-                _options.MirrorWholeHeap = option == "--mirror-whole-heap";
+            case "--mirror-whole-heap":
+                _options.MirrorWholeHeap = true;
 
                 return true;
-            case "--mirror-at-submission" or "--no-mirror-at-submission":
-                _options.MirrorAtSubmission = option == "--mirror-at-submission";
+            case "--no-mirror-at-submission":
+                _options.MirrorAtSubmission = false;
 
                 return true;
             case "--indirect-work-budget":
