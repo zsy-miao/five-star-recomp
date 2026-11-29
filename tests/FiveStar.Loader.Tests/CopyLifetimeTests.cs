@@ -41,6 +41,7 @@ public sealed unsafe class CopyLifetimeTests : IDisposable
         *_fence = (nint)_vtable;
         _completed = 0;
         SubmissionEpochs.Reset();
+        OpenRecordings.Clear();
     }
 
     public void Dispose()
@@ -169,16 +170,18 @@ public sealed unsafe class CopyLifetimeTests : IDisposable
             Assert.Equal(RingFirst + i, ring.Next(1, owner, i));
         }
 
-        // A submission reads a table record that still names the second one.
+        // A recording is open; a submission reads a table record that still names the second one.
+        const nint recording = 0x1234;
+        OpenRecordings.Reset(recording);
         ulong epoch = SubmissionEpochs.Begin();
         ring.Touch(RingFirst + 1, epoch);
         SubmissionEpochs.End(epoch, (nint)_fence, LastRun);
 
-        // The ring comes round and finds the records written over: recordings open now may still hold copies.
+        // The ring comes round and finds the records written over: the open recording may still hold copies.
         Assert.DoesNotContain(Sweep(ring), desktop => desktop < RingFirst + Views);
 
-        // Presents later the descriptors are free, but for the one the unfinished submission reads.
-        SubmissionEpochs.Present += DescriptorRing.HoldPresents;
+        // Once it is submitted the descriptors are free, but for the one the unfinished submission reads.
+        OpenRecordings.Submitted(recording);
         var taken = Sweep(ring);
         Assert.Contains(RingFirst, taken);
         Assert.DoesNotContain(RingFirst + 1, taken);
@@ -210,6 +213,43 @@ public sealed unsafe class CopyLifetimeTests : IDisposable
         *(uint*)source = Marker;
         copies.Refresh(present: 100);
         Assert.Equal(Marker, *(uint*)copy);
+    }
+
+    [Fact]
+    public void A_mesh_draw_runs_on_the_games_own_records_only_while_no_work_was_skipped_for_a_pending_pipeline()
+    {
+        const nint pipeline = 0x7711;
+        const nint pending = 0x9001;
+        const nint held = 0x9002;
+        var texts = FiveStar.Loader.Shims.D3D12X.Pipelines.SkippedPipelines.Texts;
+
+        try
+        {
+            IndirectDirect.Reset();
+            FiveStar.Loader.Shims.D3D12X.Pipelines.SkippedPipelines.Texts = ["bvh_"];
+            QueueProgress.Name(pipeline, "PS_DeferredTextured + MS_VS_TransformD");
+            var list = List();
+            RectangleListState.Of(list)->Pipeline = pipeline;
+            var mesh = new IndirectCall(0x5190, IndirectClamp.MeshKind, 12, 1, 0x1000);
+
+            Assert.True(IndirectDirect.Takes(list, mesh, 0x10, 0));
+            Assert.False(IndirectDirect.Takes(list, mesh with { Kind = IndirectClamp.DispatchKind }, 0x10, 0));
+            Assert.False(IndirectDirect.Takes(list, mesh, 0x10, 0x20));
+
+            // A pass held in every frame does not count; a pipeline still being built does, for the presents after it.
+            IndirectDirect.Skipped(held, "bvh_skinning~CSComputeSkinning");
+            Assert.True(IndirectDirect.Takes(list, mesh, 0x10, 0));
+            IndirectDirect.Skipped(pending, "meshlet_culling~CS_BatchCullInitArgs");
+            Assert.False(IndirectDirect.Takes(list, mesh, 0x10, 0));
+
+            SubmissionEpochs.Present += IndirectDirect.QuietPresents + 1;
+            Assert.True(IndirectDirect.Takes(list, mesh, 0x10, 0));
+        }
+        finally
+        {
+            FiveStar.Loader.Shims.D3D12X.Pipelines.SkippedPipelines.Texts = texts;
+            IndirectDirect.Reset();
+        }
     }
 
     /// <summary>Where the CPU reads console <paramref name="address"/>: <paramref name="source"/> for the test's constants, nowhere else.</summary>

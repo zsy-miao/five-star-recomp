@@ -36,11 +36,12 @@ internal sealed unsafe class XboxDescriptorHeaps
     private const ulong DescriptorAttributes = 0x00800004;
 
     /// <summary>
-    /// Desktop pages (of <see cref="DescriptorRemap.PageSize"/>) behind the game's CPU-only view heaps: 64 pages, 262,144
-    /// writes before reuse. With 16 a load wrote more than a ring of views between two presents, and the ring gave up
-    /// its presents' hold for 2.0 of 6.0 million descriptors (w-c1).
+    /// Desktop pages (of <see cref="DescriptorRemap.PageSize"/>) behind the game's CPU-only view heaps: 128 pages,
+    /// 524,288 writes before reuse; the game's own views touch about 34 of the 244 pages a capped desktop heap has.
+    /// A load writes more than a small ring of views between two presents, and the ring then gave up its presents'
+    /// hold: for 2.0 of 6.0 million descriptors with 16 pages (w-c1), 0.48 of 5.6 million with 64 (w-c2).
     /// </summary>
-    private const uint RingPages = 64;
+    private const uint RingPages = 128;
 
     private readonly XboxObjects _objects;
     private readonly TitleMemoryHooks _hooks;

@@ -187,6 +187,8 @@ internal static unsafe class XboxQueueMethods
                         Binding.SubmissionMirror.Submitted(list, epoch);
                     }
 
+                    OpenRecordings.Submitted(list);
+
                     if (SnapshotSelfCheck.Enabled)
                     {
                         SnapshotSelfCheck.Submitted(list, (XboxQueueObject*)self);

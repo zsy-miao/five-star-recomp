@@ -20,11 +20,15 @@ internal static class SubmissionEpochs
     private static int _head;
     private static int _count;
     private static ulong _passed;
+    private static ulong _begun;
     private static long _unproven;
     private static long _present;
 
     /// <summary>Every submission up to this number has finished on the GPU.</summary>
     public static ulong Passed => Volatile.Read(ref _passed);
+
+    /// <summary>The number of the submission begun last; 0 before the first.</summary>
+    public static ulong Begun => Volatile.Read(ref _begun);
 
     /// <summary>Submissions dropped from the table unfinished because it was full: 0 unless a queue hangs.</summary>
     public static long Unproven => Interlocked.Read(ref _unproven);
@@ -54,6 +58,8 @@ internal static class SubmissionEpochs
 
             Open[(_head + _count) % Capacity] = default;
 
+            Volatile.Write(ref _begun, _first + (ulong)_count);
+
             return _first + (ulong)_count++;
         }
     }
@@ -82,6 +88,7 @@ internal static class SubmissionEpochs
         {
             (_first, _head, _count) = (1, 0, 0);
             Volatile.Write(ref _passed, 0);
+            Volatile.Write(ref _begun, 0);
             Present = 0;
         }
     }

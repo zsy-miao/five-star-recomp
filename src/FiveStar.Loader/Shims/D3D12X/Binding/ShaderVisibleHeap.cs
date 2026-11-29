@@ -277,13 +277,20 @@ internal sealed unsafe class ShaderVisibleHeap
     /// <summary>
     /// <c>--snapshot-self-check</c>: whether the record at <paramref name="index"/> is a copy of a CPU-only heap's record
     /// whose descriptor <paramref name="ring"/> has handed out again since: it names another view now. False for a record
-    /// without a generation and one that cannot be read.
+    /// without a generation, one with a console base (not read through its descriptor) and one that cannot be read.
     /// </summary>
     public bool Recycled(uint index, DescriptorRing ring)
     {
         uint* record = stackalloc uint[GenerationDword + 1];
 
         if (index >= Count || Increment <= GenerationDword * sizeof(uint) || !GuardedRead.TryCopy((nint)Record(index), record, (nuint)((GenerationDword + 1) * sizeof(uint))))
+        {
+            return false;
+        }
+
+        // A record with a console base is read through the address map: the descriptor it once named does not matter
+        // (the game keeps such copies in its culling tables across frames, as the V# bytes stay valid on the console).
+        if ((record[StrideDword] & HighMask) != 0)
         {
             return false;
         }

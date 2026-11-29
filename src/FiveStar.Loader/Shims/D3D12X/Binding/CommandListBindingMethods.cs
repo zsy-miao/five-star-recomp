@@ -715,6 +715,14 @@ internal static unsafe class CommandListBindingMethods
 
         nint signature = ShimContext.Runtime.D3D12X.Objects.Unwrap(call.Signature);
 
+        // The game's own records, read when the draw runs as on the console: no copy of ours while nothing was skipped.
+        if (IndirectDirect.Takes(self, call, argumentBuffer, countBuffer))
+        {
+            Unclamped(self, call, signature, argumentBuffer, argumentOffset);
+
+            return;
+        }
+
         // --indirect-gather: records nothing earlier in the segment can have written are clamped before it runs.
         if (IndirectGather.Try(self, call, argumentBuffer, argumentOffset, countBuffer, out nint gathered, out ulong slot))
         {
@@ -749,6 +757,16 @@ internal static unsafe class CommandListBindingMethods
         Shapes(self, call, 0, 0);
         BindRectangles(self, call.Kind);
         Execute(self->Inner, signature, call.MaxCount, argumentBuffer, argumentOffset, countBuffer, countOffset);
+    }
+
+    /// <summary>An ExecuteIndirect without a count buffer on the game's own argument buffer (<see cref="IndirectDirect"/>).</summary>
+    [HotPath]
+    private static void Unclamped(XboxObject* self, IndirectCall call, nint signature, nint arguments, ulong offset)
+    {
+        TimeIndirect(self, call.Kind);
+        Shapes(self, call, 0, 0);
+        BindRectangles(self, call.Kind);
+        Execute(self->Inner, signature, call.MaxCount, arguments, offset, 0, 0);
     }
 
     /// <summary>
@@ -1092,6 +1110,11 @@ internal static unsafe class CommandListBindingMethods
         standIns?.Skipped(activity->StandIn);
         activity->Skipped = activity->StandIn;
 
+        if (standIns is not null)
+        {
+            IndirectDirect.Skipped(activity->StandIn, standIns.Name(activity->StandIn));
+        }
+
         return true;
     }
 
@@ -1154,6 +1177,7 @@ internal static unsafe class CommandListBindingMethods
     private static void ReleaseOwned(XboxObject* self)
     {
         *ListQuadMask.Of(self) = default;
+        OpenRecordings.Reset((nint)self);
         Bindings.Ring?.Release(self);
         ShimContext.Runtime.D3D12X.Uploads.Release(self);
     }

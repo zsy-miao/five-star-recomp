@@ -391,6 +391,9 @@ internal sealed record HostOptions
     /// <summary>Draws under a quad sample mask cover every pixel, whatever the mask (<c>--draw-all-quad-masks</c>).</summary>
     public bool DrawAllQuadMasks { get; set; }
 
+    /// <summary>Pipeline name texts whose mesh ExecuteIndirects run on the game's own records (<c>--direct-indirect</c>); null for the default.</summary>
+    public IReadOnlyList<string>? DirectIndirect { get; set; }
+
     /// <summary>Every submission mirrors the next part of the whole view heap (<c>--mirror-whole-heap</c>).</summary>
     public bool MirrorWholeHeap { get; set; }
 
