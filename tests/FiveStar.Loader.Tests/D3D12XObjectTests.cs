@@ -72,6 +72,44 @@ public sealed unsafe class D3D12XObjectTests
         Assert.Equal(HandlerResult, handled);
     }
 
+    /// <summary>
+    /// List slots 28 to 30 (BeginQuery, EndQuery, ResolveQueryData) reach the desktop list: an occlusion query around
+    /// no draw resolves to 0 over the marker in the game's result buffer, and none of the three hits a stub.
+    /// </summary>
+    [Fact]
+    public void A_query_begun_ended_and_resolved_through_the_list_slots_writes_its_result()
+    {
+        const int CreateQueryHeapSlot = 39;
+        const int BeginQuerySlot = 28;
+        const int ResolveQueryDataSlot = 30;
+        const int Queries = 4;
+        const int ListCloseSlot = 9;
+
+        using var test = TestRuntime.Create();
+        var device = new XboxDevice(test);
+        int* description = stackalloc int[] { 0, Queries, 0 };
+        Guid iid = new("0d9658ae-ed45-469e-a61d-970ec583cab4");
+        nint heap = 0;
+        Assert.Equal(0, ((delegate* unmanaged<nint, int*, Guid*, nint*, int>)XboxDevice.Vtable(device.Device)[CreateQueryHeapSlot])(device.Device, description, &iid, &heap));
+
+        nint results = device.Buffer(XboxDevice.ReadbackHeap, 256, XboxDevice.CopyDest);
+        XboxDevice.WriteFirst(results, Marker);
+        nint list = device.DirectList();
+        var mark = (delegate* unmanaged<nint, nint, uint, uint, void>)XboxDevice.Vtable(list)[BeginQuerySlot];
+        var end = (delegate* unmanaged<nint, nint, uint, uint, void>)XboxDevice.Vtable(list)[BeginQuerySlot + 1];
+
+        mark(list, heap, 0, 1);
+        end(list, heap, 0, 1);
+        ((delegate* unmanaged<nint, nint, uint, uint, uint, nint, ulong, void>)XboxDevice.Vtable(list)[ResolveQueryDataSlot])(list, heap, 0, 1, 1, results, 0);
+
+        Assert.Equal(0, ((delegate* unmanaged<nint, int>)XboxDevice.Vtable(list)[ListCloseSlot])(list));
+        device.Run(list);
+
+        Assert.Equal(0u, XboxDevice.ReadFirst(results));
+        Assert.Equal(0, test.Runtime.Stubs.NotImplementedCallCount);
+        Assert.Equal(0, Shims.D3D12X.ListQuerySlots.Dropped);
+    }
+
     [Fact]
     public void Slot_133_places_a_buffer_on_the_game_s_own_pages()
     {

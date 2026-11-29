@@ -148,7 +148,7 @@ method follows from the arguments and from the inline packet written instead:
 | 20 to 24 | 20 to 24 | IASetPrimitiveTopology ([Boot](#boot)), RSSetViewports, RSSetScissorRects, OMSetBlendFactor, OMSetStencilRef | (1, rects), float*, one dword |
 | 25 | 25 | SetPipelineState | PSO; caches PSO state at +0x544 |
 | 26 | 26 | ResourceBarrier (*inferred*: desktop order of 0 to 25) | not called in boot |
-| 28, 29, 30 | 52 to 54 | BeginQuery, EndQuery, ResolveQueryData (*inferred*) | (heap, type, index) from a record's +0x58 and +0x68 and an index allocator (0x142474f50, 0x142475010, 0x142482b99); 30 has 7 arguments (0x1424843b0) |
+| 28, 29, 30 | 52 to 54 | BeginQuery, EndQuery, ResolveQueryData | (heap, type, index) from a record's +0x58 and +0x68 and an index allocator (0x142474f50, 0x142475010, 0x142482b99); 30 has 7 arguments (0x1424843b0). About twelve occlusion queries a frame around proxy shapes (0x1432597f0), resolved once a frame set into a buffer the game reads later (0x142484330); timestamps take slot 72. Forwarded with the heap unwrapped and the destination's desktop buffer (`ListQuerySlots`); unbound until then, no result was ever written |
 | 32 | 28 | SetDescriptorHeaps | (2, {main view heap, sampler heap}) at 0x144e4cac2, when a context takes a new list |
 | 33, 34 | 29, 30 | SetCompute/GraphicsRootSignature | root signature from the PSO (+0x80) |
 | 35, 36 | 31, 32 | SetCompute/GraphicsRootDescriptorTable | (index, GPU handle); inline dword + low dword |
