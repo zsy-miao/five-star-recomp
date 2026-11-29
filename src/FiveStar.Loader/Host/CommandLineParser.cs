@@ -115,9 +115,7 @@ internal sealed class CommandLineParser
             case "--input-script":
                 return SetInputScript();
             case "--allow-real-input":
-                _options.AllowRealInput = true;
-
-                return true;
+                return SetRealInput();
             case "--sample-threads":
                 return SetSampleThreads();
             case "--profile-threads" or "--profile-managed" or "--cpu-sample":
@@ -169,9 +167,7 @@ internal sealed class CommandLineParser
             case "--present-wait-idle" or "--log-file-reads" or "--watch-decorations" or "--release-waits" or "--watch-all-waits":
                 return SetWaitIdleOrFileReads(option);
             case "--watch-movies":
-                _options.WatchMovies = true;
-
-                return true;
+                return SetWatchMovies();
             case "--screens":
                 return SetScreensFile();
             case "--audio-capture":
@@ -544,6 +540,20 @@ internal sealed class CommandLineParser
     private bool SetInputConfig()
     {
         _options.InputConfig = Path.GetFullPath(Next());
+
+        return true;
+    }
+
+    private bool SetRealInput()
+    {
+        _options.AllowRealInput = true;
+
+        return true;
+    }
+
+    private bool SetWatchMovies()
+    {
+        _options.WatchMovies = true;
 
         return true;
     }
