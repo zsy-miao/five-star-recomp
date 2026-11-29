@@ -379,18 +379,48 @@ formats; none was seen.
 - Whether the game's copy calls should refresh textures without a new view (DirectStorage writes do).
 - Slot-70 views over memory outside the XMem reservations that is unreadable stay null descriptors (`ViewNull`).
 
-## Option details
+## Depth twins
 
-What the loader options of this page do in full; [loader.md](loader.md#running-it) lists every option in one line.
+The console writes depth textures through UAVs (the tiled lighting writes each pixel's material class into the depth
+plane and reads its mask from the stencil plane); the desktop refuses a UAV of a depth or stencil plane. `DepthTwins`
+gives such a UAV a colour twin instead and keeps the two sides in step. On by default; `--no-depth-twins` makes the
+UAV a null view again.
 
-| Option | Meaning |
+```mermaid
+flowchart LR
+  uav["UAV of a depth<br/>or stencil plane"] --> twin["colour twin<br/>R32F, R16, R8_UINT"]
+  twin -->|"full-screen copy before the<br/>next draw that binds the depth"| plane["depth or<br/>stencil plane"]
+  plane -->|"prelude before a list<br/>that needs the other side"| twin
+```
+
+| Rule | Detail |
 |---|---|
-| `--no-texture-convert-once` | turns off convert-once, on by default since w801/w802 showed the same picture with 684 view checks against 115,756 and 74 against 132 GB of texture bytes read: a read-only texture over XMem pages is converted from the game's bytes when made and again only when its memory is written, instead of being read and hashed at every slot-70 view ([gpu-resources.md](#converted-once)). DirectStorage writes are reported at every address their frames are mapped at; CPU writes fault once on write guards (its pages read-only at the game's address, armed before every read of them); anything it cannot follow (memory the game commits itself, a GPU write the lists name, a page it cannot guard, or the background self-check finding new bytes twice with nothing reported) makes the texture polled as before, logged as `[texture fill] ... converted -> polled, <reason>`. The sample line counts both and the guards (`texture fill: ...`) |
-| `--no-gpu-detile` | turns off the GPU detile of CPU-mapped textures that change at every frame check (video planes): by default, after two such checks in a row, the GPU reads the texture from game memory through the address map and writes it, and the CPU no longer reads, hashes, detiles or uploads it; every 64 checks it is checked twice on the CPU, and one that stopped changing goes back to the CPU path ([gpu-resources.md](#converted-once)) |
-| `--no-class-depth-bounds` | the tiled lighting keeps its depth EQUAL class test. By default a pipeline of `VS_TiledLighting` with depth on, EQUAL and no depth writes gets GREATER_EQUAL and the depth-bounds test, its floor set before each draw half a step below its class (user SGPR 10) times asfloat(0x37800080), its ceiling 1.0, and the game's bounds put back after: against the depth twin's copy of that float, EQUAL failed for most pixels (the class-0 draw's z tests above 0.0, w210/w211) and a two-sided bounds test failed in whole blocks (w233/w234), so the lighting shaded slivers; EQUAL still blows the frame out after the copy's COPY_SOURCE pass (w422). Every such pipeline, also one built at once or loaded from the cache, gets its floor: without it the test passes every lower class, and the additive SSS resolve (`PS_SSSResolve`, the same vertex program) lit whole 128-pixel tiles of class-0 walls (w385, w421) |
-| `--depth-func-override <text=Func;...>` | pipelines whose programs' names hold the text get that depth comparison (Never, Less, Equal, LessEqual, Greater, NotEqual, GreaterEqual, Always) and no stencil test, to show whether the depth or stencil test culls a pass's pixels (TL_PS draws each material class with EQUAL); their pipeline keys change |
-| `--no-typed-image-views` | turns typed image views off (integer views read as `float4` again). On by default: image loads, gathers and stores of integer views (UINT/SINT, the stencil plane) go through `uint4`/`int4` declarations chosen by a component class each texture view's record carries in dword 3 ([shader-translation.md](shader-translation.md)); a d16 load of an integer view keeps the low 16 bits; an R9G9B9E5 view of a GPU-written R32_UINT texture (the light targets the game reads back in shared exponent, red only without it) gets class 3 and its loads decode the bits to RGB; part of the program cache identity (off by default) |
-| `--trace-shadows` | each R9G9B9E5 shadow's first 6 copies are logged as `[shadows]`: source, shadow, list, present, the states, whether the list's type could record the copy, and what asked for it (a read, or a ray-tracing stand-in's fill, which copies at once); every sample line counts the shadows, their copies and the copies refused (`SharedExponentAliases`) |
-| `--shared-exponent-programs <text,...>` | the programs (by name part) whose 2D samples decode and filter shared-exponent light (an R9G9B9E5 view of an R32_UINT texture) themselves; default `indirect_diffuse_lighting~`. A boot that sees a program sample such a record lists it in `shared-exponent-programs.txt` in the program cache, and the next boot adds the list (the filter grows each sample site, so only listed programs take it) |
-| `--typeless-targets` | GPU-written R8G8B8A8, B8G8R8A8, B8G8R8X8 and R8 UNORM textures are made typeless, so a view in their sRGB or integer member (the lighting's reads of G-buffer targets) reads as the game asked rather than in the texture's format; views without a desc get the UNORM format (off by default; [gpu-resources.md](#option-details)) |
-| `--no-depth-twins` | turns depth twins off (such a UAV is a null view). On by default: a UAV of a depth texture's depth plane (R32_FLOAT of D32 and D32S8, R16_UNORM or R16_UINT of D16, the console's R16_UNORM_X8 of D16S8) or stencil plane (R8_UINT or a stencil plane format), which the desktop refuses, writes a colour twin instead of a null view (R8_UINT for the stencil); before the next draw whose depth-stencil view is that texture, once a pass that binds the twin ran, a full-screen pass copies the twin into its plane (the stencil without SV_StencilRef, which not every GPU has: a clear, then one pass per bit). The tiled lighting draws each material class with depth EQUAL against what it wrote there and reads its material mask from the stencil plane (VIctory's depth twins, facts only). A 16-bit twin goes in as whole steps times asfloat(0x37800080), the float the lighting draws each class at (step / 65535 is another float for 512 steps). The copies follow submission order, not recording order: each list notes which side (the plane, as a depth target, or the twin, through its UAV) it uses before it changes it and how it leaves each, and at ExecuteCommandLists a list that needs a side the lists before it left behind gets a prelude on a direct queue of the loader's own, which the list's queue waits for (so a compute list's first write finds its twin filled from the plane; a plane goes into a twin through a buffer, when they have the same bytes a texel). Within a list the copies are recorded where needed (after the fork of VIctory by Kelvaroq, GPL-3.0-or-later). A prelude reads the twin through a view of its own; an in-list copy through the twin's UAV in the game's heap, skipped (left to the next prelude) once the game wrote another view at that index. The log names the first 32 preludes and every 1000th: `[d3d12_xs] depth twins: prelude N before queue ...: plane->twin|twin->plane (twin, format, depth, size); so far A plane->twin, B twin->plane, C left out`. Needs `--mirror-table-records reach` to find those passes |
+| Which views | the depth plane (R32_FLOAT of D32 and D32S8, R16_UNORM or R16_UINT of D16, the console's R16_UNORM_X8 of D16S8) or the stencil plane (R8_UINT or a stencil plane format) |
+| Twin to plane | before the next draw whose depth-stencil view is that texture, once a pass that binds the twin ran; the stencil is copied by a clear and one pass per bit (no SV_StencilRef needed) |
+| 16-bit values | go in as whole steps times asfloat(0x37800080), the float the lighting draws each class at |
+| Order | copies follow submission order: each list notes which side it uses first and how it leaves each, and a list that needs a side the lists before it left behind gets a prelude on a queue of the loader's own, which the list's queue waits for |
+| In-list copies | read the twin through its UAV in the game's heap; skipped (left to the next prelude) once the game wrote another view at that index |
+| Log | the first 32 preludes and every 1000th: `[d3d12_xs] depth twins: prelude N ...` with the totals of both directions |
+
+The design follows VIctory's depth twins (facts only); recording the copies within a list where they are needed
+follows Kelvaroq's fork of it (GPL-3.0-or-later, facts only).
+
+**Class depth bounds.** The tiled lighting draws each material class with depth EQUAL against the value it wrote.
+Against the twin's copy of that float EQUAL fails for most pixels, so a pipeline of `VS_TiledLighting` with depth on,
+EQUAL and no depth writes gets GREATER_EQUAL and a depth-bounds test: the floor is set before each draw half a step
+below its class (user SGPR 10), the ceiling is 1.0, and the game's bounds are put back after.
+`--no-class-depth-bounds` keeps EQUAL.
+
+## Options
+
+| Option | Default | Does |
+|---|---|---|
+| `--no-texture-convert-once` | on | read-only textures over XMem pages are read and hashed at every view again, instead of converted when made and when their memory is written ([Converted once](#converted-once)) |
+| `--no-gpu-detile` | on | CPU-mapped textures that change every frame (video planes) are detiled and uploaded by the CPU again, instead of by the GPU from game memory |
+| `--no-typed-image-views` | on | integer views read as `float4` again; by default loads, gathers and stores of integer views go through `uint4`/`int4` declarations chosen by the class each view's record carries in dword 3 ([shader-translation.md](shader-translation.md#resources)); part of the program cache identity |
+| `--shared-exponent-programs <text,...>` | `indirect_diffuse_lighting~` | the programs whose 2D samples decode and filter R9G9B9E5 light in R32_UINT themselves; a boot that sees another program sample such a record lists it in `shared-exponent-programs.txt` in the program cache for the next boot |
+| `--trace-shadows` | off | `[shadows]`: each R9G9B9E5 shadow's first 6 copies with source, list, states and what asked for it (`SharedExponentAliases`) |
+| `--typeless-targets` | off | GPU-written R8G8B8A8, B8G8R8A8, B8G8R8X8 and R8 UNORM textures are made typeless, so a view in their sRGB or integer member reads as the game asked |
+| `--no-depth-twins`, `--no-class-depth-bounds` | on | [Depth twins](#depth-twins) |
+| `--depth-func-override <text=Func;...>` | none | named pipelines get that depth comparison and no stencil test: shows whether the depth or stencil test culls a pass's pixels |
+| `--force-cull-none <text>` | none | named pipelines cull no faces: a winding check |

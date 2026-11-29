@@ -258,8 +258,8 @@ One line per option; the page in the last column has the mechanism. `fivestar-lo
 | `--shader-backend dxil\|dxc`, `--dxc <path>` | dxil | the compiler of programs made on first use | [DXIL backend](dxil-backend.md) |
 | `--shader-overrides <dir>` | none | hand-written HLSL or DXIL replacing a program's translation | [shader translation](shader-translation.md#replacing-a-translation) |
 | `--loop-caps victory\|default\|c,g,p` | default | loop caps of translated programs; part of the cache identity | [shader translation](shader-translation.md#loop-guard) |
-| `--no-typed-image-views` | on | integer views read as `float4` again; part of the cache identity | [GPU resources](gpu-resources.md#option-details) |
-| `--shared-exponent-programs <text,...>` | `indirect_diffuse_lighting~` | programs that filter R9G9B9E5 light in R32_UINT themselves | [GPU resources](gpu-resources.md#option-details) |
+| `--no-typed-image-views` | on | integer views read as `float4` again; part of the cache identity | [GPU resources](gpu-resources.md#options) |
+| `--shared-exponent-programs <text,...>` | `indirect_diffuse_lighting~` | programs that filter R9G9B9E5 light in R32_UINT themselves | [GPU resources](gpu-resources.md#options) |
 | `--pipeline-cache <dir>`, `--no-pipeline-cache` | `<work-dir>\pipeline-cache` | the disk cache of built pipelines | [disk cache](pipeline-disk-cache.md) |
 | `--warm-pipelines <rpf>` with `--warm-used-only`, `--warm-load-cached`, `--warm-jobs`, `--warm-processes`, `--warm-step`, `--warm-match` | - | no game: builds pipelines into the disk cache | [warm-up](pipeline-disk-cache.md#warm-up) |
 | `--prebuild-jobs <n>` | 0 | threads that build earlier boots' uncached pipelines from device creation | [pipelines](d3d12x-pipelines.md) |
@@ -275,13 +275,13 @@ One line per option; the page in the last column has the mechanism. `fivestar-lo
 
 | Option | Default | Does | Page |
 |---|---|---|---|
-| `--no-depth-twins` | on | depth-plane UAVs are null views instead of colour twins | [GPU resources](gpu-resources.md#option-details) |
-| `--no-class-depth-bounds` | on | the tiled lighting keeps its depth EQUAL class test | [GPU resources](gpu-resources.md#option-details) |
+| `--no-depth-twins` | on | depth-plane UAVs are null views instead of colour twins | [GPU resources](gpu-resources.md#depth-twins) |
+| `--no-class-depth-bounds` | on | the tiled lighting keeps its depth EQUAL class test | [GPU resources](gpu-resources.md#depth-twins) |
 | `--typeless-targets` | off | GPU-written 8-bit UNORM textures made typeless | [GPU resources](gpu-resources.md) |
-| `--no-texture-convert-once`, `--no-gpu-detile`, `--texture-refresh-wait` | on, on, off | how textures over game memory are refreshed | [GPU resources](gpu-resources.md#option-details) |
+| `--no-texture-convert-once`, `--no-gpu-detile`, `--texture-refresh-wait` | on, on, off | how textures over game memory are refreshed | [GPU resources](gpu-resources.md#options) |
 | `--keep-unmapped-textures`, `--kept-aliases <n>`, `--unmapped-view-budget <MiB>` | off, 1, 1024 | lifetime of textures over unmapped or reused memory | [GPU resources](gpu-resources.md) |
 | `--no-map-readback` | on | a Map of a small GPU-written target leaves the game's memory as it is | [GPU resources](gpu-resources.md) |
-| `--trace-shadows` | off | logs each R9G9B9E5 shadow's first copies | [GPU resources](gpu-resources.md#option-details) |
+| `--trace-shadows` | off | logs each R9G9B9E5 shadow's first copies | [GPU resources](gpu-resources.md#options) |
 | `--mirror-table-records full\|<n>`, `--no-mirror-table-reach`, `--no-mirror-at-submission`, `--mirror-whole-heap` | 64, reach on, on, off | how descriptor-table records are mirrored | [D3D12.X shim](d3d12x-shim.md#option-details) |
 | `--user-data-constants`, `--typed-buffer-views`, `--no-window-guard` | off | user data as root constants; typed kept-index views; no guard on window stores | [D3D12.X shim](d3d12x-shim.md) |
 | `--indirect-gather`, `--indirect-gather-strict`, `--indirect-gather-relaxed`, `--indirect-batch`, `--no-indirect-batch`, `--indirect-work-budget <n>`, `--no-clamp-enhanced-barriers`, `--mesh-launch` | gather off | how indirect arguments are bounded before they run | [D3D12.X shim](d3d12x-shim.md#option-details) |
@@ -290,7 +290,7 @@ One line per option; the page in the last column has the mechanism. `fivestar-lo
 | `--skip-compute-chains`, `--empty-indirect-after-skip`, `--hold-passes`, `--stub-passes`, `--draw-all-quad-masks` | off | tests of what skipped or masked work does to later work | [pipelines](d3d12x-pipelines.md#stand-ins) |
 | `--gpu-keep-awake`, `--gpu-keep-awake-turns` | off | a small looped dispatch keeps the GPU's clocks up; lost the device on one card | [D3D12.X shim](d3d12x-shim.md#option-details) |
 | `--no-gpu-timeout` | off | the game's queues without the GPU timeout | |
-| `--force-cull-none <text>`, `--depth-func-override <text=Func;...>` | none | override culling or the depth test of named pipelines (a check) | [GPU resources](gpu-resources.md#option-details) |
+| `--force-cull-none <text>`, `--depth-func-override <text=Func;...>` | none | override culling or the depth test of named pipelines (a check) | [GPU resources](gpu-resources.md#options) |
 
 ### Memory
 
