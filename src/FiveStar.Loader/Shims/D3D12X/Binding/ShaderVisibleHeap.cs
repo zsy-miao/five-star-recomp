@@ -4,6 +4,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using FiveStar.Loader.Memory;
 
 namespace FiveStar.Loader.Shims.D3D12X.Binding;
 
@@ -32,6 +33,7 @@ internal sealed unsafe class ShaderVisibleHeap
     /// <summary>The desktop index of every record, past the V#, in records of 32 bytes (view heaps).</summary>
     private const int DesktopDword = DescriptorWindow.MirroredDesktopDword;
     private const uint HighMask = 0xFFFF;
+    private const int BaseHighShift = 32;
 
     private readonly byte* _title;
     private readonly nint _desktopStart;
@@ -136,16 +138,27 @@ internal sealed unsafe class ShaderVisibleHeap
         return _desktopStart + (nint)((ulong)Valid(Desktop(Record(index))) * Increment);
     }
 
-    /// <summary>Dword <paramref name="dword"/> of the record at <paramref name="index"/> (<see cref="DebugLayer.ViewLiveness"/>).</summary>
+    /// <summary>
+    /// Dword <paramref name="dword"/> of the record at <paramref name="index"/> in title memory, for the diagnostics
+    /// (<see cref="DebugLayer.ViewLiveness"/>): read through <see cref="GuardedRead"/>, 0 when it cannot be read now.
+    /// </summary>
     public uint RecordDword(uint index, int dword)
     {
-        return Record(index)[dword];
+        uint value = 0;
+
+        if (index >= Count || !GuardedRead.TryCopy((nint)(Record(index) + dword), &value, sizeof(uint)))
+        {
+            return 0;
+        }
+
+        return value;
     }
 
     /// <summary>
     /// <c>--snapshot-self-check</c>: how many of the <paramref name="count"/> records from <paramref name="index"/> hold
     /// other dwords 0 to 3 in title memory than the window mirrors, and the first of them. A record never mirrored
-    /// counts once title memory holds anything.
+    /// counts once title memory holds anything; one whose title memory cannot be read now is not counted. Title memory
+    /// is read only through <see cref="GuardedRead"/>: a direct read faulted on an unmapped page (issue #64).
     /// </summary>
     public uint Stale(uint index, uint count, out uint first)
     {
@@ -164,7 +177,11 @@ internal sealed unsafe class ShaderVisibleHeap
 
         for (uint i = index; i < index + count; i++)
         {
-            var title = *(UInt128*)Record(i);
+            if (!TryTitleDwords(i, out var title))
+            {
+                continue;
+            }
+
             var seen = _shadow[i];
 
             if (title == seen || (seen == NotMirrored && title == UInt128.Zero))
@@ -195,15 +212,50 @@ internal sealed unsafe class ShaderVisibleHeap
     /// </summary>
     public bool IsBasedView(uint index)
     {
-        uint* record = Record(index);
-
-        return index < Count && HasDesktopDword && (record[StrideDword] & HighMask) != 0 && Valid(record[DesktopDword]) == record[DesktopDword];
+        return TryViewBase(index, out _);
     }
 
-    /// <summary>Dwords 0 to 3 of the record at <paramref name="index"/> in title memory.</summary>
-    public UInt128 TitleDwords(uint index)
+    /// <summary>Dwords 0 to 3 of the record at <paramref name="index"/> in title memory; false when it cannot be read now.</summary>
+    public bool TryTitleDwords(uint index, out UInt128 dwords)
     {
-        return *(UInt128*)Record(index);
+        dwords = UInt128.Zero;
+        UInt128 read;
+
+        if (index >= Count || !GuardedRead.TryCopy((nint)Record(index), &read, (nuint)sizeof(UInt128)))
+        {
+            return false;
+        }
+
+        dwords = read;
+
+        return true;
+    }
+
+    /// <summary>
+    /// <c>--snapshot-self-check</c>: the console base of the record at <paramref name="index"/> when it is a buffer view's
+    /// as the shim writes one (<see cref="IsBasedView"/>), read through <see cref="GuardedRead"/>; false for any other
+    /// record and for one whose title memory cannot be read now.
+    /// </summary>
+    public bool TryViewBase(uint index, out ulong address)
+    {
+        address = 0;
+        uint* record = stackalloc uint[DesktopDword + 1];
+
+        if (index >= Count || !HasDesktopDword || !GuardedRead.TryCopy((nint)Record(index), record, (nuint)((DesktopDword + 1) * sizeof(uint))))
+        {
+            return false;
+        }
+
+        uint high = record[StrideDword] & HighMask;
+
+        if (high == 0 || Valid(record[DesktopDword]) != record[DesktopDword])
+        {
+            return false;
+        }
+
+        address = record[0] | ((ulong)high << BaseHighShift);
+
+        return true;
     }
 
     /// <summary>

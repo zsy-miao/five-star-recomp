@@ -285,6 +285,52 @@ public sealed unsafe class D3D12XBindingTests
         Assert.Equal([4u << StrideShift, 2u, Byte4Bgra | IndexBounds], Fields(test, 4));
     }
 
+    /// <summary>
+    /// The self-check's reads of title memory never fault: records on a page that is not readable now (issue #64,
+    /// <c>--snapshot-self-check</c> ended a run with a read access violation) read as unreadable, the readable ones as before.
+    /// </summary>
+    [Fact]
+    public void Records_on_an_unreadable_page_read_as_unreadable_and_never_fault()
+    {
+        const uint Increment = 32;
+        const uint Page = 0x1000;
+        const uint Records = (2 * Page) / Increment;
+        const uint Index = 24;
+
+        // The first page committed, the second only reserved.
+        nint title = FiveStar.Loader.Native.Kernel32.VirtualAlloc(0, 2 * Page, FiveStar.Loader.Native.Win32Constants.MemReserve, FiveStar.Loader.Native.Win32Constants.PageReadWrite);
+        _ = FiveStar.Loader.Native.Kernel32.VirtualAlloc(title, Page, FiveStar.Loader.Native.Win32Constants.MemCommit, FiveStar.Loader.Native.Win32Constants.PageReadWrite);
+        byte* data = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(DescriptorWindow.ViewBase + (Records * DescriptorWindow.ViewRecordBytes));
+
+        try
+        {
+            var window = new DescriptorWindow(new FiveStar.Loader.Diagnostics.LoaderLog(TextWriter.Null, null, false));
+            typeof(DescriptorWindow).GetProperty(nameof(DescriptorWindow.Data))!.SetValue(window, System.Reflection.Pointer.Box(data, typeof(byte*)));
+            var heap = new ShaderVisibleHeap(title, Records, Increment, 0x1000, DescriptorWindow.ViewRecords(Records), null, window, null);
+
+            uint* record = (uint*)(title + (nint)(Index * Increment));
+            record[0] = 0x0005_0014;
+            record[1] = 0x27E;
+            record[4] = Index;
+
+            uint unreadable = (Page / Increment) + 1;
+            Assert.True(heap.TryViewBase(Index, out ulong address));
+            Assert.Equal(0x27E_0005_0014UL, address);
+            Assert.False(heap.TryViewBase(unreadable, out _));
+            Assert.False(heap.TryTitleDwords(unreadable, out _));
+            Assert.Equal(0u, heap.RecordDword(unreadable, 1));
+
+            // The written record counts as stale (never mirrored); none of the unreadable ones does.
+            Assert.Equal(1u, heap.Stale(0, Records, out uint first));
+            Assert.Equal(Index, first);
+        }
+        finally
+        {
+            _ = FiveStar.Loader.Native.Kernel32.VirtualFree(title, 0, FiveStar.Loader.Native.Win32Constants.MemRelease);
+            System.Runtime.InteropServices.NativeMemory.Free(data);
+        }
+    }
+
     [Fact]
     public void A_buffer_view_record_holds_its_console_base_and_the_window_mirrors_it()
     {
