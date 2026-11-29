@@ -355,7 +355,8 @@ one is kept, as the GPU may still run it), and the failed Close is warned once. 
 failed desktop list out, and its bottom-of-pipe writes land from the CPU once the queue's fence passes it
 (LostListWrites): the memory waits on them held until their timeout (#64). Barriers leave out write states the
 desktop resource has no flag for (ResourceStates.Allowed; error #523 on a depth texture moved to UNORDERED_ACCESS).
-**Bottom-of-pipe writes (list slots 71, 72; `BottomOfPipeWrites`).** Each is a desktop WriteBufferImmediate in
+**Bottom-of-pipe writes (list slots 71, 72; `BottomOfPipeWrites`; it counts the writes recorded, those skipped for an
+unknown address or by the null-address check, and the timestamps taken from the CPU clock).** Each is a desktop WriteBufferImmediate in
 MARKER_OUT mode (after the list's earlier work) at the desktop address of the game address: 71 one dword, 72 a
 qword, or with flags 1 or 2 a timestamp taken from the CPU clock at recording, in the console's 100 MHz units. None
 of them feeds the transient pool's retire tokens, which complete through the queue fences (0x144dad000, 0x142474880).
@@ -415,8 +416,11 @@ be: when a submission that writes the cell a value that meets the wait is alread
 are stamped with the queue's shim fence and the value its submission ends at, `MemoryWaitWriters.Ran`), the waiting
 queue is given a desktop queue Wait on that fence and value, nothing at all when the writer is earlier on the same
 queue. No thread of ours and no look at memory is involved, and the reader runs after the writer's whole submission:
-at least as late as the console, which goes on at the write itself. A writer submission that holds waits of its own is
-not used this way (its fence can be reached long after the write, behind a wait whose writer waits for this reader).
+at least as late as the console, which goes on at the write itself. Most writer lists hold waits of their own (wh2:
+with whole submissions only, 1 wait of 8,195 could be ordered this way), and such a list's fence can be reached long
+after its write, behind a wait whose writer waits for this reader. So a list cut at its waits signals the queue's
+fence of segments after each segment (`MemoryWaits.SegmentRan`), its writes are stamped per segment, and a reader waits
+for the segment that holds the write only.
 The waits left for the watcher are those whose writer is not submitted yet when the waiting list is (the game does
 submit a reader before its writer, from the same thread) and those on a cell no list writes (the progress cell
 0x1475e75d0, which the CPU writes); memory is what the console's wait polls, so watching it is exact for both.

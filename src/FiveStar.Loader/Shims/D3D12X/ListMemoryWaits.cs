@@ -42,6 +42,9 @@ internal unsafe struct ListMemoryWaits
 
     /// <summary>The managed id of the thread that submitted it last.</summary>
     public int Thread;
+
+    /// <summary>Counts the list's recordings (each Reset): two writes of one recording to a cell are both on the queue once it runs.</summary>
+    public int Recording;
     public fixed ulong Address[Capacity];
     public fixed ulong Value[Capacity];
     public fixed ulong Mask[Capacity];
@@ -72,6 +75,8 @@ internal unsafe struct ListMemoryWaits
         WorkAtSplit = 0;
         LastCloseFailed = 0;
         WritesLost = 0;
+
+        Recording++;
     }
 
     /// <summary>A bottom-of-pipe write to <paramref name="address"/> was recorded.</summary>

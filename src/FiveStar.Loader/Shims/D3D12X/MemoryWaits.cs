@@ -58,6 +58,7 @@ internal static unsafe class MemoryWaits
 
     /// <summary>ID3D12CommandQueue::Wait; ID3D12Fence::Signal; ID3D12Device::CreateFence (d3d12.h).</summary>
     private const int QueueWaitSlot = 15;
+    private const int QueueSignalSlot = 14;
     private const int FenceSignalSlot = 10;
     private const int GetCompletedValueSlot = 8;
     private const int CreateFenceSlot = 36;
@@ -81,6 +82,7 @@ internal static unsafe class MemoryWaits
     private static readonly AutoResetEvent Wake = new(false);
     private static readonly List<nint> Followed = [];
     private static readonly Dictionary<nint, List<QueueEdge>> Edges = [];
+    private static readonly Dictionary<nint, SegmentSignals> SegmentFences = [];
 
     private static Thread? _watcher;
     private static LoaderLog? _log;
@@ -161,6 +163,7 @@ internal static unsafe class MemoryWaits
             Queues.Clear();
             Followed.Clear();
             Edges.Clear();
+            SegmentFences.Clear();
         }
 
         delegate* unmanaged<XboxObject*, ulong, uint, uint, uint, uint, int> wait32 = &Wait32;
@@ -369,15 +372,66 @@ internal static unsafe class MemoryWaits
 
         int writerQueue = ListMemoryWaits.Of((XboxObject*)run.List)->Queue;
 
-        if (run.Fence != queue->Fence)
+        if (run.QueueFence != queue->Fence)
         {
-            QueueWaitsFor(queue, run.Fence, run.FenceValue);
+            QueueWaitsFor(queue, run.QueueFence, run.QueueValue);
             nint inner = queue->Header.Inner;
             _ = ((delegate* unmanaged<nint, nint, ulong, int>)ComObject.Slot(inner, QueueWaitSlot))(inner, run.Fence, run.FenceValue);
         }
 
         Interlocked.Increment(ref _byFence);
         MemoryWaitTable.Ended(wait.Pipeline, queue->Number, wait.Flags, wait.Address, WaitOutcome.OrderedAfterWriter, writerQueue);
+
+        return true;
+    }
+
+    /// <summary>
+    /// Segment <paramref name="segment"/> of <paramref name="list"/> (a wrapper), a list cut at its waits, was just
+    /// given to <paramref name="queue"/>: when the list writes cells, the queue signals its fence of segments, and the
+    /// segment's writes are stamped with it. A reader ordered after one of them (<see cref="AfterWriter"/>) then waits
+    /// for that segment only, not for the list's later waits.
+    /// </summary>
+    public static void SegmentRan(XboxQueueObject* queue, nint list, int segment)
+    {
+        if (!ByFence || queue->Fence == 0 || ListMemoryWaits.Of((XboxObject*)list)->Writes == 0)
+        {
+            return;
+        }
+
+        var run = new WriterEntry { QueueFence = queue->Fence, QueueValue = Volatile.Read(ref queue->Signaled) + 1 };
+
+        lock (Gate)
+        {
+            if (!SegmentFence((nint)queue, out run.Fence, out run.FenceValue))
+            {
+                return;
+            }
+        }
+
+        nint inner = queue->Header.Inner;
+        _ = ((delegate* unmanaged<nint, nint, ulong, int>)ComObject.Slot(inner, QueueSignalSlot))(inner, run.Fence, run.FenceValue);
+        MemoryWaitWriters.Ran(list, segment, run);
+    }
+
+    /// <summary>The queue's fence of segments, made at its first use, and its next value; false when none could be made.</summary>
+    private static bool SegmentFence(nint queue, out nint fence, out ulong value)
+    {
+        value = 0;
+
+        if (!SegmentFences.TryGetValue(queue, out var segments))
+        {
+            segments = new SegmentSignals(CreateFence());
+            SegmentFences.Add(queue, segments);
+        }
+
+        fence = segments.Fence;
+
+        if (fence == 0)
+        {
+            return false;
+        }
+
+        value = ++segments.Signaled;
 
         return true;
     }
@@ -1061,6 +1115,14 @@ internal static unsafe class MemoryWaits
     private static ulong Completed(nint fence)
     {
         return ((delegate* unmanaged<nint, ulong>)ComObject.Slot(fence, GetCompletedValueSlot))(fence);
+    }
+
+    /// <summary>A queue's fence of segments (<see cref="SegmentRan"/>) and the last value signalled on it.</summary>
+    private sealed class SegmentSignals(nint fence)
+    {
+        public nint Fence { get; } = fence;
+
+        public ulong Signaled { get; set; }
     }
 
     /// <summary>A desktop queue Wait of ours on another queue's shim fence, issued when the waiting queue was submitted to <paramref name="Mark"/>.</summary>

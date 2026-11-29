@@ -26,7 +26,7 @@ internal static unsafe class MemoryWaitWriters
     {
         var waits = ListMemoryWaits.Of(list);
         waits->Wrote(address);
-        History(address).Add((nint)list, Stopwatch.GetTimestamp(), value, bytes, waits->SubmittedAt);
+        History(address).Add((nint)list, Stopwatch.GetTimestamp(), value, bytes, waits->SubmittedAt, waits->Recording, ListSegments.Of(list)->Count);
     }
 
     private static WriterHistory History(ulong address)
@@ -103,9 +103,8 @@ internal static unsafe class MemoryWaitWriters
     }
 
     /// <summary>
-    /// The first submission that writes <paramref name="address"/> a value that meets the wait and holds no wait of
-    /// its own: once the queue of <paramref name="run"/> reaches its fence value, the write has landed. False when
-    /// no such write is submitted yet.
+    /// The first submitted write to <paramref name="address"/> of a value that meets the wait: once the fence of
+    /// <paramref name="run"/> reaches its value, the write has landed. False when no such write is submitted yet.
     /// </summary>
     public static bool Ran(ulong address, int comparison, ulong value, ulong mask, out WriterEntry run)
     {
@@ -118,7 +117,7 @@ internal static unsafe class MemoryWaitWriters
 
         foreach (var entry in history.Entries())
         {
-            if (entry.Fence != 0 && !entry.Waits && MemoryComparison.Holds(comparison, entry.Value, value, mask))
+            if (entry.Fence != 0 && MemoryComparison.Holds(comparison, entry.Value, value, mask))
             {
                 run = entry;
 
@@ -131,10 +130,21 @@ internal static unsafe class MemoryWaitWriters
 
     /// <summary>
     /// <paramref name="list"/> (a wrapper) ran as the submission that ends at <paramref name="value"/> of the queue's
-    /// shim <paramref name="fence"/>: the writes it recorded are stamped with it.
+    /// shim <paramref name="fence"/>: the writes it recorded that no segment stamped are stamped with it.
     /// </summary>
     [HotPath]
     public static void Ran(nint list, nint fence, ulong value)
+    {
+        var run = new WriterEntry { Fence = fence, FenceValue = value, QueueFence = fence, QueueValue = value };
+        Ran(list, -1, run);
+    }
+
+    /// <summary>
+    /// Segment <paramref name="segment"/> of <paramref name="list"/> (a wrapper) was given to its queue, followed by
+    /// the Signal of <paramref name="run"/>'s fence: the writes recorded in that segment are stamped with it.
+    /// </summary>
+    [HotPath]
+    public static void Ran(nint list, int segment, in WriterEntry run)
     {
         var waits = ListMemoryWaits.Of((XboxObject*)list);
         int written = waits->Writes;
@@ -148,7 +158,7 @@ internal static unsafe class MemoryWaitWriters
         {
             if (Writers.TryGetValue(waits->Written[i], out var history))
             {
-                history.Ran(list, waits->SubmittedAt, fence, value, MemoryWaits.HasWaits(list));
+                history.Ran(list, waits->SubmittedAt, segment, run);
             }
         }
     }

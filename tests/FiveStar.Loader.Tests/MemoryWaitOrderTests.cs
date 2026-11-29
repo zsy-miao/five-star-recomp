@@ -57,19 +57,23 @@ public sealed unsafe class MemoryWaitOrderTests
         var history = new WriterHistory();
 
         // Recorded at 10, the list submitted at 20, recorded again at 30: the first write ran, the second has not.
-        history.Add(List, at: 10, value: 5, bytes: 8, listSubmittedAt: 0);
-        history.Add(List, at: 30, value: 6, bytes: 8, listSubmittedAt: 20);
+        history.Add(List, at: 10, value: 5, bytes: 8, listSubmittedAt: 0, recording: 1);
+        history.Add(List, at: 30, value: 6, bytes: 8, listSubmittedAt: 20, recording: 2);
         var entries = history.Entries();
         Assert.Equal(2, entries.Length);
         Assert.True(entries[0].Submitted);
         Assert.False(entries[1].Submitted);
 
         // Recorded again at 40 without a submission since 30: the write of 30 never ran.
-        history.Add(List, at: 40, value: 7, bytes: 8, listSubmittedAt: 20);
+        history.Add(List, at: 40, value: 7, bytes: 8, listSubmittedAt: 20, recording: 3);
         entries = history.Entries();
         Assert.Equal([5ul, 7ul], entries.Select(entry => entry.Value));
+
+        // A second write of the same recording does not replace the first: both run with it.
+        history.Add(List, at: 45, value: 8, bytes: 8, listSubmittedAt: 20, recording: 3);
+        Assert.Equal([5ul, 7ul, 8ul], history.Entries().Select(entry => entry.Value));
         Assert.True(history.Last(out var last));
-        Assert.Equal(7ul, last.Value);
+        Assert.Equal(8ul, last.Value);
     }
 
     [Fact]
@@ -80,7 +84,7 @@ public sealed unsafe class MemoryWaitOrderTests
 
         for (int i = 0; i < WriterHistory.Capacity + 2; i++)
         {
-            history.Add(0x1000 + i, at: i, value: (ulong)i, bytes: 8, listSubmittedAt: 0);
+            history.Add(0x1000 + i, at: i, value: (ulong)i, bytes: 8, listSubmittedAt: 0, recording: 1);
         }
 
         Assert.Equal([2ul, 3ul, 4ul, 5ul], history.Entries().Select(entry => entry.Value));
@@ -110,37 +114,45 @@ public sealed unsafe class MemoryWaitOrderTests
     }
 
     [Fact]
-    public void A_wait_is_ordered_after_the_first_submission_that_writes_its_value_and_holds_no_wait_of_its_own()
+    public void A_wait_is_ordered_after_the_first_submitted_write_of_its_value_by_the_fence_of_that_writes_segment()
     {
         const ulong Own = Cell + 0x200;
         const nint Fence = 0x7e57_4000;
+        const nint SegmentFence = 0x7e57_5000;
         var early = (XboxObject*)NativeMemory.AllocZeroed(XboxInterfaces.CommandListObjectSize);
-        var waiting = (XboxObject*)NativeMemory.AllocZeroed(XboxInterfaces.CommandListObjectSize);
-        var late = (XboxObject*)NativeMemory.AllocZeroed(XboxInterfaces.CommandListObjectSize);
+        var cut = (XboxObject*)NativeMemory.AllocZeroed(XboxInterfaces.CommandListObjectSize);
 
         try
         {
-            // Three lists write the cell: frame 5, frame 6 from a list that also waits, and frame 7.
+            // One list writes frame 5. Another, cut at a wait, writes frame 6 before the wait and frame 7 after it.
             MemoryWaitWriters.Wrote(early, Own, 5, sizeof(ulong));
-            MemoryWaitWriters.Wrote(waiting, Own, 6, sizeof(ulong));
-            MemoryWaitWriters.Wrote(late, Own, 7, sizeof(ulong));
-            Assert.True(ListMemoryWaits.Of(waiting)->Record(Own + 8, sizeof(ulong), GreaterEqual, 1, ulong.MaxValue, 0, 1));
+            MemoryWaitWriters.Wrote(cut, Own, 6, sizeof(ulong));
+            ListSegments.Of(cut)->Count = 1;
+            MemoryWaitWriters.Wrote(cut, Own, 7, sizeof(ulong));
 
             // Nothing is submitted: no submission to wait for.
             Assert.False(MemoryWaitWriters.Ran(Own, GreaterEqual, 5, ulong.MaxValue, out _));
 
+            // The whole list ran as submission 10; of the cut list only the first segment is on the queue so far.
             Submit(early, Fence, 10);
-            Submit(waiting, Fence, 11);
-            Submit(late, Fence + 8, 3);
+            ListMemoryWaits.Of(cut)->SubmittedAt = Stopwatch.GetTimestamp();
+            MemoryWaitWriters.Ran((nint)cut, 0, new WriterEntry { Fence = SegmentFence, FenceValue = 4, QueueFence = Fence, QueueValue = 11 });
 
-            // Frame 5's reader waits for the first submission; frame 6's skips the one that waits itself.
             Assert.True(MemoryWaitWriters.Ran(Own, GreaterEqual, 5, ulong.MaxValue, out var run));
             Assert.Equal((Fence, 10ul, (nint)early), (run.Fence, run.FenceValue, run.List));
-            Assert.True(MemoryWaitWriters.Ran(Own, GreaterEqual, 6, ulong.MaxValue, out run));
-            Assert.Equal((Fence + 8, 3ul, (nint)late), (run.Fence, run.FenceValue, run.List));
-            Assert.False(MemoryWaitWriters.Ran(Own, GreaterEqual, 8, ulong.MaxValue, out _));
 
-            // A write recorded after the submission is not on the queue: the stamp does not reach it.
+            // Frame 6's reader waits for the segment's own fence, not for the list's later wait; the queue is still named.
+            Assert.True(MemoryWaitWriters.Ran(Own, GreaterEqual, 6, ulong.MaxValue, out run));
+            Assert.Equal((SegmentFence, 4ul, Fence, 11ul), (run.Fence, run.FenceValue, run.QueueFence, run.QueueValue));
+            Assert.False(MemoryWaitWriters.Ran(Own, GreaterEqual, 7, ulong.MaxValue, out _));
+
+            // The second segment runs; the end of the submission stamps nothing twice.
+            MemoryWaitWriters.Ran((nint)cut, 1, new WriterEntry { Fence = SegmentFence, FenceValue = 5, QueueFence = Fence, QueueValue = 11 });
+            Submit(cut, Fence, 11);
+            Assert.True(MemoryWaitWriters.Ran(Own, GreaterEqual, 7, ulong.MaxValue, out run));
+            Assert.Equal((SegmentFence, 5ul), (run.Fence, run.FenceValue));
+
+            // A write recorded after the submission is not on the queue: no stamp reaches it.
             MemoryWaitWriters.Wrote(early, Own, 9, sizeof(ulong));
             Assert.False(MemoryWaitWriters.Ran(Own, GreaterEqual, 9, ulong.MaxValue, out _));
             Assert.False(new FiveStar.Loader.Host.CommandLineParser([]).Parse().WatchAllWaits);
@@ -149,8 +161,7 @@ public sealed unsafe class MemoryWaitOrderTests
         finally
         {
             NativeMemory.Free(early);
-            NativeMemory.Free(waiting);
-            NativeMemory.Free(late);
+            NativeMemory.Free(cut);
         }
     }
 
