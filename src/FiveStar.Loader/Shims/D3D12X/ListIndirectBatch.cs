@@ -8,7 +8,7 @@ namespace FiveStar.Loader.Shims.D3D12X;
 /// <summary>
 /// A command list's open clamp batch (<see cref="IndirectBatch"/>), kept in its wrapper: the scratch piece its records are
 /// clamped into, its job table in upload memory, the source buffers its pass reads and the memory writes recorded since it
-/// opened. The source buffers stay after the batch ends, as the first guess of the next one.
+/// opened. The source buffers stay after the batch ends, as the first guess of the next one, until the list's Reset.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 internal unsafe struct ListIndirectBatch
