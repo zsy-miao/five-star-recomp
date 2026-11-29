@@ -666,7 +666,6 @@ internal sealed class LoaderHost
     /// <summary>The draw trace's options: dumps, probes, records, the watched target and the world trigger.</summary>
     private void ApplyTraceOptions()
     {
-        Shims.D3D12X.DebugLayer.DrawTrace.DumpTargets = _options.D3D12DumpTargets;
         Shims.D3D12X.DebugLayer.DrawTrace.ProbeTraced = _options.D3D12ProbeTraced;
         Shims.D3D12X.DebugLayer.TraceRecords.Offsets = _options.D3D12TraceRecords;
         Shims.D3D12X.DebugLayer.DrawTrace.DescribedViews = _options.D3D12DescribeViews;

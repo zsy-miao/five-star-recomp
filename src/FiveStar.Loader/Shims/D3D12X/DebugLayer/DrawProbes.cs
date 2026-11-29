@@ -16,8 +16,8 @@ namespace FiveStar.Loader.Shims.D3D12X.DebugLayer;
 /// each holds. The game executes some closed lists more than once, so a buffer is released only at a later report
 /// after the list it was copied on has been reset (the GPU is idle then and no execution can name it any more): released
 /// when its own copy completed, a buffer that a second execution of the list still writes would be freed memory on the
-/// GPU. Buffers alive, reported or not, stay under <see cref="LiveBytesCap"/>: a probe past it is skipped (in boot w20
-/// the probes of --d3d12-dump-targets read back about 2.3 GB of targets every 30 s). The report reads each mapped
+/// GPU. Buffers alive, reported or not, stay under <see cref="LiveBytesCap"/>: a probe past it is skipped (a frame's targets
+/// are gigabytes). The report reads each mapped
 /// buffer row by row (<see cref="ReadbackPixels.Summarize(ReadOnlySpan{byte}, int, int, int, int, Span{byte})"/>):
 /// no copy of the target on the managed heap, and a pooled image only for a PNG.
 /// </summary>

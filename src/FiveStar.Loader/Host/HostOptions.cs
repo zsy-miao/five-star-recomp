@@ -528,9 +528,6 @@ internal sealed record HostOptions
     /// <summary>What draws bind and what their targets hold, in the log (<c>--d3d12-trace-draws</c>).</summary>
     public bool D3D12TraceDraws { get; set; }
 
-    /// <summary>With the draw trace, every target of the frame after a captured present as a PNG (<c>--d3d12-dump-targets</c>).</summary>
-    public bool D3D12DumpTargets { get; set; }
-
     /// <summary>The present after which every pass's targets are written as PNGs (<c>--dump-frame n</c>); 0 for none.</summary>
     public long DumpFrame { get; set; }
 
