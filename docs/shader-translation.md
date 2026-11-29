@@ -755,7 +755,7 @@ What cannot be emulated:
   memory and no barrier, so the value exists in no wave that could share it. Example: a wave64 reduction that ends with
   `v_readlane 32` or `63` on a 32-lane GPU.
 - Mesh programs the window analysis rejects run correctly on narrower waves only in the superstep form or, without
-  mesh shaders, the pinned or superstep fallback. `--fast-waves` (`TranslationOptions.FastWaves`, off by default, in
+  mesh shaders, the pinned or superstep fallback. `TranslationOptions.FastWaves` (off, set by tests only; in
   the program cache identity) trades that for speed, approximately: such a program keeps the native form when it passes
   with each hardware wave's `readfirstlane` taken for its console wave's and its branches on "any lane" of a mask or a
   ballot decided per hardware wave, and reads no lane by number (`vw_read`, `vw_count`, native wave operations, shared
@@ -816,7 +816,7 @@ A replacement keeps the translation's interface, since its pipeline is built wit
 ```
 fivestar shader translate <program.fssm | folder> <out> [--cache <dir>] [--retry results.json]
                           [--stages ps,vs,cs,ms,gs] [--jobs N] [--limit N] [--step K] [--no-compile] [--dispatch]
-                          [--native-waves] [--mesh-fallbacks] [--fast-waves] [--waves min-max,...] [--first-used <pipelines-used.bin>]
+                          [--native-waves] [--mesh-fallbacks] [--waves min-max,...] [--first-used <pipelines-used.bin>]
                           [--llvm-disassembler] [--llvm <folder>] [--dxc <path>] [--backend hlsl|dxil|dxil-only]
 ```
 

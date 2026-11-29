@@ -71,10 +71,6 @@ internal static class HostUsage
                                  default, or compute,geometry,pixel; part of the program cache identity
           --host-pipelines       pipelines of more than 2 MB of DXIL are built first in a child process held to the
                                  free memory and 10 minutes; one past a limit stays a stand-in (off by default)
-          --fast-waves           approximate: a mesh program that needs its whole console wave runs natively on
-                                 narrower waves, each wave's first lane taken for its console wave's and any-lane branches decided per wave,
-                                 instead of in the superstep form (not when it reads a lane by number); part of the
-                                 cache identity
           --prebuild-jobs <n>    threads that build, from device creation on, the pipelines earlier boots used that the
                                  disk cache lacks, giving way to the game's compiles (default 0: off)
           --wait-pipelines <name,...>
