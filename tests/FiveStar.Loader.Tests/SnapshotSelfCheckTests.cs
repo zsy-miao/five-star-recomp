@@ -30,7 +30,7 @@ public sealed unsafe class SnapshotSelfCheckTests
     private const uint Views = 64;
     private const uint Stride = 12;
     private const int FullPass = 254;
-    private const int RingAndMore = 70000;
+    private const int RingAndMore = 270000;
 
     /// <summary>The game's main view heap: large enough for the ring's pages behind the CPU-only heaps.</summary>
     private const uint GameViews = 1245184;
@@ -122,7 +122,7 @@ public sealed unsafe class SnapshotSelfCheckTests
         create(device.Device, buffer, &view, staging);
         System.Buffer.MemoryCopy((void*)staging, (void*)table, increment, increment);
 
-        // The views of 70,000 draws go through another record: more than the ring holds.
+        // The views of 270,000 draws go through another record: more than the ring holds.
         for (int draw = 0; draw < RingAndMore; draw++)
         {
             create(device.Device, buffer, &view, staging + (nint)increment);
