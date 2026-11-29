@@ -574,11 +574,6 @@ internal sealed class LoaderHost
         {
             captures.Expect(Shims.D3D12X.DebugLayer.FrameStageDump.EntryName, _options.DumpFrame);
         }
-
-        if (_options.CaptureWhenWorld)
-        {
-            captures.Expect(Shims.D3D12X.DebugLayer.DrawTrace.WorldEntryName, 0);
-        }
     }
 
     /// <summary>The memory map (<c>--memory-map</c>) and the memory limits (<c>--min-free-memory</c>, <c>--max-commit</c>).</summary>
@@ -667,7 +662,6 @@ internal sealed class LoaderHost
         Shims.D3D12X.DebugLayer.DrawTrace.WatchShape = _options.D3D12WatchTarget;
         Shims.D3D12X.DebugLayer.DrawTrace.WatchLimit = _options.D3D12WatchLimit;
         Shims.D3D12X.DebugLayer.DrawTrace.WatchRendered = _options.D3D12WatchRendered;
-        Shims.D3D12X.DebugLayer.DrawTrace.CaptureWhenWorld = _options.CaptureWhenWorld;
         Shims.D3D12X.DebugLayer.DrawTrace.LogDraws = _options.LogDraws;
 
         Shims.D3D12X.DebugLayer.FrameStageDump.Present = _options.DumpFrame;

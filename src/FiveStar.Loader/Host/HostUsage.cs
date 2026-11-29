@@ -18,7 +18,7 @@ internal static class HostUsage
           --run-timeout <s>      with --run: after s seconds report the main thread's stack and exit (code 3)
           --exit-when-done [n]   with --run: end (as --run-timeout does, code 3) n presents (30) after every capture
                                  asked for is written (--capture-presents, --capture-dispatch, --dump-frame,
-                                 --pix-capture, --capture-when-world); entries that never fire are given up 600
+                                 --pix-capture); entries that never fire are given up 600
                                  presents after the last scheduled present, and named
           --exit-after-present <n>  with --run: end after present n (code 3)
           --cpu <host|intel>     intel: report SSE4a, CLZERO, MONITORX/MWAITX and CLWB as missing and check their
@@ -303,8 +303,6 @@ internal static class HostUsage
                                  the UAV-only outputs of the same shape)
           --log-draws off|brief|full  per-draw text of the draw trace: brief (default) writes traced work only, full also
                                  the first draws and those after each captured present (each read back), off none
-          --capture-when-world   with the draw trace, capture 3 frames 100 presents apart from the first present that
-                                 records over 1000 draws and dispatches (the world), wherever it arrives
           --probe-pipeline <text>  mesh programs named with <text> are made with probe code: per group its output
                                  counts, culling, vertex 0's position and the load sites that read out of range,
                                  unmapped pages or null records, summed up at each captured present (--capture-presents);

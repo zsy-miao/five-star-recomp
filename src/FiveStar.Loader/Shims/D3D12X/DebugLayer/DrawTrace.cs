@@ -64,8 +64,6 @@ internal sealed unsafe class DrawTrace
 
     /// <summary>Work recorded in one present above which the world is drawn (a world frame records thousands, a menu dozens).</summary>
     private const long WorldWork = 1000;
-    private const int WorldCaptures = 3;
-    private const int WorldCaptureSpacing = 100;
 
     /// <summary>When the loader process started (<c>--dump-frame Ns</c> counts from it).</summary>
     private static readonly DateTime Started = ProcessStart();
@@ -1197,43 +1195,18 @@ internal sealed unsafe class DrawTrace
         Interlocked.CompareExchange(ref _reportAt, Volatile.Read(ref _lastPresent) + ReportDelay, 0);
     }
 
-    /// <summary>
-    /// <c>--capture-when-world</c>: the first present after which the game recorded more than <see cref="WorldWork"/>
-    /// draws, dispatches and ExecuteIndirects (the menus and loading screens record a few dozen) starts captures of
-    /// <see cref="WorldCaptures"/> frames <see cref="WorldCaptureSpacing"/> presents apart, whenever the world arrives.
-    /// </summary>
-    public static bool CaptureWhenWorld { get; set; }
-
-    /// <summary>The <c>--exit-when-done</c> entry of the world trigger, until it schedules its captures.</summary>
-    public const string WorldEntryName = "capture-when-world";
-
-    /// <summary>Starts the world captures at the first present of the world (<see cref="CaptureWhenWorld"/>).</summary>
+    /// <summary>The first present of the world sets the frame dump of <c>--dump-frame world+n</c>.</summary>
     private void TriggerOnWorld(long present)
     {
         long work = Interlocked.Exchange(ref _presentWork, 0);
 
-        if (_worldSeen || work <= WorldWork || (!CaptureWhenWorld && FrameStageDump.WorldOffset < 0))
+        if (_worldSeen || work <= WorldWork || FrameStageDump.WorldOffset < 0)
         {
             return;
         }
 
         _worldSeen = true;
         DumpOnWorld(present, work);
-
-        if (!CaptureWhenWorld)
-        {
-            return;
-        }
-
-        foreach (long frame in WorldFrames(present))
-        {
-            _capture.Add(frame);
-            RunEnd.Expect(FrameCapture.EntryName(frame), frame);
-        }
-
-        RunEnd.Fired(WorldEntryName);
-
-        _log.Info($"  [capture] the world at present {present} ({work} draws and dispatches in it): capturing presents {string.Join(", ", WorldFrames(present))}");
     }
 
     /// <summary>
@@ -1295,12 +1268,6 @@ internal sealed unsafe class DrawTrace
         using var process = System.Diagnostics.Process.GetCurrentProcess();
 
         return process.StartTime;
-    }
-
-    /// <summary>The presents the world trigger captures after the first world present <paramref name="present"/>.</summary>
-    public static IEnumerable<long> WorldFrames(long present)
-    {
-        return Enumerable.Range(0, WorldCaptures).Select(i => present + 1 + (i * WorldCaptureSpacing));
     }
 
     /// <summary>Called after every present; true when probes are due (the caller then waits for the GPU and calls <see cref="Report"/>).</summary>

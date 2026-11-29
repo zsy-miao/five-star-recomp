@@ -574,9 +574,6 @@ internal sealed record HostOptions
     /// <summary>How much per-draw text the draw trace writes (<c>--log-draws off|brief|full</c>).</summary>
     public Shims.D3D12X.DebugLayer.DrawLogLevel LogDraws { get; set; } = Shims.D3D12X.DebugLayer.DrawLogLevel.Brief;
 
-    /// <summary>Captures 3 frames 100 presents apart from the first present that draws the world (<c>--capture-when-world</c>).</summary>
-    public bool CaptureWhenWorld { get; set; }
-
     /// <summary>Passes held while a producer is missing this frame (<c>--hold-passes consumer=producer|...;...</c>).</summary>
     public string? HoldPasses { get; set; }
 
