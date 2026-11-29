@@ -1,0 +1,113 @@
+// Copyright (c) 2026 Five Star Recomp contributors.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Collections.Concurrent;
+using System.Globalization;
+
+namespace FiveStar.Loader.Shims.D3D12X;
+
+/// <summary>
+/// An ExecuteIndirect run on the game's own record buffer, with no clamped copy of ours in between. The console
+/// validates nothing: every record it executes is valid, so the clamp (<see cref="IndirectClamp"/>) only protects
+/// against producers the loader skipped, and a copy is one more thing that can be read at another time than the draw.
+/// Taken here: a mesh draw without a count buffer whose pipeline is named in <see cref="Texts"/> (the G-buffer
+/// pipelines first), while no draw or dispatch was skipped for a pipeline still being built during the last
+/// <see cref="QuietPresents"/> presents and no dispatch of its own recording was. Passes held by
+/// <c>--skip-pipelines</c> are skipped in every frame and do not count: the picture is judged with them held.
+/// Everything else is clamped as before.
+/// </summary>
+internal static unsafe class IndirectDirect
+{
+    /// <summary>Presents after a skip for a pending pipeline during which records are clamped again.</summary>
+    public const long QuietPresents = 2;
+
+    private static readonly ConcurrentDictionary<nint, bool> Named = new();
+    private static readonly ConcurrentDictionary<nint, bool> Held = new();
+    private static IReadOnlyList<string> _texts = ["PS_Deferred"];
+    private static long _lastSkip = long.MinValue / 2;
+    private static long _direct;
+    private static long _behindSkip;
+
+    /// <summary>The pipeline name texts whose mesh draws run on the game's records (<c>--direct-indirect</c>; empty: none).</summary>
+    public static IReadOnlyList<string> Texts
+    {
+        get => _texts;
+        set
+        {
+            _texts = value;
+            Named.Clear();
+        }
+    }
+
+    /// <summary>ExecuteIndirects run on the game's own records so far.</summary>
+    public static long Ran => Interlocked.Read(ref _direct);
+
+    /// <summary>ExecuteIndirects of the named pipelines clamped because work was skipped shortly before.</summary>
+    public static long ClampedBehindSkip => Interlocked.Read(ref _behindSkip);
+
+    /// <summary>"; direct indirect: ..." for the sample line; empty when off.</summary>
+    public static string Summary
+    {
+        get
+        {
+            if (_texts.Count == 0)
+            {
+                return string.Empty;
+            }
+
+            return string.Create(CultureInfo.InvariantCulture, $"; direct indirect ({string.Join(",", _texts)}): {Ran} mesh ExecuteIndirects ran on the game's own records, {ClampedBehindSkip} clamped behind skipped work");
+        }
+    }
+
+    /// <summary>A draw or dispatch was skipped because <paramref name="standIn"/> (named <paramref name="name"/>) is not built.</summary>
+    public static void Skipped(nint standIn, string name)
+    {
+        if (!Held.GetOrAdd(standIn, static (_, text) => Pipelines.SkippedPipelines.Skips(text), name))
+        {
+            Volatile.Write(ref _lastSkip, SubmissionEpochs.Present);
+        }
+    }
+
+    /// <summary>Whether the ExecuteIndirect of <paramref name="call"/> on <paramref name="list"/> runs on the game's records.</summary>
+    [HotPath]
+    public static bool Takes(XboxObject* list, IndirectCall call, nint arguments, nint count)
+    {
+        nint pipeline = RectangleListState.Of(list)->Pipeline;
+
+        if (_texts.Count == 0 || call.Kind != IndirectClamp.MeshKind || count != 0 || arguments == 0 || !IsNamed(pipeline))
+        {
+            return false;
+        }
+
+        if (SubmissionEpochs.Present - Volatile.Read(ref _lastSkip) <= QuietPresents || Binding.CommandListBindings.Of(list)->ProducerSkipped != 0)
+        {
+            Interlocked.Increment(ref _behindSkip);
+
+            return false;
+        }
+
+        Interlocked.Increment(ref _direct);
+
+        return true;
+    }
+
+    /// <summary>Forgets skips and counts (tests).</summary>
+    public static void Reset()
+    {
+        Volatile.Write(ref _lastSkip, long.MinValue / 2);
+        Interlocked.Exchange(ref _direct, 0);
+        Interlocked.Exchange(ref _behindSkip, 0);
+        Named.Clear();
+        Held.Clear();
+    }
+
+    private static bool IsNamed(nint pipeline)
+    {
+        return pipeline != 0 && Named.GetOrAdd(pipeline, static key =>
+        {
+            string name = QueueProgress.PipelineName(key);
+
+            return _texts.Any(text => name.Contains(text, StringComparison.Ordinal));
+        });
+    }
+}
