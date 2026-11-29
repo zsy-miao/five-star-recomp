@@ -96,6 +96,7 @@ internal static unsafe class MemoryWaits
     private static long _lastActivity;
     private static int _lastSubmitter;
     private static long _byFence;
+    private static long _ownWriteUnknown;
     private static long _unmetReports;
     private static int _throttling;
     private static ulong _lastStallTicket;
@@ -256,8 +257,9 @@ internal static unsafe class MemoryWaits
     /// <summary>
     /// Whether a wait after the list's own write to <paramref name="address"/> in this recording is met by the list's
     /// order: the value it wrote last meets the wait. A value that does not is one another queue has to write, and the
-    /// wait is kept (it was dropped before, whatever the list wrote). Met as before when the value is not known: another
-    /// list recorded a write there since, or the write was narrower than the wait.
+    /// wait is kept. It is kept too when what the list wrote is not known (the write was narrower than the wait, or
+    /// fell out of the cell's history): no wait is dropped unseen, and the watcher reads the cell (counted,
+    /// <see cref="OwnWritesUnknown"/>).
     /// </summary>
     internal static bool MetByOwnWrite(XboxObject* list, ulong address, int bytes, int comparison, ulong value, ulong mask)
     {
@@ -266,13 +268,18 @@ internal static unsafe class MemoryWaits
             return false;
         }
 
-        if (!MemoryWaitWriters.LastWrite((nint)list, address, out ulong written, out int writtenBytes) || writtenBytes < bytes)
+        if (!MemoryWaitWriters.OwnWrite((nint)list, address, out ulong written, out int writtenBytes) || writtenBytes < bytes)
         {
-            return true;
+            Interlocked.Increment(ref _ownWriteUnknown);
+
+            return false;
         }
 
         return MemoryComparison.Holds(comparison, written, value, mask);
     }
+
+    /// <summary>Waits kept after their list's own write to the cell because what it wrote there was not known.</summary>
+    public static long OwnWritesUnknown => Interlocked.Read(ref _ownWriteUnknown);
 
     private static void KeptAfterOwnWrite(ulong address, int comparison, ulong value)
     {

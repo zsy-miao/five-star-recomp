@@ -82,11 +82,16 @@ public sealed unsafe class D3D12XMemoryWaitTests
             Assert.False(MemoryWaits.MetByOwnWrite(list, Own, sizeof(ulong), MemoryComparison.GreaterEqual, 6, ulong.MaxValue));
             Assert.False(MemoryWaits.MetByOwnWrite(list, Own + sizeof(ulong), sizeof(ulong), MemoryComparison.GreaterEqual, 6, ulong.MaxValue));
 
-            // A dword written does not tell what a 64-bit wait reads, nor does the cell once another list wrote it.
+            // A dword written does not tell what a 64-bit wait reads: the wait is kept, not dropped unseen.
+            long unknown = MemoryWaits.OwnWritesUnknown;
             MemoryWaitWriters.Wrote(list, Own + 0x10, 5, sizeof(uint));
-            Assert.True(MemoryWaits.MetByOwnWrite(list, Own + 0x10, sizeof(ulong), MemoryComparison.GreaterEqual, 6, ulong.MaxValue));
+            Assert.False(MemoryWaits.MetByOwnWrite(list, Own + 0x10, sizeof(ulong), MemoryComparison.GreaterEqual, 6, ulong.MaxValue));
+            Assert.True(MemoryWaits.OwnWritesUnknown > unknown);
+
+            // Another list writing the cell since does not hide what this one wrote.
             MemoryWaitWriters.Wrote(other, Own, 9, sizeof(ulong));
-            Assert.True(MemoryWaits.MetByOwnWrite(list, Own, sizeof(ulong), MemoryComparison.GreaterEqual, 6, ulong.MaxValue));
+            Assert.True(MemoryWaits.MetByOwnWrite(list, Own, sizeof(ulong), MemoryComparison.GreaterEqual, 5, ulong.MaxValue));
+            Assert.False(MemoryWaits.MetByOwnWrite(list, Own, sizeof(ulong), MemoryComparison.GreaterEqual, 6, ulong.MaxValue));
         }
         finally
         {

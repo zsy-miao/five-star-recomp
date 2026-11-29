@@ -83,7 +83,7 @@ internal static class MemoryWaitReleases
             var text = new StringBuilder();
             text.Append(CultureInfo.InvariantCulture, $"memory waits: {counts.Recorded} recorded, {counts.Held} met at submission, {counts.Deferred} watched in memory, {MemoryWaits.OrderedByFence} ordered after their writer's submission; released unmet: ");
             text.Append(CultureInfo.InvariantCulture, $"{Read(WaitRelease.Present)} past a present once submissions stopped, {Read(WaitRelease.PresentHold)} after {MemoryWaits.PresentHoldMilliseconds} ms past a present, {Interlocked.Read(ref _metPastPresent)} met past a present, {Read(WaitRelease.Throttle)} by the throttle, {Read(WaitRelease.CpuBlock)} for a CPU block, {Read(WaitRelease.PresentBlock)} for the present recorder,{Read(WaitRelease.Timeout)} by the timeout; {Interlocked.Read(ref _keptForWriter)} releases kept for a submitted writer; ");
-            text.Append(CultureInfo.InvariantCulture, $"not waited for: {Interlocked.Read(ref _unreadable)} unreadable, {Interlocked.Read(ref _notKept)} not kept; ");
+            text.Append(CultureInfo.InvariantCulture, $"not waited for: {Interlocked.Read(ref _unreadable)} unreadable, {Interlocked.Read(ref _notKept)} not kept ({MemoryWaits.OwnWritesUnknown} kept after an own write of unknown value); ");
             text.Append(CultureInfo.InvariantCulture, $"blocks of ours that gave way to a wait: {Interlocked.Read(ref _throttleYields)} throttle, {Interlocked.Read(ref _latencyYields)} swap chain latency, {Interlocked.Read(ref _spareAllocators)} present allocators taken; {MemoryWaitTable.Summary}");
 
             var top = ByPipeline.ToArray().OrderByDescending(pair => pair.Value).Take(Shown).ToArray();
