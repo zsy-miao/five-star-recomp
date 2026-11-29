@@ -54,7 +54,7 @@ internal sealed class StageReadback
             }
             else if (summary is null && StagePixels.Raw(source, rowPitch, width, rows, format, target))
             {
-                summary = $"format {format} written as its raw bytes";
+                summary = $"format {format} written as its raw bytes" + WriteTexels(source, rowPitch, width, rows, format, png);
             }
 
             if (summary is null)
@@ -88,6 +88,31 @@ internal sealed class StageReadback
         PngWriter.Write(path, width, rows, image);
 
         return string.Create(CultureInfo.InvariantCulture, $"; auto exposure {exposure:G4} in {Path.GetFileName(path)}");
+    }
+
+    /// <summary>
+    /// The whole texels beside <paramref name="png"/> as <c>x.bin</c> (<see cref="StagePixels.Texels"/>) when the PNG
+    /// holds only their first three bytes; what to add to the summary.
+    /// </summary>
+    private static string WriteTexels(ReadOnlySpan<byte> source, int rowPitch, int width, int rows, int format, string png)
+    {
+        byte[]? texels = StagePixels.Texels(source, rowPitch, width, rows, format);
+
+        if (texels is null)
+        {
+            return string.Empty;
+        }
+
+        string path = TexelPath(png);
+        File.WriteAllBytes(path, texels);
+
+        return $" (whole texels, {StagePixels.TexelBytes(format)} bytes each, in {Path.GetFileName(path)})";
+    }
+
+    /// <summary>"x.png" as "x.bin".</summary>
+    public static string TexelPath(string png)
+    {
+        return Path.ChangeExtension(png, ".bin");
     }
 
     /// <summary>"x.png" as "x-auto.png".</summary>

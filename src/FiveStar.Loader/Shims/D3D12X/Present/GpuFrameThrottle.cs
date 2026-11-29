@@ -106,13 +106,28 @@ internal sealed unsafe class GpuFrameThrottle : IDisposable
         }
 
         var due = _marks[(present - Lag) % _marks.Length];
+        MemoryWaits.Throttling(true);
 
-        for (int i = 0; i < count; i++)
+        try
         {
-            var queue = (XboxQueueObject*)_queues[i];
-            var outcome = WaitFor(queue->Fence, due[i]);
-            waited |= outcome != Outcome.Done;
-            gaveUp |= outcome == Outcome.GaveUp;
+            for (int i = 0; i < count; i++)
+            {
+                var queue = (XboxQueueObject*)_queues[i];
+
+                // Work the throttle waits for behind a held wait would wait for a writer this thread submits next.
+                if (queue->Fence != 0 && due[i] != 0 && Completed(queue->Fence) < due[i])
+                {
+                    MemoryWaits.ReleaseAhead((nint)queue, due[i]);
+                }
+
+                var outcome = WaitFor(queue->Fence, due[i]);
+                waited |= outcome != Outcome.Done;
+                gaveUp |= outcome == Outcome.GaveUp;
+            }
+        }
+        finally
+        {
+            MemoryWaits.Throttling(false);
         }
 
         if (waited)

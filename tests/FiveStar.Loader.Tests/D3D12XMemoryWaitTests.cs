@@ -66,6 +66,27 @@ public sealed unsafe class D3D12XMemoryWaitTests
     }
 
     [Theory]
+    [InlineData(5, 0, false, false)]
+    [InlineData(5, 19, false, false)]
+    [InlineData(5, 20, false, true)]
+    [InlineData(5, 500, true, false)]
+    [InlineData(249, 0, true, false)]
+    [InlineData(250, 0, true, true)]
+    public void A_wait_held_past_a_present_goes_once_submissions_stop_outside_the_throttle_or_after_250_ms(long held, long idle, bool throttling, bool released)
+    {
+        Assert.Equal(released, MemoryWaits.PresentReleases(held, idle, throttling));
+    }
+
+    [Fact]
+    public void The_throttle_releases_a_queues_waits_only_for_work_queued_behind_them()
+    {
+        // A wait deferred with the queue submitted to 10: execute 11 on runs after it, 10 and before did not wait.
+        Assert.True(MemoryWaits.Behind(10, 11));
+        Assert.False(MemoryWaits.Behind(10, 10));
+        Assert.False(MemoryWaits.Behind(10, 3));
+    }
+
+    [Theory]
     [InlineData(0x20003000u, 0x2404u, 2)]
     [InlineData(0x20003000u, 0x22004u, 2)]
     [InlineData(0x20406000u, 0x1004u, 1)]

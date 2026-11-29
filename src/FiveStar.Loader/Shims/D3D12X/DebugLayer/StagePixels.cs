@@ -206,6 +206,31 @@ internal static class StagePixels
         return true;
     }
 
+    /// <summary>
+    /// The texels of a readback row after row without the row padding, for an integer format whose texel is wider than
+    /// <see cref="Raw"/>'s three bytes (R32G32_UINT: a hair visibility texel packs depth, instance and segment in 64
+    /// bits); null for any other format.
+    /// </summary>
+    public static byte[]? Texels(ReadOnlySpan<byte> source, int rowPitch, int width, int rows, int format)
+    {
+        int bytes = TexelBytes(format);
+
+        if (bytes <= Rgb)
+        {
+            return null;
+        }
+
+        int rowBytes = width * bytes;
+        byte[] packed = new byte[rowBytes * rows];
+
+        for (int y = 0; y < rows; y++)
+        {
+            source.Slice(y * rowPitch, rowBytes).CopyTo(packed.AsSpan(y * rowBytes, rowBytes));
+        }
+
+        return packed;
+    }
+
     /// <summary>Bytes a texel of <paramref name="format"/> takes; 0 for a block-compressed, video or unknown format.</summary>
     public static int TexelBytes(int format)
     {
