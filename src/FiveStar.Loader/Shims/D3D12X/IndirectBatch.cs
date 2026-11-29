@@ -123,7 +123,7 @@ internal static unsafe class IndirectBatch
             opened = true;
         }
 
-        slot = Append(batch, call, arguments, offset, count, countOffset);
+        slot = Append(batch, call, arguments, offset, count, countOffset, IndirectRefusals.Tag(ListActivity.Of(self)->Pipeline));
         buffer = batch->Buffer;
         Interlocked.Increment(ref _batched);
 
@@ -377,15 +377,20 @@ internal static unsafe class IndirectBatch
         ((delegate* unmanaged<nint, uint, uint, uint, void>)ComObject.Slot(list, DispatchSlot))(list, groups, 1, 1);
     }
 
-    /// <summary>The ExecuteIndirect's records as jobs of the table (written only: write-combined memory); its first slot.</summary>
+    /// <summary>
+    /// The ExecuteIndirect's records as jobs of the table (written only: write-combined memory); its first slot. An
+    /// uncounted job's last word is <paramref name="tag"/>, its pipeline's (<see cref="IndirectRefusals"/>).
+    /// </summary>
     [HotPath]
-    private static ulong Append(ListIndirectBatch* batch, IndirectCall call, nint arguments, ulong offset, nint count, ulong countOffset)
+    private static ulong Append(ListIndirectBatch* batch, IndirectCall call, nint arguments, ulong offset, nint count, ulong countOffset, uint tag)
     {
+        uint last = tag;
         uint head = (uint)SourceSlot(batch, arguments) | ((uint)call.Kind << IndirectBatchProgram.KindShift) | ((call.Stride / WordBytes) << IndirectBatchProgram.StrideShift);
 
         if (count != 0)
         {
             head |= ((uint)SourceSlot(batch, count) << IndirectBatchProgram.CountSourceShift) | (1u << IndirectBatchProgram.CountedShift);
+            last = (uint)countOffset;
         }
 
         ulong first = batch->Piece + batch->PieceUsed;
@@ -398,7 +403,7 @@ internal static unsafe class IndirectBatch
             job[HeadWord] = head | (i << IndirectBatchProgram.IndexShift);
             job[FromWord] = (uint)(offset + record);
             job[SlotWord] = (uint)(first + record);
-            job[CountWord] = (uint)countOffset;
+            job[CountWord] = last;
         }
 
         batch->Jobs += (int)call.MaxCount;

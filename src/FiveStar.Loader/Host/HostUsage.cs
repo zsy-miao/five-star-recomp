@@ -191,6 +191,15 @@ internal static class HostUsage
                                  stretch between barriers after writes (a job table filled while recording)
           --no-indirect-batch    with --indirect-gather: a clamp pass for each ExecuteIndirect not gathered, as before
           --check-view-liveness  before each draw and dispatch, check the bound tables' views: released resources, wrong kinds
+          --mirror-at-submission  a test: mirror the descriptor tables a recording's draws and dispatches read again when
+                                 it is submitted (the game fills some after recording the work that reads them)
+          --indirect-work-budget <n>  work items the clamped indirect records of one recording may ask for (a vertex
+                                 instance 1, a compute group 64, a mesh group 128; default 134217728): records past
+                                 it run empty
+          --snapshot-self-check <n>[,<text>...]  for one draw, dispatch or ExecuteIndirect in n and every one whose pipeline
+                                 name holds a text: compare the loader's copies of title data (mirrored descriptor
+                                 records, user-data blocks, resolved addresses) with title memory at the work and at
+                                 submission, and count the indirect records the argument clamp ran empty
           --d3d12-nan-scan <t>   read back the inputs of draws whose pipeline contains t (comma-separated texts) and log
                                  those holding NaN or Inf
           --d3d12-nan-scan-dwords <offset>:<n>  also show n floats of every scanned buffer and CBV from that byte offset
@@ -302,6 +311,7 @@ internal static class HostUsage
           --dump-frame-min-width <n>  narrower targets are not dumped (480; 80 takes the lighting's tile masks)
           --capture-dir <dir>    write read-back planes and render targets there as PNG
           --capture-presents <n,...> present numbers whose plane is read back (default 60,300,900,1500)
+          --script-capture-run <n>   each input-script capture line reads back n presents in a row (default 1)
           --pix-capture <n,...>  PIX GPU capture of those presents (WinPixGpuCapturer.dll, winget Microsoft.PIX)
           --pix-capture-dir <dir>  where the present-N.wpix files go (default pix-captures)
           --aftermath [dir]      NVIDIA Nsight Aftermath GPU crash dumps and shader debug info there (default aftermath);

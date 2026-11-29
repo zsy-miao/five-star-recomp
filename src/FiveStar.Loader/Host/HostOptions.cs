@@ -379,6 +379,15 @@ internal sealed record HostOptions
     /// <summary>Check the bound tables' views before each draw and dispatch (<c>--check-view-liveness</c>).</summary>
     public bool CheckViewLiveness { get; set; }
 
+    /// <summary>Mirror the tables a recording's work reads again when it is submitted (<c>--mirror-at-submission</c>).</summary>
+    public bool MirrorAtSubmission { get; set; }
+
+    /// <summary>Work items a recording's clamped indirect records may ask for (<c>--indirect-work-budget</c>).</summary>
+    public uint IndirectWorkBudget { get; set; } = Shims.D3D12X.IndirectClamp.DefaultWorkBudget;
+
+    /// <summary>Compare the loader's copies of title data with title memory for one work in N and the named pipelines (<c>--snapshot-self-check</c>); null when off.</summary>
+    public (int Every, IReadOnlyList<string> Texts)? SnapshotSelfCheck { get; set; }
+
     /// <summary>Scan the inputs of draws whose pipeline contains this text for NaN and Inf (<c>--d3d12-nan-scan</c>); null when off.</summary>
     public string? NanScan { get; set; }
 
@@ -575,6 +584,9 @@ internal sealed record HostOptions
 
     /// <summary>The present numbers whose plane is read back (<c>--capture-presents 60,600</c>).</summary>
     public List<long> CapturePresents { get; } = [.. DefaultCapturePresents];
+
+    /// <summary>Presents in a row each input-script <c>capture</c> line reads back (<c>--script-capture-run</c>, 1 by default).</summary>
+    public int ScriptCaptureRun { get; set; } = 1;
 
     /// <summary>Presents taken as PIX GPU captures (<c>--pix-capture 600</c>); empty takes none.</summary>
     public List<long> PixCapturePresents { get; } = [];

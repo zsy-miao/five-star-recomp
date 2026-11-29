@@ -248,7 +248,7 @@ public sealed class RunEndTests
         {
             RunEnd.Reset();
             RunEnd.AfterPresentLimit = 850;
-            using var capture = new FrameCapture(null, [800], new LoaderLog(TextWriter.Null, null, false));
+            using var capture = new FrameCapture(null, [800], new LoaderLog(TextWriter.Null, null, false), 1);
             var dump = new FrameStageDump();
             FrameStageDump.Present = 800;
             FrameStageDump.Directory = Path.Combine(Path.GetTempPath(), "fivestar-present-count-test");

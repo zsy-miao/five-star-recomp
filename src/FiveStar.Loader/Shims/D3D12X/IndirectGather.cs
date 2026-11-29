@@ -365,11 +365,12 @@ internal static unsafe class IndirectGather
 
         var batch = Batches[(nint)self];
         int segment = ListSegments.Of(self)->Count;
+        uint tag = DebugLayer.IndirectRefusals.Tag(ListActivity.Of(self)->Pipeline);
 
         for (uint i = 0; i < call.MaxCount; i++)
         {
             ulong record = (ulong)i * call.Stride;
-            batch.Records.Add(new GatherRecord(buffer, arguments, (uint)(offset + record), (uint)(slot + record), call.Kind, call.Stride, segment));
+            batch.Records.Add(new GatherRecord(buffer, arguments, (uint)(offset + record), (uint)(slot + record), call.Kind, call.Stride, segment, tag));
         }
 
         Interlocked.Increment(ref _gathered);
@@ -389,7 +390,7 @@ internal static unsafe class IndirectGather
     {
         if (Enabled && Batches.TryGetValue(list, out var batch) && batch.Records.Count > 0)
         {
-            IndirectGatherPrelude.Run(ShimContext.Runtime.D3D12X.Objects.DesktopDevice, queue->Header.Inner, batch.Records, segment);
+            IndirectGatherPrelude.Run(ShimContext.Runtime.D3D12X.Objects.DesktopDevice, queue->Header.Inner, batch.Records, segment, (list, queue->Number));
         }
     }
 

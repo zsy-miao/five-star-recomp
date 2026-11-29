@@ -136,7 +136,7 @@ internal sealed class CommandLineParser
                 return SetBreadcrumbs(option);
             case "--d3d12-trace-draws" or "--d3d12-trace-pipeline" or "--d3d12-trace-records" or "--d3d12-describe-views" or "--d3d12-watch-target" or "--d3d12-watch-limit" or "--d3d12-watch-rendered" or "--log-draws" or "--capture-when-world" or "--d3d12-dump-targets" or "--dump-frame" or "--dump-frame-dir" or "--dump-frame-max" or "--dump-frame-filter" or "--dump-frame-min-width" or "--probe-pipeline" or "--census-passes" or "--hold-passes" or "--stub-passes" or "--watch-address" or "--log-skips":
                 return SetTraceDraws(option);
-            case "--capture-dir" or "--capture-presents" or "--pix-capture" or "--pix-capture-dir":
+            case "--capture-dir" or "--capture-presents" or "--pix-capture" or "--pix-capture-dir" or "--script-capture-run":
                 return SetCapture(option);
             case "--depth-func-override" or "--no-class-depth-bounds":
                 return SetDepthFuncOverride(option);
@@ -700,6 +700,14 @@ internal sealed class CommandLineParser
         return true;
     }
 
+    /// <summary><c>--snapshot-self-check &lt;N&gt;[,&lt;pipeline text&gt;...]</c>.</summary>
+    private bool SetSnapshotSelfCheck()
+    {
+        _options.SnapshotSelfCheck = Shims.D3D12X.DebugLayer.SnapshotSelfCheck.Parse(Next()) ?? throw new CommandLineException("--snapshot-self-check takes a count of 1 or more, then pipeline name texts, comma-separated");
+
+        return true;
+    }
+
     /// <summary><c>--frame-rate &lt;30|60|uncapped&gt;</c>.</summary>
     private bool SetFrameRate()
     {
@@ -754,6 +762,16 @@ internal sealed class CommandLineParser
                 return SetFrameRate();
             case "--check-view-liveness":
                 return SetViewLiveness();
+            case "--snapshot-self-check":
+                return SetSnapshotSelfCheck();
+            case "--mirror-at-submission":
+                _options.MirrorAtSubmission = true;
+
+                return true;
+            case "--indirect-work-budget":
+                _options.IndirectWorkBudget = uint.TryParse(Next(), NumberStyles.None, CultureInfo.InvariantCulture, out uint budget) && budget >= 1 ? budget : throw new CommandLineException("--indirect-work-budget takes a count of work items from 1 to 4294967295");
+
+                return true;
             case "--d3d12-nan-scan" or "--d3d12-nan-scan-dwords" or "--trace-exposure" or "--trace-views":
                 return SetNanScan(option);
             case "--capture-dispatch" or "--capture-dispatch-dir":
@@ -1507,6 +1525,10 @@ internal sealed class CommandLineParser
                 return SetCaptureDirectory();
             case "--capture-presents":
                 return SetCapturePresents();
+            case "--script-capture-run":
+                _options.ScriptCaptureRun = int.TryParse(Next(), NumberStyles.None, CultureInfo.InvariantCulture, out int run) && run >= 1 ? run : throw new CommandLineException("--script-capture-run takes a count of 1 or more");
+
+                return true;
             case "--pix-capture-dir":
                 _options.PixCaptureDirectory = Path.GetFullPath(Next());
 

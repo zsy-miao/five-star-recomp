@@ -31,7 +31,7 @@ public sealed unsafe class ComputeTraceTests
         var device = new XboxDevice(test);
         var d3d12 = test.Runtime.D3D12X;
         var loaderLog = new LoaderLog(log, null, false);
-        using var capture = new FrameCapture(null, [1], loaderLog);
+        using var capture = new FrameCapture(null, [1], loaderLog, 1);
 
         d3d12.EnableCapture(capture, traceDraws: true, "GeneratePrecisionVolumeDistanceField");
         QueueProgress.Name(Pipeline, Program);

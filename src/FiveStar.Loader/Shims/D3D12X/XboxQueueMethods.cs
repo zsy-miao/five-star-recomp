@@ -171,6 +171,16 @@ internal static unsafe class XboxQueueMethods
                 {
                     ListSubmissions.WaitIfRunning(list, (XboxQueueObject*)self);
                     MemoryWaitWriters.Submitted(list, (XboxQueueObject*)self);
+
+                    if (Binding.SubmissionMirror.Enabled)
+                    {
+                        Binding.SubmissionMirror.Submitted(list);
+                    }
+
+                    if (SnapshotSelfCheck.Enabled)
+                    {
+                        SnapshotSelfCheck.Submitted(list, (XboxQueueObject*)self);
+                    }
                 }
             }
 

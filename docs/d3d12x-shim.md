@@ -419,7 +419,11 @@ runs until the driver resets the device. The game's buffers are not touched; the
 pipeline are set again after the clamp. Records past a count buffer's count are copied unclamped and never run.
 A recording also has a budget of 2^27 work items, as victory-gta6's clamp has (a vertex instance counts 1, a compute
 group 64, a mesh group 128): a record that does not fit what is left runs empty and charges nothing (a counter in
-the scratch buffer, zeroed by the recording's first clamp, charged by compare-exchange). Each record alone stayed in
+the scratch buffer, zeroed by the recording's first clamp, charged by compare-exchange until it holds: a thread loses
+an exchange only to another record that wins one. With 64 tries the batch passes, of up to 255 threads, and the gather
+preludes, whose passes run side by side, ran about 1,000 records a present empty with the counter below 2 million:
+buildings, peds and terrain missing in most frames, others each frame (w980; `--snapshot-self-check` counts such
+records, `--indirect-work-budget` sets the budget). Each record alone stayed in
 bounds, but the opening cutscene lost the device at about 300 s (5 s without progress on every queue) once linked
 G-buffer pipelines drew from culling output that skipped passes had left stale. The scratch takes three legacy
 transitions per execution (COMMON to UNORDERED_ACCESS, to INDIRECT_ARGUMENT, back to COMMON); the first waits for the

@@ -143,6 +143,59 @@ internal sealed unsafe class ShaderVisibleHeap
     }
 
     /// <summary>
+    /// <c>--snapshot-self-check</c>: how many of the <paramref name="count"/> records from <paramref name="index"/> hold
+    /// other dwords 0 to 3 in title memory than the window mirrors, and the first of them. A record never mirrored
+    /// counts once title memory holds anything.
+    /// </summary>
+    public uint Stale(uint index, uint count, out uint first)
+    {
+        first = 0;
+        uint stale = 0;
+
+        if (_ring is not null || index >= Count)
+        {
+            return 0;
+        }
+
+        if (count > Count - index)
+        {
+            count = Count - index;
+        }
+
+        for (uint i = index; i < index + count; i++)
+        {
+            var title = *(UInt128*)Record(i);
+            var seen = _shadow[i];
+
+            if (title == seen || (seen == NotMirrored && title == UInt128.Zero))
+            {
+                continue;
+            }
+
+            if (stale == 0)
+            {
+                first = i;
+            }
+
+            stale++;
+        }
+
+        return stale;
+    }
+
+    /// <summary>Dwords 0 to 3 of the record at <paramref name="index"/> as the window mirrors them; all ones for one never mirrored.</summary>
+    public UInt128 MirroredDwords(uint index)
+    {
+        return _shadow[index];
+    }
+
+    /// <summary>Dwords 0 to 3 of the record at <paramref name="index"/> in title memory.</summary>
+    public UInt128 TitleDwords(uint index)
+    {
+        return *(UInt128*)Record(index);
+    }
+
+    /// <summary>
     /// Writes <paramref name="buffer"/>'s V# fields into the record at <paramref name="index"/>, keeping the desktop
     /// descriptor it names (a copy from a desktop heap, <see cref="DesktopRecords"/>).
     /// </summary>

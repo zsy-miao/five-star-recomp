@@ -18,7 +18,8 @@ namespace FiveStar.Loader.Shims.D3D12X;
 /// overwritten in the ring (a list run again long after it was recorded) can only clamp wrong records, never read or
 /// write outside the buffers. A job's first word: source (bits 0-1), kind (2-5), count source (6-7), whether counted
 /// (8), the record's index in its ExecuteIndirect (9-15), its stride in words (16-31); then its offset in the source,
-/// its slot's offset in the scratch, the count's offset in the count source.
+/// its slot's offset in the scratch, the count's offset in the count source (an uncounted job's last word is its
+/// pipeline's tag, <see cref="DebugLayer.IndirectRefusals"/>).
 /// </summary>
 internal static unsafe class IndirectBatchProgram
 {
@@ -69,7 +70,7 @@ internal static unsafe class IndirectBatchProgram
         static const uint MaxGroupsPerDimension = 65535u;
         static const uint MaxGroups = 1u << 20;
         static const uint ListBudget = 1u << 27;
-        static const uint Tries = 64u;
+        static const uint Tries = 1u << 20;
         bool Charge(uint work) {
             if (work == 0u) return true;
             if (work > ListBudget) return false;
@@ -83,6 +84,12 @@ internal static unsafe class IndirectBatchProgram
                 seen = original;
             }
             return false;
+        }
+        void Refuse(uint reason, uint tag, uint asked) {
+            uint was;
+            budget.InterlockedAdd(4u + reason * 4u, 1u, was);
+            budget.InterlockedAdd(12u, 1u, was);
+            if (was < 30u) budget.Store2(16u + was * 8u, uint2((tag & 0x7fffffffu) | (reason << 31), asked));
         }
         uint Load(uint source, uint at) {
             uint bytes = sourceBytes.w;
@@ -98,7 +105,7 @@ internal static unsafe class IndirectBatchProgram
         [RootSignature(RS)]
         [numthreads(64, 1, 1)]
         void main(uint3 id : SV_DispatchThreadID) {
-            if (zero != 0u) { if (id.x == 0u) budget.Store(0, 0u); return; }
+            if (zero != 0u) { if (id.x == 0u) budget.Store4(0, uint4(0u, 0u, 0u, 0u)); return; }
             if (id.x >= min(jobs.Load(0), maxJobs)) return;
             uint4 job = jobs.Load4(16u + id.x * 16u);
             uint source = job.x & 3u;
@@ -114,21 +121,22 @@ internal static unsafe class IndirectBatchProgram
                 return;
             }
             uint3 asked = uint3(Load(source, from), Load(source, from + 4u), Load(source, from + 8u));
+            uint tag = counted ? 0u : job.w;
             if (kind <= 1u) {
                 uint vertices = min(asked.x, MaxVertices);
                 uint instances = min(asked.y, MaxVertexInstances / max(vertices, 1u));
-                if (!Charge(vertices * instances)) instances = 0u;
+                if (!Charge(vertices * instances)) { Refuse(0u, tag, vertices * instances); instances = 0u; }
                 clamped.Store2(at, uint2(vertices, instances));
             } else if (kind == 2u) {
                 uint3 groups = min(asked, uint3(MaxGroupsPerDimension, MaxGroupsPerDimension, MaxGroupsPerDimension));
-                if (groups.z != 0u && groups.x * groups.y > MaxGroups / groups.z) groups = uint3(0u, 0u, 0u);
-                if (!Charge(groups.x * groups.y * groups.z * 64u)) groups = uint3(0u, 0u, 0u);
+                if (groups.z != 0u && groups.x * groups.y > MaxGroups / groups.z) { Refuse(1u, tag, groups.x * groups.y); groups = uint3(0u, 0u, 0u); }
+                if (!Charge(groups.x * groups.y * groups.z * 64u)) { Refuse(0u, tag, groups.x * groups.y * groups.z); groups = uint3(0u, 0u, 0u); }
                 clamped.Store3(at, groups);
             } else {
                 uint3 groups = asked;
-                if (groups.x > MaxGroupsPerDimension) groups = uint3(0u, 0u, 0u);
+                if (groups.x > MaxGroupsPerDimension) { Refuse(1u, tag, groups.x); groups = uint3(0u, 0u, 0u); }
                 groups = uint3(groups.x, min(groups.y, 1u), min(groups.z, 1u));
-                if (!Charge(groups.x * groups.y * groups.z * 128u)) groups = uint3(0u, 0u, 0u);
+                if (!Charge(groups.x * groups.y * groups.z * 128u)) { Refuse(0u, tag, groups.x); groups = uint3(0u, 0u, 0u); }
                 clamped.Store3(at, groups);
             }
         }
@@ -216,7 +224,7 @@ internal static unsafe class IndirectBatchProgram
 
     private static nint Compile()
     {
-        byte[] source = Encoding.ASCII.GetBytes(Source);
+        byte[] source = Encoding.ASCII.GetBytes(IndirectClamp.WithBudget(Source));
         byte[] entry = Encoding.ASCII.GetBytes("main\0");
         byte[] target = Encoding.ASCII.GetBytes("cs_5_1\0");
         byte[] name = Encoding.ASCII.GetBytes("indirect_batch\0");

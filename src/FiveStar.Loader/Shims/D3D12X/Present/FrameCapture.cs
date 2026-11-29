@@ -25,14 +25,18 @@ internal sealed class FrameCapture : IDisposable
     private readonly LoaderLog _log;
     private readonly System.Collections.Concurrent.ConcurrentQueue<string> _asked = new();
     private readonly List<string> _answering = [];
+
+    /// <summary>How many presents in a row a script <c>capture</c> line reads back (<c>--script-capture-run</c>).</summary>
+    private readonly int _run;
     private int _requested;
     private long _requestedPresent;
 
-    public FrameCapture(string? directory, IEnumerable<long> presents, LoaderLog log)
+    public FrameCapture(string? directory, IEnumerable<long> presents, LoaderLog log, int run)
     {
         Directory = directory;
         _presents = [.. presents];
         _log = log;
+        _run = run;
     }
 
     /// <summary>The present numbers captured so far asked for (startup: before the presenting thread runs).</summary>
@@ -58,7 +62,15 @@ internal sealed class FrameCapture : IDisposable
             TakeAsked();
         }
 
-        return _presents.Contains(present) || present == Volatile.Read(ref _requestedPresent);
+        return _presents.Contains(present) || InRun(present);
+    }
+
+    /// <summary>Whether <paramref name="present"/> is one of the run a script line asked for.</summary>
+    private bool InRun(long present)
+    {
+        long first = Volatile.Read(ref _requestedPresent);
+
+        return first != NoPresent && present >= first && present < first + _run;
     }
 
     /// <summary>
@@ -69,7 +81,9 @@ internal sealed class FrameCapture : IDisposable
     {
         RunEnd.Fired(EntryName(present));
 
-        if (present != Volatile.Read(ref _requestedPresent))
+        long first = Volatile.Read(ref _requestedPresent);
+
+        if (first == NoPresent || present != first + _run - 1)
         {
             return;
         }

@@ -21,6 +21,11 @@ internal static class HostComposition
     {
         Shims.D3D12X.Present.FramePacer.Rate = options.FrameRate;
         Shims.D3D12X.DebugLayer.ViewLiveness.Enabled = options.CheckViewLiveness;
+
+        Shims.D3D12X.DebugLayer.SnapshotSelfCheck.Configure(options.SnapshotSelfCheck);
+        Shims.D3D12X.IndirectClamp.WorkBudget = options.IndirectWorkBudget;
+        Shims.D3D12X.Binding.SubmissionMirror.Enabled = options.MirrorAtSubmission;
+
         Shims.D3D12X.DebugLayer.NanScan.Filter = options.NanScan;
         Shims.D3D12X.DebugLayer.NanScan.Dwords = options.NanScanDwords;
         Shims.D3D12X.DebugLayer.ExposureTrace.Interval = options.TraceExposure;
