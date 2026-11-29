@@ -76,8 +76,87 @@ public static class ComputeGroupCases
             UserSgprs(),
             Lds(),
             LdsAtomics(),
+            WaveCompaction(),
             LoopCap(),
         ];
+    }
+
+    private const int CompactionThreads = 256;
+
+    // vfx_triangleClip~CS_CollectTriangles' list append, wave64 in a group of four console waves: the wave's count
+    // (s_bcnt1), each selected lane's rank (v_mbcnt), the first lane's LDS add of the count and a readfirstlane of the
+    // base it returns. Each wave takes its own range through the atomic, so a narrower hardware wave (WARP's four lanes,
+    // NVIDIA's 32) that counts and ranks only its own lanes still lists every selected thread once.
+    private static ComputeCase WaveCompaction()
+    {
+        const string Program = """
+            v_cmp_eq_u32_e32 vcc, 0, v0
+            s_and_saveexec_b64 s[20:21], vcc
+            v_mov_b32 v2, 0
+            ds_write_b32 v2, v2
+            s_mov_b64 exec, s[20:21]
+            s_waitcnt lgkmcnt(0)
+            s_barrier
+            v_mov_b32 v20, -1
+            v_mul_u32_u24_e32 v2, 7, v0
+            v_and_b32_e32 v2, 13, v2
+            v_cmp_ne_u32_e32 vcc, 4, v2
+            s_bcnt1_i32_b64 s22, vcc
+            v_mbcnt_lo_u32_b32 v3, vcc_lo, 0
+            v_mbcnt_hi_u32_b32 v3, vcc_hi, v3
+            s_ff1_i32_b64 s23, exec
+            v_mbcnt_lo_u32_b32 v4, -1, 0
+            v_mbcnt_hi_u32_b32 v4, -1, v4
+            v_cmp_eq_u32_e64 s[24:25], s23, v4
+            s_and_saveexec_b64 s[26:27], s[24:25]
+            v_mov_b32 v5, s22
+            v_mov_b32 v6, 0
+            ds_add_rtn_u32 v7, v6, v5
+            s_waitcnt lgkmcnt(0)
+            s_mov_b64 exec, s[26:27]
+            v_readfirstlane_b32 s28, v7
+            s_and_saveexec_b64 s[26:27], vcc
+            v_add_nc_u32_e32 v20, s28, v3
+            s_mov_b64 exec, s[26:27]
+            s_waitcnt lgkmcnt(0)
+            s_barrier
+            v_mov_b32 v6, 0
+            ds_read_b32 v21, v6
+            s_waitcnt lgkmcnt(0)
+            """;
+
+        return new ComputeCase("cs_wave_compaction_w64", Program, 2, null)
+        {
+            Wave = 64, Threads = (CompactionThreads, 1, 1), Groups = (2, 1, 1), LdsBytes = 16, Check = WaveCompactionCheck,
+        };
+    }
+
+    /// <summary>Per group: the selected threads' slots are a permutation of 0..n-1, the others hold -1, and the total is n.</summary>
+    private static IEnumerable<string> WaveCompactionCheck(IReadOnlyDictionary<int, uint[]> buffers)
+    {
+        var output = buffers[ComputeCase.OutputHeap];
+        var selected = Enumerable.Range(0, CompactionThreads).Where(t => ((7 * t) & 13) != 4).ToHashSet();
+
+        for (var group = 0; group < 2; group++)
+        {
+            var rows = Enumerable.Range(0, CompactionThreads).Select(t => output.AsSpan(((group * CompactionThreads) + t) * 2, 2).ToArray()).ToList();
+            var slots = selected.Select(t => rows[t][0]).Order().ToList();
+
+            if (!slots.SequenceEqual(Enumerable.Range(0, selected.Count).Select(value => (uint)value)))
+            {
+                yield return string.Create(CultureInfo.InvariantCulture, $"group {group}: the selected threads' slots are not a permutation of 0..{selected.Count - 1}");
+            }
+
+            if (Enumerable.Range(0, CompactionThreads).Any(t => !selected.Contains(t) && rows[t][0] != uint.MaxValue))
+            {
+                yield return string.Create(CultureInfo.InvariantCulture, $"group {group}: a thread not selected got a slot");
+            }
+
+            if (rows.Any(row => row[1] != (uint)selected.Count))
+            {
+                yield return string.Create(CultureInfo.InvariantCulture, $"group {group}: the total is not {selected.Count}");
+            }
+        }
     }
 
     // Two nested loops of 1,000 iterations each, bounds from a user SGPR (a bound read from data). The compute cap of

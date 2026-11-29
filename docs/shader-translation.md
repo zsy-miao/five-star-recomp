@@ -645,7 +645,11 @@ cell and yard. 11 of 2,555 compute programs take this pin (the four shadow list 
 vbuffer compactions, `ShallowWaterSim~CS_AssembleComputeList`, `vfx_triangleClip~CS_CollectTriangles*`); without
 64-lane waves they run as their superstep form. One with no such form (both `CS_CollectTriangles`: a superstep cannot
 stop inside one of their statements) stays unpinned as before, since a GPU without 64-lane waves refuses a pinned
-program.
+program. Both need no other form: they keep no count under a wave number. Their list append adds the wave's count
+(`s_bcnt1`) to an LDS counter from the first lane and spreads the base it returns (`readfirstlane`), each selected lane
+writing at base plus its rank (`v_mbcnt`); their other LDS words are the group's triangle bitmask and counters, written
+with atomics. A narrower hardware wave counts, ranks and adds for its own lanes, takes its own range and lists every
+triangle once, in another order (`cs_wave_compaction_w64` on WARP's 4-lane waves).
 For a program pinned to 64 lanes, which GPUs with only 32-lane waves (NVIDIA) reject, `fivestar shader translate` also writes `<name>.w32.hlsl`/`.dxil`
 (`HlslTranslator.GroupWaveVariant`) when the thread group fits in one console wave: the group runs as the wave
 (`VW_GROUP_WAVE`), every wave operation stores to groupshared memory, passes one barrier and reads back (lane masks

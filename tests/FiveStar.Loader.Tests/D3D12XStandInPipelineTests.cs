@@ -316,6 +316,23 @@ public sealed unsafe class D3D12XStandInPipelineTests
     }
 
     /// <summary>
+    /// Every cascade shadow caster waits as the main cascade draw does: the ped casters (PedTransformPreSkinD) were
+    /// stand-ins at their first use around present 1065 in w459; a G-buffer draw does not wait.
+    /// </summary>
+    [Fact]
+    public void Every_cascade_shadow_caster_is_a_lighting_pipeline()
+    {
+        const string Ped = "sgd1_012c93d7_t41_MS_VS_CascadeShadows_PedTransformPreSkinD_8b2f0074_Wrapped";
+        const string Textured = "sgd1_07a9c862_t32_PS_CascadeShadows_texture_ec5590fc_Wrapped + sgd1_020639c1_t41_MS_VS_CascadeShadows_drawTexture_ec5590fc_Wrapped";
+        const string Tessellated = "sgd1_0a000001_t32_PS_CascadeShadows_texture_0a000001_Wrapped + sgd1_0a000002_t41_MST_DS_CascadeShadows_PNTriTexture_0a000001_Wrapped";
+        const string GBuffer = "sgd1_06e95600_t32_PS_DeferredTextured_942fcba4_Wrapped + sgd1_018ec975_t41_MS_VS_TransformD_c5fd36bb_Wrapped";
+
+        Assert.Equal(
+            (true, true, true, false),
+            (EssentialPipelines.IsLighting(Ped), EssentialPipelines.IsLighting(Textured), EssentialPipelines.IsLighting(Tessellated), EssentialPipelines.IsLighting(GBuffer)));
+    }
+
+    /// <summary>
     /// A bake or a runtime BC compression runs once (w454: a decoration bake first used unbuilt; w452: 10 BC7
     /// compressions skipped), so its first use waits even with --no-lighting-waits; a G-buffer draw does not.
     /// </summary>
