@@ -29,7 +29,6 @@ internal static unsafe class SnapshotSelfCheck
     private const int MaxConstants = 4;
 
     private const int HighShift = 32;
-    private const uint BaseHighMask = 0xFFFF;
     private const int Dword1Shift = 32;
     private const int Dword2Shift = 64;
     private const int Dword3Shift = 96;
@@ -260,11 +259,9 @@ internal static unsafe class SnapshotSelfCheck
 
         for (uint i = 0; i < Math.Min(reach, AddressRecords) && index + i < views.Count; i++)
         {
-            uint high = views.RecordDword(index + i, 1) & BaseHighMask;
-
-            if (high != 0 && views.IsBasedView(index + i))
+            if (views.TryViewBase(index + i, out ulong address))
             {
-                Address(place, views.RecordDword(index + i, 0) | ((ulong)high << HighShift), parameter, i);
+                Address(place, address, parameter, i);
             }
         }
     }
@@ -310,7 +307,7 @@ internal static unsafe class SnapshotSelfCheck
 
         if (SnapshotFindings.Detailed(copy))
         {
-            SnapshotFindings.Log(copy, place, queue, $"{stale} of {count} records from heap index {index}; the first is record {first - index}: title memory {Dwords(views.TitleDwords(first))}, mirrored {Dwords(views.MirroredDwords(first))}");
+            SnapshotFindings.Log(copy, place, queue, $"{stale} of {count} records from heap index {index}; the first is record {first - index}: title memory {TitleText(views, first)}, mirrored {Dwords(views.MirroredDwords(first))}");
         }
     }
 
@@ -461,6 +458,17 @@ internal static unsafe class SnapshotSelfCheck
 
             return _texts.Any(text => name.Contains(text, StringComparison.OrdinalIgnoreCase));
         });
+    }
+
+    /// <summary>The record's title memory dwords, or "unreadable" when its page cannot be read now.</summary>
+    private static string TitleText(ShaderVisibleHeap views, uint index)
+    {
+        if (!views.TryTitleDwords(index, out var dwords))
+        {
+            return "unreadable";
+        }
+
+        return Dwords(dwords);
     }
 
     /// <summary>The four dwords of a record, lowest first.</summary>
