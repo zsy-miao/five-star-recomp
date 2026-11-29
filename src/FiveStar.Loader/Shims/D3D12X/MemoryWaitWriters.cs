@@ -88,6 +88,7 @@ internal static unsafe class MemoryWaitWriters
         var waits = ListMemoryWaits.Of((XboxObject*)list);
         waits->SubmittedAt = Stopwatch.GetTimestamp();
         waits->Queue = queue->Number;
+        waits->Thread = Environment.CurrentManagedThreadId;
         MemoryWaits.Submitting();
         MemoryWaits.WriterSubmitted(list, queue->Number);
     }

@@ -52,7 +52,7 @@ public sealed unsafe class D3D12XMemoryWaitTests
             waits->Wrote(Cell);
             Assert.True(waits->HasWritten(Cell));
             Assert.False(waits->HasWritten(Cell + 8));
-            Assert.True(waits->Record(Cell + 8, sizeof(ulong), MemoryComparison.GreaterEqual, 1, ulong.MaxValue, 1));
+            Assert.True(waits->Record(Cell + 8, sizeof(ulong), MemoryComparison.GreaterEqual, 1, ulong.MaxValue, 1, Flags));
             Assert.Equal(1, waits->Segment[0]);
 
             Assert.False(MemoryComparison.Blocks(MemoryComparison.Never));

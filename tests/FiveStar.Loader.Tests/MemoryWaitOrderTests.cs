@@ -109,6 +109,41 @@ public sealed unsafe class MemoryWaitOrderTests
         Assert.Equal(0, MemoryWaits.ReleaseOn(0x1234));
     }
 
+    [Theory]
+    [InlineData(false, true, true, (int)WaitOutcome.ReleasedUnmet)]
+    [InlineData(true, true, false, (int)WaitOutcome.WriterSubmittedBefore)]
+    [InlineData(true, false, true, (int)WaitOutcome.WriterSubmittedAfter)]
+    [InlineData(true, false, false, (int)WaitOutcome.WriterSubmittedAfterByAnotherThread)]
+    public void A_wait_with_a_known_writer_is_tabulated_by_when_and_by_whom_the_writer_was_submitted(bool met, bool writerBefore, bool sameThread, int outcome)
+    {
+        Assert.Equal((WaitOutcome)outcome, MemoryWaits.Outcome(met, writerBefore, sameThread));
+    }
+
+    [Fact]
+    public void The_wait_keeps_its_flags_and_the_table_counts_each_kind()
+    {
+        var list = (XboxObject*)NativeMemory.AllocZeroed(XboxInterfaces.CommandListObjectSize);
+
+        try
+        {
+            // The game's call: GREATER_EQUAL with flags 1, the engines that fetch indirect arguments and index data.
+            delegate* unmanaged<XboxObject*, ulong, uint, ulong, uint, int> wait64 = &MemoryWaits.Wait64;
+            Assert.Equal(0, wait64(list, Cell + 0x100, (uint)GreaterEqual, 7, 1));
+            Assert.Equal(1u, ListMemoryWaits.Of(list)->Flags[0]);
+        }
+        finally
+        {
+            NativeMemory.Free(list);
+        }
+
+        const nint Pipeline = 0x7e57_3000;
+        long before = MemoryWaitTable.Count(WaitOutcome.MetWithoutWriter);
+        MemoryWaitTable.Ended(Pipeline, queue: 2, flags: 1, Cell, WaitOutcome.MetWithoutWriter, writerQueue: -1);
+        MemoryWaitTable.Ended(Pipeline, queue: 2, flags: 1, Cell, WaitOutcome.MetWithoutWriter, writerQueue: -1);
+        Assert.Equal(before + 2, MemoryWaitTable.Count(WaitOutcome.MetWithoutWriter));
+        Assert.Contains("MetWithoutWriter", MemoryWaitTable.Summary);
+    }
+
     [Fact]
     public void A_present_takes_the_first_allocator_whose_frame_is_done_and_none_while_all_are_queued()
     {

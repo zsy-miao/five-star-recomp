@@ -71,6 +71,7 @@ internal static unsafe class MemoryWaits
     private const int StallDumps = 3;
     private const int StallFrames = 24;
     private const int MaxChain = 8;
+    private const int NoQueue = -1;
     private const long ReportedInFull = 64;
 
     private static readonly Guid FenceIid = new("0a753dcf-c4d8-4b91-adf6-be5a60d95a76");
@@ -163,7 +164,7 @@ internal static unsafe class MemoryWaits
         try
         {
             IndirectGather.WaitRecorded(self);
-            Record(self, address, DwordBytes, (int)comparison, value, mask);
+            Record(self, address, DwordBytes, (int)comparison, value, mask, flags);
 
             return HResult.Ok;
         }
@@ -183,7 +184,7 @@ internal static unsafe class MemoryWaits
         {
             IndirectGather.WaitRecorded(self);
             RetireWaits.Recorded(self, address, value);
-            Record(self, address, QwordBytes, (int)comparison, value, ulong.MaxValue);
+            Record(self, address, QwordBytes, (int)comparison, value, ulong.MaxValue, flags);
 
             return HResult.Ok;
         }
@@ -196,7 +197,7 @@ internal static unsafe class MemoryWaits
     }
 
     [HotPath]
-    private static void Record(XboxObject* list, ulong address, int bytes, int comparison, ulong value, ulong mask)
+    private static void Record(XboxObject* list, ulong address, int bytes, int comparison, ulong value, ulong mask, uint flags)
     {
         Interlocked.Increment(ref _recorded);
         Memory.MemoryCensus.Gpu(address, (ulong)bytes, write: false);
@@ -225,7 +226,7 @@ internal static unsafe class MemoryWaits
             {
                 Interlocked.Increment(ref _dropped);
                 IndirectGather.Close(list);
-                NotKept(address, value, work);
+                NotKept(list, address, value, work, flags);
 
                 return;
             }
@@ -233,11 +234,11 @@ internal static unsafe class MemoryWaits
             waits->WorkAtSplit = work;
         }
 
-        if (!waits->Record(address, bytes, comparison, value, mask, ListSegments.Of(list)->Count))
+        if (!waits->Record(address, bytes, comparison, value, mask, ListSegments.Of(list)->Count, flags))
         {
             Interlocked.Increment(ref _dropped);
             IndirectGather.Close(list);
-            NotKept(address, value, work);
+            NotKept(list, address, value, work, flags);
         }
     }
 
@@ -270,10 +271,11 @@ internal static unsafe class MemoryWaits
         }
     }
 
-    private static void NotKept(ulong address, ulong value, int work)
+    private static void NotKept(XboxObject* list, ulong address, ulong value, int work, uint flags)
     {
         long count = Interlocked.Increment(ref _notKept);
         MemoryWaitReleases.NotKept();
+        MemoryWaitTable.Ended(ListActivity.Of(list)->Pipeline, NoQueue, flags, address, WaitOutcome.NotWaitedFor, NoQueue);
 
         if (count <= DetailedEvents)
         {
@@ -307,19 +309,23 @@ internal static unsafe class MemoryWaits
                 continue;
             }
 
-            var wait = new PendingWait(waits->Address[i], waits->Bytes[i], waits->Comparison[i], waits->Value[i], waits->Mask[i]) { Pipeline = ListActivity.Of((XboxObject*)list)->Pipeline, List = list };
+            var wait = new PendingWait(waits->Address[i], waits->Bytes[i], waits->Comparison[i], waits->Value[i], waits->Mask[i]) { Pipeline = ListActivity.Of((XboxObject*)list)->Pipeline, List = list, Flags = waits->Flags[i] };
 
             if (!wait.Resolve())
             {
                 Interlocked.Increment(ref _dropped);
                 MemoryWaitReleases.Unreadable();
+                MemoryWaitTable.Ended(wait.Pipeline, queue->Number, wait.Flags, wait.Address, WaitOutcome.NotWaitedFor, NoQueue);
             }
             else if (wait.Met())
             {
                 Interlocked.Increment(ref _held);
+                MemoryWaitTable.Ended(wait.Pipeline, queue->Number, wait.Flags, wait.Address, WaitOutcome.MetAtSubmission, NoQueue);
             }
             else
             {
+                wait.WriterBefore = MemoryWaitWriters.Submitted(wait.Address, wait.Comparison, wait.Value, wait.Mask, out _);
+                wait.Thread = Environment.CurrentManagedThreadId;
                 pending[open++] = wait;
             }
         }
@@ -762,6 +768,7 @@ internal static unsafe class MemoryWaits
                 MemoryWaitReleases.Unmet(state.Reason, front.Pipeline);
             }
 
+            Tabulate(state, front, met);
             state.Pending.Dequeue();
             released = true;
 
@@ -828,6 +835,48 @@ internal static unsafe class MemoryWaits
         return true;
     }
 
+    /// <summary>The wait's row in <see cref="MemoryWaitTable"/> as it leaves the queue.</summary>
+    private static void Tabulate(QueueWaits state, in PendingWait wait, bool met)
+    {
+        int queue = ((XboxQueueObject*)state.Queue)->Number;
+        var outcome = WaitOutcome.ReleasedUnmet;
+        int writerQueue = NoQueue;
+
+        if (MemoryWaitWriters.Submitted(wait.Address, wait.Comparison, wait.Value, wait.Mask, out nint writer))
+        {
+            var written = ListMemoryWaits.Of((XboxObject*)writer);
+            writerQueue = written->Queue;
+            outcome = Outcome(met, wait.WriterBefore, written->Thread == wait.Thread);
+        }
+        else if (met)
+        {
+            outcome = WaitOutcome.MetWithoutWriter;
+        }
+
+        MemoryWaitTable.Ended(wait.Pipeline, queue, wait.Flags, wait.Address, outcome, writerQueue);
+    }
+
+    /// <summary>How a wait whose writer list is known ended.</summary>
+    internal static WaitOutcome Outcome(bool met, bool writerBefore, bool sameThread)
+    {
+        if (!met)
+        {
+            return WaitOutcome.ReleasedUnmet;
+        }
+
+        if (writerBefore)
+        {
+            return WaitOutcome.WriterSubmittedBefore;
+        }
+
+        if (sameThread)
+        {
+            return WaitOutcome.WriterSubmittedAfter;
+        }
+
+        return WaitOutcome.WriterSubmittedAfterByAnotherThread;
+    }
+
     /// <summary>
     /// A wait released before memory held, without <see cref="Heuristic"/> an error: the reader that waited runs on
     /// memory its writer has not written. The first <see cref="ReportedInFull"/> and each power of two are logged.
@@ -853,7 +902,7 @@ internal static unsafe class MemoryWaits
         int queue = ((XboxQueueObject*)state.Queue)->Number;
         long pending = Environment.TickCount64 - (wait.Deadline - TimeoutMilliseconds);
 
-        return $"queue #{queue}'s list 0x{wait.List:x} ({QueueProgress.PipelineName(wait.Pipeline)}) has waited {pending} ms for 0x{wait.Address:x} (op {wait.Comparison}) to reach 0x{wait.Value:x}, which holds 0x{wait.Current():x}; writers: {MemoryWaitWriters.Describe(wait.Address)}";
+        return $"queue #{queue}'s list 0x{wait.List:x} ({QueueProgress.PipelineName(wait.Pipeline)}) has waited {pending} ms for 0x{wait.Address:x} (op {wait.Comparison}, flags {wait.Flags}) to reach 0x{wait.Value:x}, which holds 0x{wait.Current():x}; writers: {MemoryWaitWriters.Describe(wait.Address)}";
     }
 
     /// <summary>A queue whose submissions are followed (its shim fence exists, <see cref="ListSubmissions"/>); added once.</summary>
@@ -1090,6 +1139,11 @@ internal static unsafe class MemoryWaits
 
         /// <summary>The waiting list's wrapper, for reports.</summary>
         public nint List;
+
+        /// <summary>The wait's flags, the thread that submitted the waiting list, and whether a writer was submitted by then.</summary>
+        public uint Flags;
+        public int Thread;
+        public bool WriterBefore;
 
         /// <summary>How far the queue was submitted when the wait was deferred: its work after the wait comes later.</summary>
         public ulong Mark;

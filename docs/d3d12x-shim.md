@@ -437,7 +437,13 @@ w510 and w511, holding, met 1,207 and 1,135 past a present and released 273 and 
 sample line's `memory waits:` part counts the waits released unmet by cause, those met past a present, the releases
 that kept a wait for its submitted writer, and the waiting lists' pipelines. Wait checks read memory without VirtualQuery (victory-gta6 measured
 about 8 ms per query in the game's 1.1 GB allocation): a page in a mappable reservation must be mapped, other memory
-must be in the address table. The device's Dispose logs the counts.
+must be in the address table. The device's Dispose logs the counts. Every wait is also counted by kind
+(`MemoryWaitTable`: the waiting list's pipeline and queue, the wait's flags, whether the cell is in the game's image or
+in a record, and how it ended: met at submission, its writer submitted before or after the waiting list and by which
+thread, met with no writer list known, released unmet, not waited for); the sample line has the totals by outcome and
+the device's Dispose the 24 most frequent kinds. A wait's flags name the engine of the console's command processor it
+holds (0 the draw engine; 1, which the game passes, and 2 the engines that fetch indirect arguments and index data and
+stage root data): they are kept with the wait (`ListMemoryWaits.Flags`).
 
 **Indirect-argument clamp (`IndirectClamp`).** Before an ExecuteIndirect with a one-argument signature (all five of
 the game's: draw, indexed draw, dispatch, the X dispatch 0x69 and mesh dispatch), a compute program of ours (HLSL
