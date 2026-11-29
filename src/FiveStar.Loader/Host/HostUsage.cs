@@ -212,6 +212,8 @@ internal static class HostUsage
           --retire-waits-all-queues  a submission holding the game's retire write waits for every other queue
           --serialize-queues     every submission waits for every other queue's submitted work (cross-queue ordering test)
           --keep-waits-at-present  a present does not release the queues' pending memory waits (the 250 ms throttle still does)
+          --present-wait-idle <ms>  memory waits held past a present go once no list was submitted this long (20)
+          --log-file-reads <text,...>  the sample line counts the DirectStorage requests of files whose path holds a text
           --no-window-guard      programs' stores and atomics through 32-bit pointers reach the descriptor window (by
                                  default they are dropped and counted per program at each captured present)
           --buffer-records-heap-index  buffer descriptor records hold the desktop heap index where the console has the
@@ -253,7 +255,8 @@ internal static class HostUsage
                                  textures made in that shape, up to 8): DirectStorage writes and pages mapped
                                  (and whether the texture there takes them), GPU copies into it with what they
                                  read (a buffer's footprint and bytes, a texture and its state), and every 300
-                                 presents its bytes as BC1 magenta, zero and other blocks
+                                 presents its bytes as BC1 magenta, zero and other blocks; texture:WxH:format:drop
+                                 also leaves the game's region copies into those textures out
           --memory-census <file>  who reads and writes each 64 KiB block of game memory, written to <file> every
                                  30 s and at the end (fivestar memory census <file> prints it; docs/physical-memory.md)
           --memory-census-guards <n>  with it, one mapped XMem page in n is guarded at a time to see CPU reads and

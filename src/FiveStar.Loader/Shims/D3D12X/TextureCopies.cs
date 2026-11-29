@@ -88,9 +88,9 @@ internal static unsafe class TextureCopies
                 return;
             }
 
-            if (AddressWatch.Enabled)
+            if (AddressWatch.Enabled && AddressWatch.CopiedRegion(D3D12X.Objects, D3D12X.Textures, destination, x, y, z, source, box))
             {
-                AddressWatch.CopiedRegion(D3D12X.Objects, D3D12X.Textures, destination, x, y, z, source, box);
+                return;
             }
 
             var to = *destination;

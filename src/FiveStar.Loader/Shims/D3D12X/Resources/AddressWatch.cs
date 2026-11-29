@@ -32,6 +32,7 @@ internal static unsafe class AddressWatch
     private const string HexPrefix = "0x";
     private const string TexturePrefix = "texture";
     private const int TextureParts = 3;
+    private const string DropWord = "drop";
     private const int FormatPart = 2;
 
     /// <summary>D3D12_PLACED_SUBRESOURCE_FOOTPRINT within a copy location: format, width, height, then (past depth) row pitch.</summary>
@@ -56,6 +57,12 @@ internal static unsafe class AddressWatch
 
     public static bool Enabled => Volatile.Read(ref _ranges).Length != 0;
 
+    /// <summary>
+    /// <c>texture:WxH:format:drop</c>: the game's copies into the watched textures are logged and left out, so whatever
+    /// samples them shows what they hold without those copies (the yard's magenta lines and the ped decoration atlas).
+    /// </summary>
+    public static bool DropCopies { get; set; }
+
     /// <summary>A texture's shape the watch takes the ranges of as they are made (<c>texture:WxH:format</c>); null for none.</summary>
     public static (uint Width, uint Height, int Format)? Shape { get; set; }
 
@@ -68,8 +75,9 @@ internal static unsafe class AddressWatch
     {
         var parts = text.Split(':');
 
-        if (parts[0] == TexturePrefix && parts.Length == TextureParts)
+        if (parts[0] == TexturePrefix && (parts.Length == TextureParts || (parts.Length == TextureParts + 1 && parts[TextureParts] == DropWord)))
         {
+            DropCopies = parts.Length > TextureParts;
             var size = parts[1].Split('x');
             Shape = (uint.Parse(size[0], CultureInfo.InvariantCulture), uint.Parse(size[1], CultureInfo.InvariantCulture), int.Parse(parts[FormatPart], CultureInfo.InvariantCulture));
 
@@ -159,15 +167,16 @@ internal static unsafe class AddressWatch
 
     /// <summary>
     /// A CopyTextureRegionX (slot 85) into the texture at the watched address, before its sides are unwrapped: where it
-    /// lands and what it reads (a buffer's footprint and the blocks of its bytes, or a texture and its state).
+    /// lands and what it reads (a buffer's footprint and the blocks of its bytes, or a texture and its state). True when
+    /// the copy is to be left out (<see cref="DropCopies"/>).
     /// </summary>
-    public static void CopiedRegion(XboxObjects objects, GpuTextures textures, TextureCopyLocation* destination, uint x, uint y, uint z, TextureCopyLocation* source, CopyBox* box)
+    public static bool CopiedRegion(XboxObjects objects, GpuTextures textures, TextureCopyLocation* destination, uint x, uint y, uint z, TextureCopyLocation* source, CopyBox* box)
     {
         int index = Watched(objects, destination->Resource);
 
         if (index < 0)
         {
-            return;
+            return false;
         }
 
         string region = string.Empty;
@@ -178,7 +187,16 @@ internal static unsafe class AddressWatch
         }
 
         var range = Volatile.Read(ref _ranges)[index];
-        Note($"a GPU copy into range {index} at ({x},{y},{z}) subresource {destination->Subresource}{region}, from {Origin(objects, textures, source)}", range.Address, range.Bytes);
+        string dropped = string.Empty;
+
+        if (DropCopies)
+        {
+            dropped = " (left out)";
+        }
+
+        Note($"a GPU copy into range {index} at ({x},{y},{z}) subresource {destination->Subresource}{region}, from {Origin(objects, textures, source)}{dropped}", range.Address, range.Bytes);
+
+        return DropCopies;
     }
 
     /// <summary>A CopyResourceX (slot 86) into the texture at a watched address, as <see cref="CopiedRegion"/>.</summary>

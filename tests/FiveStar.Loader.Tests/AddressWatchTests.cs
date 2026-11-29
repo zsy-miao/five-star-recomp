@@ -23,4 +23,23 @@ public sealed unsafe class AddressWatchTests
             Assert.Equal(1, other);
         }
     }
+
+    [Fact]
+    public void A_texture_shape_ending_in_drop_leaves_the_copies_into_those_textures_out()
+    {
+        try
+        {
+            AddressWatch.Configure("texture:5808x5808:71:drop");
+            Assert.Equal((5808u, 5808u, 71), AddressWatch.Shape);
+            Assert.True(AddressWatch.DropCopies);
+
+            AddressWatch.Configure("texture:5808x5808:71");
+            Assert.False(AddressWatch.DropCopies);
+        }
+        finally
+        {
+            AddressWatch.Shape = null;
+            AddressWatch.DropCopies = false;
+        }
+    }
 }
