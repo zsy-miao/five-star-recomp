@@ -308,23 +308,23 @@ One line per option; the page in the last column has the mechanism. `fivestar-lo
 
 | Option | Default | Does | Page |
 |---|---|---|---|
-| `--sample-threads <s>`, `--profile-threads`, `--cpu-sample <ms>[:<s>]`, `--profile-managed <start>[:<s>]` | off | call counts and stacks; where CPU time goes | [debugging](debugging.md#option-details) |
+| `--sample-threads <s>`, `--profile-threads`, `--cpu-sample <ms>[:<s>]`, `--profile-managed <start>[:<s>]` | off | call counts and stacks; where CPU time goes | [debugging](debugging.md#which-option-for-which-question) |
 | `--trace-system`, `--trace-module <dll>` | off | the call trace also records System32 or a mapped image | [debugging](debugging.md) |
-| `--frame-log <n>`, `--gpu-timings`, `--gpu-timings-pipelines` | off | the CPU and GPU side of frames | [debugging](debugging.md#option-details) |
+| `--frame-log <n>`, `--gpu-timings`, `--gpu-timings-pipelines` | off | the CPU and GPU side of frames | [debugging](debugging.md#which-option-for-which-question) |
 | `--d3d12-debug`, `--d3d12-gpu-validation`, `--d3d12-dred` | off | the D3D12 debug layer, GPU validation, DRED | [debugging](debugging.md) |
 | `--aftermath [dir]` with `-dll`, `-markers`, `-resources`, `-shader-info`, `-selftest` | off | Nsight Aftermath GPU crash dumps | [debugging](debugging.md#aftermath) |
-| `--d3d12-breadcrumbs`, `--d3dkmt-watch`, `--d3d12-trace-queues`, `--d3d12-skip <i:n,...>` | off | name the work a stalled queue hangs in; who removes the device; bisect slots | [debugging](debugging.md#option-details) |
+| `--d3d12-breadcrumbs`, `--d3dkmt-watch`, `--d3d12-trace-queues`, `--d3d12-skip <i:n,...>` | off | name the work a stalled queue hangs in; who removes the device; bisect slots | [debugging](debugging.md#which-option-for-which-question) |
 | `--capture-dir <dir>`, `--capture-presents <n,...>`, `--script-capture-run <n>` | none; 60,300,900,1500; 1 | presents read back as PNG | [debugging](debugging.md) |
-| `--dump-frame <n\|world[+n]\|Ns>` with `-dir`, `-max`, `-filter`, `-min-width` | off | every pass's targets of one frame as PNGs | [debugging](debugging.md#option-details) |
-| `--pix-capture <n,...>`, `--pix-capture-dir <dir>` | off | PIX GPU captures of chosen presents | [debugging](debugging.md#option-details) |
-| `--capture-dispatch <t>[@n\|@pN[:n]]`, `--capture-dispatch-dir <dir>` | off | captures one compute dispatch for `fivestar shader replay` | [debugging](debugging.md#option-details) |
+| `--dump-frame <n\|world[+n]\|Ns>` with `-dir`, `-max`, `-filter`, `-min-width` | off | every pass's targets of one frame as PNGs | [debugging](debugging.md#which-option-for-which-question) |
+| `--pix-capture <n,...>`, `--pix-capture-dir <dir>` | off | PIX GPU captures of chosen presents | [debugging](debugging.md#which-option-for-which-question) |
+| `--capture-dispatch <t>[@n\|@pN[:n]]`, `--capture-dispatch-dir <dir>` | off | captures one compute dispatch for `fivestar shader replay` | [debugging](debugging.md#which-option-for-which-question) |
 | `--d3d12-trace-draws` with `--d3d12-trace-pipeline`, `--d3d12-probe-traced`, `--d3d12-trace-records`, `--d3d12-describe-views`, `--log-draws`, `--census-passes` | off | the draw trace: what draws bind and what their targets hold | [D3D12.X shim](d3d12x-shim.md) |
-| `--d3d12-watch-target WxH:format`, `--d3d12-watch-limit <n>`, `--d3d12-watch-rendered` | off | reads a target back after every pass that writes it | [debugging](debugging.md#option-details) |
+| `--d3d12-watch-target WxH:format`, `--d3d12-watch-limit <n>`, `--d3d12-watch-rendered` | off | reads a target back after every pass that writes it | [debugging](debugging.md#which-option-for-which-question) |
 | `--log-skips <name,...>` | off | logs each first use and skipped draw of named stand-ins | [pipelines](d3d12x-pipelines.md#stand-ins) |
-| `--probe-pipeline <text>` | off | programs made with probe code that reports what they compute | [debugging](debugging.md#option-details) |
-| `--d3d12-nan-scan <t>`, `--d3d12-nan-scan-dwords <o>:<n>` | off | finds draw inputs holding NaN or Inf | [debugging](debugging.md#option-details) |
-| `--trace-views <t>`, `--trace-exposure <n>`, `--texture-state-dump <file>@<present>` | off | what table records resolve to; the exposure values; texture states | [debugging](debugging.md#option-details) |
-| `--snapshot-self-check <n>[,<text>...]`, `--check-view-liveness`, `--check-null-addresses` | off | compare the loader's copies of title data with title memory; check bound views and addresses | [debugging](debugging.md#option-details) |
+| `--probe-pipeline <text>` | off | programs made with probe code that reports what they compute | [debugging](debugging.md#which-option-for-which-question) |
+| `--d3d12-nan-scan <t>`, `--d3d12-nan-scan-dwords <o>:<n>` | off | finds draw inputs holding NaN or Inf | [debugging](debugging.md#which-option-for-which-question) |
+| `--trace-views <t>`, `--trace-exposure <n>`, `--texture-state-dump <file>@<present>` | off | what table records resolve to; the exposure values; texture states | [debugging](debugging.md#which-option-for-which-question) |
+| `--snapshot-self-check <n>[,<text>...]`, `--check-view-liveness`, `--check-null-addresses` | off | compare the loader's copies of title data with title memory; check bound views and addresses | [debugging](debugging.md#which-option-for-which-question) |
 | `--watch-address <hex>[:bytes]\|texture:WxH:format` | off | logs what reaches a console range or the textures of a shape | [GPU resources](gpu-resources.md) |
 | `--watch-transient`, `--trace-pool-stores` | off | follow the game's transient-memory pool; trace programs' stores into it | [debugging](debugging.md#transient-pool-watch) |
 | `--watch-hang`, `--watch-movies`, `--watch-decorations`, `--log-file-reads <text,...>` | off | follow the game's hang watchdog, Bink movies, decoration atlas and file reads | [debugging](debugging.md#hang-watchdog) |
