@@ -80,6 +80,8 @@ internal static unsafe class AcceptedHintSlots
     {
         try
         {
+            QuadSampleMasks.Set(self, mask);
+
             if (mask != ulong.MaxValue)
             {
                 Unhonoured("a quad sample mask", mask);

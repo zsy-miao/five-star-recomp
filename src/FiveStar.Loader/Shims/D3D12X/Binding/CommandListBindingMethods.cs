@@ -1142,10 +1142,11 @@ internal static unsafe class CommandListBindingMethods
         return true;
     }
 
-    /// <summary>A new recording: the last one's user-data blocks and upload pieces are free once its last submission has finished.</summary>
+    /// <summary>A new recording: the last one's user-data blocks and upload pieces are free once its last submission has finished, and its quad mask is gone.</summary>
     [HotPath]
     private static void ReleaseOwned(XboxObject* self)
     {
+        *ListQuadMask.Of(self) = default;
         Bindings.Ring?.Release(self);
         ShimContext.Runtime.D3D12X.Uploads.Release(self);
     }
@@ -1518,6 +1519,10 @@ internal static unsafe class CommandListBindingMethods
             TargetClears.Drew(self->Inner, pipeline);
         }
 
+        if (!compute)
+        {
+            QuadSampleMasks.Drew(self, pipeline);
+        }
 
         // Every table the programs read, also one a bind mirrored whole (the tiled lighting's material-mask pass binds
         // its depth twins' UAVs in a table of 8 records).
