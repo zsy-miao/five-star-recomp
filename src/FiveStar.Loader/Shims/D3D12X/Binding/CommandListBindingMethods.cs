@@ -327,6 +327,11 @@ internal static unsafe class CommandListBindingMethods
             ViewLiveness.Check(self, compute);
         }
 
+        if (SubmissionMirror.Enabled)
+        {
+            SubmissionMirror.Work(self, compute);
+        }
+
         if (SnapshotSelfCheck.Enabled)
         {
             SnapshotSelfCheck.Work(self, compute);
@@ -1056,6 +1061,11 @@ internal static unsafe class CommandListBindingMethods
         if (SnapshotSelfCheck.Enabled)
         {
             SnapshotSelfCheck.Reset(self);
+        }
+
+        if (SubmissionMirror.Enabled)
+        {
+            SubmissionMirror.Reset(self);
         }
 
         if (DepthTwinSides.Any)

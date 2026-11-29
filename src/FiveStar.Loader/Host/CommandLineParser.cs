@@ -764,6 +764,10 @@ internal sealed class CommandLineParser
                 return SetViewLiveness();
             case "--snapshot-self-check":
                 return SetSnapshotSelfCheck();
+            case "--mirror-at-submission":
+                _options.MirrorAtSubmission = true;
+
+                return true;
             case "--indirect-work-budget":
                 _options.IndirectWorkBudget = uint.TryParse(Next(), NumberStyles.None, CultureInfo.InvariantCulture, out uint budget) && budget >= 1 ? budget : throw new CommandLineException("--indirect-work-budget takes a count of work items from 1 to 4294967295");
 

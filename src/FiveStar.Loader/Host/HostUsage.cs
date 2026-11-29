@@ -189,6 +189,8 @@ internal static class HostUsage
                                  stretch between barriers after writes (a job table filled while recording)
           --no-indirect-batch    with --indirect-gather: a clamp pass for each ExecuteIndirect not gathered, as before
           --check-view-liveness  before each draw and dispatch, check the bound tables' views: released resources, wrong kinds
+          --mirror-at-submission  a test: mirror the descriptor tables a recording's draws and dispatches read again when
+                                 it is submitted (the game fills some after recording the work that reads them)
           --indirect-work-budget <n>  work items the clamped indirect records of one recording may ask for (a vertex
                                  instance 1, a compute group 64, a mesh group 128; default 134217728): records past
                                  it run empty

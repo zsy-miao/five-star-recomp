@@ -72,6 +72,34 @@ public sealed unsafe class SnapshotSelfCheckTests
     }
 
     [Fact]
+    public void With_mirror_at_submission_a_record_written_after_the_work_reaches_the_window()
+    {
+        using var test = TestRuntime.Create();
+        SubmissionMirror.Enabled = true;
+
+        try
+        {
+            var device = new XboxDevice(test);
+            var (heap, cpu, gpu, increment) = ViewHeap(device);
+            var list = BoundList(device, heap, gpu);
+            var views = test.Runtime.D3D12X.DescriptorHeaps.Views!;
+
+            // The game records a dispatch and fills record 1 of its table afterwards, as the console allows.
+            SubmissionMirror.Work(list, compute: true);
+            uint[] buffer = [5, 0x00100000, 6, 0x1104dfac];
+            buffer.CopyTo(new Span<uint>((void*)(cpu + (nint)increment), buffer.Length));
+            Assert.Equal(1u, views.Stale(0, Views, out _));
+
+            SubmissionMirror.Submitted((nint)list);
+            Assert.Equal(0u, views.Stale(0, Views, out _));
+        }
+        finally
+        {
+            SubmissionMirror.Enabled = false;
+        }
+    }
+
+    [Fact]
     public void A_user_data_block_the_ring_wrote_over_before_submission_is_found()
     {
         using var test = TestRuntime.Create();
