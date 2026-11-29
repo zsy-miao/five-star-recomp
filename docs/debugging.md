@@ -36,7 +36,7 @@ and disposing the swap chain under the presenting thread crashed in dxgi). `--tr
 **Thread sampler.** `--sample-threads` takes a snapshot of each other thread in turn (`ThreadSnapshot`: a generated native routine
 suspends it, reads its context, copies its stack and resumes it without returning to managed code, so a garbage
 collection never waits on a suspended thread; holding it across our own P/Invokes froze a whole run once), then
-unwinds the copy through `.pdata`; the hang watch reads its fence-wait registers the same way. The routine runs on a worker and a snapshot that does not come back in 250 ms is skipped (`[sample] stack capture stuck on thread N`), its worker, handle and buffers abandoned, so the sampler and the hang watch go on (w83's stopped for good in one capture); the copy is skipped when rsp lies below the stack's committed limit (a stack the game switched to), which could fault the thread suspended.
+unwinds the copy through `.pdata`; the hang watch reads its fence-wait registers the same way. The routine runs on a worker and a snapshot that does not come back in 250 ms is skipped (`[sample] stack capture stuck on thread N`), its worker, handle and buffers abandoned, so the sampler and the hang watch go on; the copy is skipped when rsp lies below the stack's committed limit (a stack the game switched to), which could fault the thread suspended.
 The calling thread is
 never captured: suspending itself, it would never resume.
 The walk stops at the first address outside a module (JIT code). `--cpu-sample` uses the same snapshot (64 KiB of
@@ -170,7 +170,7 @@ met hundreds of them, so all five workers slept for more than 30 s. A first use 
 ready. Waits a game thread can reach inside the loader register with `BlockingWaits`, so a stack that ends in JIT
 code still names the wait (`(waiting in ... for N ms)`). This covers pipeline creation, the compile host and pipeline
 host, the program index and cache identity, present pacing (swap-chain latency, GPU frame throttle, the recorder's
-fence), XAsyncGetStatus, XTaskQueueDispatch and storage reads. w66's main thread sat in a compile-host request that
+fence), XAsyncGetStatus, XTaskQueueDispatch and storage reads. In one boot the main thread sat in a compile-host request that
 showed only as an OS wait. Entering a wait allocates nothing: each thread has one slot, and a nested wait restores the
 outer one. The stall line gives the time spent in each since the
 heartbeat last moved, over all threads (a wait still running shows in its thread's stack instead), then the totals
@@ -230,7 +230,7 @@ write time), so later loads open one file.
 
 A walk of 200,000 to 300,000 regions takes 0.4 to 1 s. `--min-free-memory <GB>` and `--max-commit <GB>` poll the machine
 every 0.25 s and end the process with a last map (exit code 5). A removed desktop device ends the process too (`DeviceLoss`, exit code 6): at the first sign (a queue fence reading
-UINT64_MAX, a present failing with a removal code, the debug layer's removal event) new submissions are dropped and, 3 s later, after the removal reports are written, the process ends. After w80's removal the game went on until commit about 106 GB; on a 16 GB machine that is a swap storm.
+UINT64_MAX, a present failing with a removal code, the debug layer's removal event) new submissions are dropped and, 3 s later, after the removal reports are written, the process ends. After one removal the game went on until commit about 106 GB; on a 16 GB machine that is a swap storm.
 
 **Story load, before the compile budget** (RTX 4090, 64 GB, programs on demand): private 17 GB at 47 s, 26 GB at 96 s,
 54 GB at 147 s, 60 GB at 165 s; the growth is anonymous memory in power-of-two regions, almost fully committed (8 GB,
@@ -272,7 +272,7 @@ space rather than keep the fragmented commit.
 | Step | What happens |
 |---|---|
 | Loader start | `GFSDK_Aftermath_EnableGpuCrashDumps` (DX; deferred shader debug info only with `--aftermath-shader-info`). The API version is found by asking 0x3ff down to 0x200 until the DLL stops answering `FAIL_VersionMismatch` |
-| Device creation | `GFSDK_Aftermath_DX12_Initialize` with flags 0 by default; `--aftermath-markers` adds markers and call stacks (0x40000001), `--aftermath-resources` resource tracking (0x2, names the resource at a page fault), `--aftermath-shader-info` shader debug info (0x8). Shader debug info and resource tracking took boot w181 from about 28 to 45 GB working set by present 937 (84,000 pipelines). The D3D12 debug layer makes it fail (`FAIL_D3DDebugLayerNotCompatible`): dumps still come, without those |
+| Device creation | `GFSDK_Aftermath_DX12_Initialize` with flags 0 by default; `--aftermath-markers` adds markers and call stacks (0x40000001), `--aftermath-resources` resource tracking (0x2, names the resource at a page fault), `--aftermath-shader-info` shader debug info (0x8). Shader debug info and resource tracking took one boot from about 28 to 45 GB working set by present 937 (84,000 pipelines). The D3D12 debug layer makes it fail (`FAIL_D3DDebugLayerNotCompatible`): dumps still come, without those |
 | Pipeline creation | each shader's `GFSDK_Aftermath_GetShaderHash` over its DXIL is noted with the pipeline |
 | GPU fault | `crash-<time>.nv-gpudmp`, `shader-<id>.nvdbg` per shader the GPU ran (with `--aftermath-shader-info`), `shaders-<time>.tsv` (hash, stage, pipeline, programs); the log gets `[aftermath] crash dump:` with the device status, the faulting GPU VA and the resource there, the active shaders named by our pipelines, and each context's last marker |
 | Device loss | at the first sign (fence, present, debug layer, texture upload), and at a fault in the process once the device is gone (the game's int3 ends the process before the 3 s): `[aftermath] at <sign>: device status, crash dump status`, the `GetPageFaultInformation` result and address, then up to 15 s waiting for the dump, and `[aftermath] crash dump status ...` with the outcome (`NotStarted`: the driver reported no GPU fault) |
@@ -286,6 +286,71 @@ buffer's address and size) and makes `GetPageFaultInformation` answer; `--afterm
 
 Open the dump in Nsight Graphics (File > Open, `.nv-gpudmp`). Add the dump folder to its shader debug info search
 paths (Tools > Options) so it finds the `.nvdbg` files; the shaders then show at the faulting instruction.
+
+## Stability report
+
+Every fault of the picture found so far had one shape: the port read or wrote title data at another time, or through
+another copy, than the console. The stability report counts each known way that can happen. A row is a count that
+stays 0 while its invariant holds; a hard row above 0 fails a boot. `StabilityReport` holds the rows and
+`StabilitySources` reads each from the counter its owner keeps, so a new counter gets its row there with one line.
+
+| # | Invariant | Rows | Hard |
+|---|---|---|---|
+| I1 | no memory wait is released unmet, dropped or timed out (a reader would run before its writer) | released unmet past a present, after the present hold, by the throttle, for a CPU block, for the present recorder, by the timeout; not waited for: unreadable, not kept | yes |
+| I2 | every copy of title data is as title memory holds it when the GPU reads it | table records, user data, ring distance, recycled descriptors (counted by `--snapshot-self-check`), constants rewritten after their view | no |
+| I3 | no indirect record is emptied by the argument clamp | emptied by the budget (hard), by a size cap (counted by `--snapshot-self-check`) | budget |
+| I4 | no title page keeps a protection the game did not ask for | guard hits without a bit, lost, refused (counted with `--texture-convert-once`) | yes |
+| I5 | every call the game makes is implemented | D3D12.X slots (hard), other stubs, each with the most called; root arguments dropped (hard), draws under a sample mask not honoured | slots, arguments |
+| I6 | no completion is visible to the game before the GPU finished the work | cpu timestamps, bottom-of-pipe writes to an unknown address, dropped | yes |
+| I7 | a resolved address names the same frame when its reader runs | remaps under buffers, held frames mapped again, cover misses, resolved elsewhere at submission (the last by `--snapshot-self-check`) | no |
+| I8 | no ring of ours is reused before the GPU passed its last reader | reused early (hard), upload allocations refused, submissions dropped unproven | reuse |
+| I9 | the work the game recorded runs | draws and dispatches skipped for a stand-in, after a skipped one of their list, writes of lost lists landed from the CPU | no |
+| I10 | the picture is still where the scene is | the frame metric of `fivestar stability` | yes |
+
+The report shows in three places:
+
+- the sample line (`--sample-threads`) has one part, `stability: I1 0 I2 - I4 0 I5 14471! I7 0 I9 470461`: per
+  invariant the sum of its rows, `-` while nothing counts them, `!` when a hard row is above 0;
+- every boot started with `--run` ends with a block, next to the line that names the called stubs, at a normal end
+  and at a timed-out or requested one:
+
+```
+[stability] I1 waits: released unmet past a present 0, after the present hold 0, by the throttle 0, ...
+[stability] I5 unbound calls: D3D12.X slots 14471 (d3d12_xs.dll!Device.X::Slot71 x14471), other stubs 0
+[stability] => FAIL: I5 D3D12.X slots 14471
+```
+
+- with `--capture-dir`, the same rows are written to `stability.json` in that folder at every sample line
+  (`"ended": false`) and at the end (`"ended": true`), so a boot that died leaves a file that says so.
+
+`--stability-gate` turns a hard row above 0 into exit code 4 for a boot that otherwise ended as asked (0 or 3).
+
+### The gate
+
+`fivestar stability <capture-dir>` turns one boot's capture folder into pass or fail. Exit code 0 needs both parts
+to pass; 1 otherwise.
+
+- **Rows.** A hard row of the folder's `stability.json` above 0 fails, and so does a file that says the boot did not
+  reach its end. A folder without the file (a boot of an older build) has its rows not checked.
+- **Frames (I10).** The `present-N.png` files are grouped into runs of consecutive presents
+  (`--script-capture-run`; a run shorter than 8 is left out). Two frames are compared in 24-pixel blocks by the mean
+  absolute difference per colour channel; a block above 12 is hot. In a run of a still scene each frame is compared
+  with the one before it, from the fifth frame on: the first readbacks of a run each wait for the presenting queue to
+  go idle, which takes the GPU's lag away and makes the picture jump once. A pair with more than 250 hot blocks (of
+  3,600 at 1920x1080) fails.
+
+| Option | Meaning |
+|---|---|
+| `--allow <I5,...>` | invariants whose hard rows are printed but do not fail: a known fault that is not fixed yet |
+| `--mask <file>` | rectangles left out of the comparison, one a line as `x y width height` in pixels, `#` starts a comment: what moves while the scene is still |
+| `--baseline <dir>` | the capture folder of an accepted boot. The runs whose scene moves are compared with the same run of that folder, frame by frame: each frame against the baseline frame at its place in the run, or the one within `--window` places (4) that differs least, since two boots do not reach a scene at the same present. A frame with more than `--max-hot-moving` hot blocks fails |
+| `--moving <n,...>` | the runs whose scene moves (1 is the first). Default: every run when there is a baseline, none without. Without a baseline a moving run is not checked |
+| `--block <n>`, `--hot <n>`, `--max-hot <n>`, `--skip <n>`, `--min-run <n>` | the block size (24), the hot threshold (12), the hot blocks a pair may have (250), the frames left out at the start of a run (4), the shortest run compared (8) |
+| `--pairs` | print every compared pair: its hot blocks and its worst block with its position |
+
+The thresholds come from three boots at the Move around prompt, where hair, cloth and the people in the yard move:
+two good ones had at most 163 hot blocks in a pair, the one with the flickering picture (a clamp fault) had more than
+250 in 24 of its 35 pairs and up to 2,190.
 
 ## Which option for which question
 

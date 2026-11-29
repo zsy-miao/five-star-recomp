@@ -116,7 +116,7 @@ A wave64 program whose group holds several console waves is pinned to 64 lanes w
 counts or ranks a wave's lanes (`vw_count`, the `v_mbcnt` rank): such a program keeps each wave's count in LDS under a
 wave number it takes from the thread index (thread / 64), so on 32-lane hardware both halves of a console wave count
 from lane 0 and store to one slot. `cascadeshadows_classify~CS_WriteRasterClassificationResults` so lost tiles from
-its lists and left an earlier frame's entries (w457: 824 of 1,643 valid tiles in no list, 61 stale entries); the
+its lists and left an earlier frame's entries (824 of 1,643 valid tiles in no list, 61 stale entries, in one boot); the
 cascade passes never wrote those tiles and they kept the clear's shadow, the blocky bands of sunlight in the prologue
 cell and yard. 11 of 2,555 compute programs take this pin (the four shadow list builders, the fire and projected-decal
 vbuffer compactions, `ShallowWaterSim~CS_AssembleComputeList`, `vfx_triangleClip~CS_CollectTriangles*`); without
@@ -142,7 +142,7 @@ that meet only at the end (an early return) are checked to the end. Of the 592 w
 leave unpinned with a wave dependence, the analysis passes 215 of the 366 with groups of one console wave (145 with
 only any-lane branches) and 101 of the 226 with larger groups. Pinning the other one-wave programs to 64 lanes (151:
 118 counting lanes or reading ballots) was tried and taken back: on an RTX 4090 their group-wave forms broke the
-strand hair and the figure in the prologue (w950; w953 with dxc; bisection w954 and w955 put it in the half that holds the strand-hair programs), so they stay unpinned until that form is understood.
+strand hair and the figure in the prologue (with either compiler; a bisection put it in the half that holds the strand-hair programs), so they stay unpinned until that form is understood.
 For a program pinned to 64 lanes, which GPUs with only 32-lane waves (NVIDIA) reject, `fivestar shader translate` also writes `<name>.w32.hlsl`/`.dxil`
 (`HlslTranslator.GroupWaveVariant`) when the thread group fits in one console wave: the group runs as the wave
 (`VW_GROUP_WAVE`), every wave operation stores to groupshared memory, passes one barrier and reads back (lane masks

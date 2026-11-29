@@ -70,9 +70,9 @@ memory limit or Ctrl+C leaves its pipelines to that pass or to a new run, which 
 
 **Modes.** The warm-up takes the boot's translation and pipeline modes from its own options, and a mode change
 leaves the cached pipelines unused: `--mesh-launch` gives mesh programs a payload (a new program-cache folder) and its
-pipelines an amplification stage (a new DXIL key). Boot w115 ran `--mesh-launch` on a cache warmed without it: 3,121
-programs were made on demand (none in w113 without it, on the same cache), ready after 58 s on average, and it skipped
-3.3 million draws and dispatches against w113's 1.4 million. Warm with the boot's exact modes before the
+pipelines an amplification stage (a new DXIL key). One boot ran `--mesh-launch` on a cache warmed without it: 3,121
+programs were made on demand (none without it, on the same cache), ready after 58 s on average, and it skipped
+3.3 million draws and dispatches against 1.4 million. Warm with the boot's exact modes before the
 first boot of a new mode:
 `fivestar-loader --warm-pipelines <shaders.rpf> --warm-used-only --shader-dir <fssm> --program-cache <dir> --pipeline-cache <dir> --mesh-launch --skip-pipelines <the boot's list> --warm-jobs 2 --min-free-memory 6 --max-commit 100 --log warm.log`
 (with `fivestar run --warm`, put the same options after `--`).
@@ -82,8 +82,8 @@ to be shared by every executable and keyed on the shaders: a pipeline loaded fro
 that cache lacks it. `--warm-load-cached` loads each pipeline the disk cache holds instead of skipping it, which warms
 that cache: its shards loaded 7 to 14 a second each, the same pipelines loaded again went at 190 a second, and 286
 pipelines warmed that way loaded in under a second each time from builds that had never run (a new executable, the
-same one with a new timestamp, two commits). Boots after a warm-up with it (w497, w498) had no pipeline built a
-minute late; w407, without it, had 929. The gain is on a cold driver cache: an RTX 5090 tester (#64) emptied it before
+same one with a new timestamp, two commits). Boots after a warm-up with it had no pipeline built a
+minute late; one without it had 929. The gain is on a cold driver cache: an RTX 5090 tester (#64) emptied it before
 each of three 8-minute boots and the warmed one had 15% lower median frame time; on an already warm driver cache the
 flag changes nothing measurable. The driver keeps little (about 35 MiB after a boot), and the warm-up builds a few
 pipelines of the used set that a given run never asks for.
@@ -102,9 +102,9 @@ record is flushed at once, so a boot that crashes keeps what it asked for; a rec
 boot opens the file. `--warm-step` and `--warm-match` apply to the journal's pipelines too.
 
 **Prebuild.** From device creation on, a boot builds every journal pipeline the disk cache lacks, in first-use
-order (`JournalPrebuild`, `--prebuild-jobs <n>` threads of below-normal priority; off by default until a boot A/B shows it helps without adding device removals: w64d ended at a commit charge of 82 of 79.4 GB with 12 compiles in flight, and testers have 16 GB machines): before, a
+order (`JournalPrebuild`, `--prebuild-jobs <n>` threads of below-normal priority; off by default until a boot A/B shows it helps without adding device removals: one run ended at a commit charge of 82 of 79.4 GB with 12 compiles in flight, and testers have 16 GB machines): before, a
 journal pipeline was queued only when the game created it, just before its first use, so the world's G-buffer
-pipelines each cost a 20 to 60 s driver compile at the cutscene (w64e took over 10 minutes to reach the world). A
+pipelines each cost a 20 to 60 s driver compile at the cutscene (over 10 minutes to reach the world). A
 prebuild never waits in the compile budget: one that may not start now is given back and tried again in a pass 30 s
 later, as is one whose programs or linked producer the boot's prefetch has not made yet; the prebuild ends after 20
 passes in a row that build nothing. The sample line counts what it built, found cached, gave back and refused. The

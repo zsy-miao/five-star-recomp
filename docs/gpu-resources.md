@@ -163,7 +163,7 @@ flowchart LR
 - **Views over memory never mapped** (`ViewCreatedUnmapped`) make textures only within `--unmapped-view-budget` (MiB,
   default 1024) of live such textures: a texture stops counting when a page under it is mapped or it is released.
   Past the budget such a view is a null descriptor (`ViewUnmappedOverBudget`). They count as over unmapped memory in
-  the summary. w110/w111b made 134k-227k of them; the placed heaps
+  the summary. Boots made 134k-227k of them; the placed heaps
   grew to 12 GB against the game's 7 GB of physical pages. The texture counters line ends with their live bytes, the
   bytes of the retired textures kept over their range, and the uploader's upload buffers (one past 32 MiB is not kept).
 - **Textures in XMem reservations** are read page by page (`GameMemorySource.Gather`, `UploadGathered`): each 64 KiB

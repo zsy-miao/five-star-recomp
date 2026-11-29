@@ -284,6 +284,7 @@ One line per option; the page in the last column has the mechanism. `fivestar-lo
 | `--trace-shadows` | off | logs each R9G9B9E5 shadow's first copies | [GPU resources](gpu-resources.md#options) |
 | `--mirror-table-records full\|<n>`, `--no-mirror-table-reach`, `--no-mirror-at-submission`, `--mirror-whole-heap` | 64, reach on, on, off | how descriptor-table records are mirrored | [D3D12.X shim](d3d12x-shim.md#option-details) |
 | `--user-data-constants`, `--typed-buffer-views`, `--no-window-guard` | off | user data as root constants; typed kept-index views; no guard on window stores | [D3D12.X shim](d3d12x-shim.md) |
+| `--address-uavs bound\|null\|off` | bound | buffer UAVs the game makes at an address (device slot 71): bound, null views, or the call does nothing | [D3D12.X shim](d3d12x-shim.md) |
 | `--indirect-gather`, `--indirect-gather-strict`, `--indirect-gather-relaxed`, `--indirect-batch`, `--no-indirect-batch`, `--indirect-work-budget <n>`, `--no-clamp-enhanced-barriers`, `--mesh-launch` | gather off | how indirect arguments are bounded before they run | [D3D12.X shim](d3d12x-shim.md#option-details) |
 | `--release-waits` with `--keep-all-waits`, `--keep-waits`, `--keep-waits-at-present`, `--present-wait-idle <ms>`; `--watch-all-waits`, `--no-split-at-waits` | waits held | memory-wait tests | [D3D12.X shim](d3d12x-shim.md#option-details) |
 | `--serialize-queues`, `--retire-waits-all-queues` | off | cross-queue ordering tests | [D3D12.X shim](d3d12x-shim.md) |
@@ -311,6 +312,7 @@ One line per option; the page in the last column has the mechanism. `fivestar-lo
 | `--sample-threads <s>`, `--profile-threads`, `--cpu-sample <ms>[:<s>]`, `--profile-managed <start>[:<s>]` | off | call counts and stacks; where CPU time goes | [debugging](debugging.md#which-option-for-which-question) |
 | `--trace-system`, `--trace-module <dll>` | off | the call trace also records System32 or a mapped image | [debugging](debugging.md) |
 | `--frame-log <n>`, `--gpu-timings`, `--gpu-timings-pipelines` | off | the CPU and GPU side of frames | [debugging](debugging.md#which-option-for-which-question) |
+| `--stability-gate` | off | exit code 4 when the boot ends with a hard row of the stability report above 0 | [debugging](debugging.md#stability-report) |
 | `--d3d12-debug`, `--d3d12-gpu-validation`, `--d3d12-dred` | off | the D3D12 debug layer, GPU validation, DRED | [debugging](debugging.md) |
 | `--aftermath [dir]` with `-dll`, `-markers`, `-resources`, `-shader-info`, `-selftest` | off | Nsight Aftermath GPU crash dumps | [debugging](debugging.md#aftermath) |
 | `--d3d12-breadcrumbs`, `--d3dkmt-watch`, `--d3d12-trace-queues`, `--d3d12-skip <i:n,...>` | off | name the work a stalled queue hangs in; who removes the device; bisect slots | [debugging](debugging.md#which-option-for-which-question) |
