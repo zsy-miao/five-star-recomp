@@ -124,6 +124,51 @@ public sealed unsafe class MemoryCensusTests
         Assert.Equal(CensusUse.CpuToGpu, CensusUses.Of(block, allocation));
     }
 
+    [Fact]
+    public void Every_page_is_guarded_once_in_a_stride_of_scans()
+    {
+        const int Stride = 16;
+        const long FirstScan = 5;
+
+        for (ulong page = Low; page < Low + (40 * 0x10000); page += 0x10000)
+        {
+            int guarded = Enumerable.Range(0, Stride).Count(scan => CensusGuards.Sampled((nint)page, FirstScan + scan, Stride));
+
+            Assert.Equal(1, guarded);
+        }
+    }
+
+    [Fact]
+    public void A_block_gets_the_home_its_class_and_use_name()
+    {
+        var combined = new CensusAllocation(0, Low, 0x200_0000, "commit", 0x20003000, 0x283, 0x2404);
+        var coherent = new CensusAllocation(1, High, 0x200_0000, "commit", 0x20003000, 0x183, 0x22004);
+        var pages = new CensusAllocation(2, High * 2, 0x200_0000, "pages", 0x20402000, 0x23, 0x2004);
+
+        Assert.Equal(CensusHome.None, CensusHomes.Of(Block(Low), combined));
+        Assert.Equal(CensusHome.VideoThroughBar, CensusHomes.Of(Block(Low, CensusCounter.CpuWrite, CensusCounter.GpuWrite), combined));
+        Assert.Equal(CensusHome.SystemInPlace, CensusHomes.Of(Block(High, CensusCounter.CpuWrite, CensusCounter.GpuRead), coherent));
+        Assert.Equal(CensusHome.VideoOnly, CensusHomes.Of(Block(High * 2, CensusCounter.GpuRead, CensusCounter.Armed), pages));
+        Assert.Equal(CensusHome.SystemInPlace, CensusHomes.Of(Block(High * 2, CensusCounter.GpuRead, CensusCounter.Armed, CensusCounter.CpuRead), pages));
+        Assert.Equal(CensusHome.DesktopTexture, CensusHomes.Of(Block(High * 2, CensusCounter.StorageWrite, CensusCounter.Textures), pages));
+
+        Assert.Equal("commit, write-combined, GPU read-write", CensusHomes.Class(combined));
+        Assert.Equal("commit, cached coherent, GPU read-write", CensusHomes.Class(coherent));
+    }
+
+    /// <summary>A block at <paramref name="address"/> with one count of each of <paramref name="counters"/>.</summary>
+    private static CensusBlock Block(ulong address, params CensusCounter[] counters)
+    {
+        var counts = new uint[CensusFile.Counters.Count];
+
+        foreach (var counter in counters)
+        {
+            counts[(int)counter] = 1;
+        }
+
+        return new CensusBlock(address, 0, counts);
+    }
+
     /// <summary>The census guards' entry code followed by <paramref name="rest"/>, in executable memory.</summary>
     private static nint Emit(byte[] rest)
     {

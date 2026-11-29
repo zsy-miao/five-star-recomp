@@ -313,7 +313,16 @@ measured on an RTX 4090 with a scratch program:
 | XMem pages at the game's address (a second view of a section whose store view is imported) | works, the GPU unaffected | none (a view) | CPU reads and writes, sampled by guards |
 
 GPU accesses are counted where the shim records them; addresses programs compute are not seen. The GPU-only alias of
-a page counts at its CPU page.
+a page counts at its CPU page. A page is guarded by its address: once in every `--memory-census-guards <n>` scans (2 s
+each), whatever else is mapped, so n = 16 guards every mapped page once in 32 s. XMemAlloc blocks of 1 MiB or more
+are ranges of the census too (`xmemalloc`), classed by the memory type in their attributes (`XMemMemoryTypes`, which
+also counts every XMemAlloc by type for the census's log line).
+
+The report also gives the bytes by the class the game declared at allocation (where the pages come from, the CPU
+cache mode, the GPU access) against the uses counted, with what the GPU wrote of each; the home each block would get
+(`CensusHomes`: write-combined memory behind the BAR whatever was counted, texture bytes in a desktop texture, memory
+only the GPU touched in video memory alone, the rest in system memory); and the blocks whose reads are unknown by
+cause.
 
 ### What the census of w481 found
 
