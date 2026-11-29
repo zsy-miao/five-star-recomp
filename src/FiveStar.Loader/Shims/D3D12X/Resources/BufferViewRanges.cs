@@ -68,6 +68,24 @@ internal static unsafe class BufferViewRanges
         return Fitted(resource->GameAddress, desktop, (byte*)description, copy, SrvFirst, SrvCount, SrvStride, ref view);
     }
 
+    /// <summary>
+    /// The desktop buffer and desc for a buffer UAV whose first element lies at console address
+    /// <paramref name="address"/> (device slot 71, a view without a resource object); 0 when no desktop buffer holds
+    /// the address or the view cannot be described in it.
+    /// </summary>
+    [HotPath]
+    public static nint UnorderedAt(ulong address, void* description, byte* copy, out void* view)
+    {
+        view = description;
+
+        if (description == null || address == 0 || ((int*)description)[1] != BufferDimension)
+        {
+            return 0;
+        }
+
+        return Fitted(address, 0, (byte*)description, copy, UavFirst, UavCount, UavStride, ref view);
+    }
+
     [HotPath]
     private static nint Fitted(ulong game, nint desktop, byte* description, byte* copy, int firstAt, int countAt, int strideAt, ref void* view)
     {

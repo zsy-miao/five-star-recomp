@@ -780,6 +780,10 @@ internal sealed class CommandLineParser
                 return SetMemoryFloor();
             case "--max-commit":
                 return SetCommitCeiling();
+            case "--address-uavs":
+                _options.AddressUavs = Next();
+
+                return true;
             case "--section-heap-budget":
                 _options.SectionHeapBudget = Gigabytes(Next());
 

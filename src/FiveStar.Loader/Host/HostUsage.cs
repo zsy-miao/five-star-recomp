@@ -240,6 +240,8 @@ internal static class HostUsage
                                  view's base address (the behaviour before; programs that build pointers from a V# break)
           --typed-buffer-views   buffer views at slots programs reach by heap index keep the game's typed or structured
                                  kind (the behaviour before); by default they are raw, as programs read them
+          --address-uavs <mode>  buffer UAVs the game makes at an address (device slot 71): bound (default), null (every
+                                 one a null view) or off (the call does nothing, the behaviour before)
           --check-null-addresses  root views, indirect argument and count buffers, bottom-of-pipe writes and buffer
                                  copies that would reach a null GPU address or read past their buffer are logged
                                  (the first 8 of each kind, with list and pipeline) and dropped

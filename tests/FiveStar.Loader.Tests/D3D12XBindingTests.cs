@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using FiveStar.Graphics.Pipelines;
+using FiveStar.Loader.Shims.D3D12X;
 using FiveStar.Loader.Shims.D3D12X.Binding;
 using FiveStar.Loader.Tests.Support;
 using FiveStar.Shaders.Compilation;
@@ -445,6 +446,67 @@ public sealed unsafe class D3D12XBindingTests
         Assert.True(test.Runtime.D3D12X.MemoryViews.Maps((ulong)cpu, 256));
         Assert.Equal((ulong)cpu + 4, BufferRecords.Based(raw, (ulong)cpu, 1, 0, ViewKind.AddressView).Base);
         Assert.Equal(0ul, BufferRecords.Based(raw, (ulong)cpu, 1, 0, ViewKind.UnorderedAccess).Base);
+    }
+
+    /// <summary>
+    /// Device slot 71, a buffer UAV at a console address without a resource object: its record carries the address of
+    /// its first element in GPU-writable game memory, as the UAV of a buffer object there does. A view no desktop
+    /// buffer holds, one over memory the GPU may not write and one without elements are null views without an address;
+    /// a handle outside the game's heaps is left alone. Each call is counted by its outcome.
+    /// </summary>
+    [Fact]
+    public void A_UAV_made_at_a_console_address_through_slot_71_carries_the_address()
+    {
+        const uint ReserveCommitLargePages = 0x20003000;
+        const uint GpuReadWrite = 0x2404;
+        const ulong Offset = 0x10000;
+        const uint Dwords = 4;
+        const int AddressViewBytes = 64;
+        const ulong FarFromGameMemory = 0x7E00_1234_5670;
+
+        using var test = TestRuntime.Create();
+        var virtualAlloc = (delegate* unmanaged<nint, nuint, uint, ulong, uint, nint>)test.Shim("xmem.dll", "XMemVirtualAlloc");
+        ulong address = (ulong)virtualAlloc(0, 0x20000, ReserveCommitLargePages, 0x283, GpuReadWrite) + Offset;
+        ulong readOnly = (ulong)virtualAlloc(0, 0x20000, ReserveCommitLargePages, 0x283, CpuReadWrite);
+
+        var device = new XboxDevice(test);
+        var heap = ViewHeap(device, SmallHeap);
+        ulong foreign = 0;
+
+        // The desktop UAV desc, then the address at +0x28. Memory the console GPU may not write has a desktop buffer
+        // without unordered access; the last two have no elements and a handle in no heap of the game's.
+        var create = (delegate* unmanaged<nint, void*, void*, nint, void>)XboxDevice.Vtable(device.Device)[XboxAddressUnorderedViews.CreateUnorderedAccessViewAtAddressSlot];
+        byte* view = stackalloc byte[AddressViewBytes];
+        new Span<byte>(view, AddressViewBytes).Clear();
+        (ulong Address, uint Dwords, nint Handle, AddressViewOutcome Outcome)[] calls =
+        [
+            (address, Dwords, heap.Cpu + (nint)heap.Increment, AddressViewOutcome.Based),
+            (FarFromGameMemory, Dwords, heap.Cpu + (nint)(2 * heap.Increment), AddressViewOutcome.NoBuffer),
+            (readOnly, Dwords, heap.Cpu + (nint)(3 * heap.Increment), AddressViewOutcome.NotWritable),
+            (address, 0, heap.Cpu + (nint)(4 * heap.Increment), AddressViewOutcome.NoElements),
+            (address, Dwords, (nint)(&foreign), AddressViewOutcome.UnknownHeap),
+        ];
+
+        foreach (var call in calls)
+        {
+            long before = XboxAddressUnorderedViews.Count(call.Outcome);
+            *(BufferViewDescription*)view = BufferViewDescription.RawUnorderedAccess(call.Dwords);
+            *(ulong*)(view + BufferViewDescription.Size) = call.Address;
+            create(device.Device, null, view, call.Handle);
+            Assert.Equal(before + 1, XboxAddressUnorderedViews.Count(call.Outcome));
+        }
+
+        Assert.True(test.Runtime.D3D12X.GameMemory.TryFind(address, out var range));
+        var expected = BufferRecords.Based(new BufferRecord(0, Dwords * sizeof(uint), Dword | RawBounds), address, 0, range.Resource, ViewKind.UnorderedAccess);
+        Assert.Equal(address, expected.Base);
+        Assert.Equal([expected.Word1, expected.Records, expected.Word3], Fields(test, 1));
+
+        uint* records = (uint*)(test.Runtime.D3D12X.Bindings.Window.Data + DescriptorWindow.ViewBase);
+        Assert.Equal((uint)address, records[DescriptorWindow.ViewRecordBytes / sizeof(uint)]);
+        Assert.NotEqual(unchecked((uint)FarFromGameMemory), records[2 * DescriptorWindow.ViewRecordBytes / sizeof(uint)]);
+        Assert.NotEqual((uint)readOnly, records[3 * DescriptorWindow.ViewRecordBytes / sizeof(uint)]);
+        Assert.NotEqual((uint)address, records[4 * DescriptorWindow.ViewRecordBytes / sizeof(uint)]);
+        Assert.Equal(0ul, foreign);
     }
 
     [DxcFact]

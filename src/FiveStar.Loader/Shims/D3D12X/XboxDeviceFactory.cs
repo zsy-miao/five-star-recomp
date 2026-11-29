@@ -675,7 +675,7 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
         BindAddressSlots();
     }
 
-    /// <summary>Slots 61, 70 and 74, which describe memory by address (<see cref="XboxAddressDescriptors"/>).</summary>
+    /// <summary>Slots 61, 70, 71 and 74, which describe memory by address (<see cref="XboxAddressDescriptors"/>, <see cref="XboxAddressUnorderedViews"/>).</summary>
     private void BindAddressSlots()
     {
         delegate* unmanaged<XboxObject*, ResourceDescription*, AddressViewDescription*, nint, void> view = &XboxAddressDescriptors.CreateShaderResourceViewAtAddress;
@@ -685,6 +685,9 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
         BindDevice(XboxAddressDescriptors.CreateShaderResourceViewAtAddressSlot, (nint)view);
         BindDevice(XboxAddressDescriptors.CreateSamplerXSlot, (nint)sampler);
         BindDevice(RegisterGpuRangeSlot, (nint)range);
+
+        delegate* unmanaged<XboxObject*, void*, void*, nint, void> unordered = &XboxAddressUnorderedViews.CreateUnorderedAccessViewAtAddress;
+        BindDevice(XboxAddressUnorderedViews.CreateUnorderedAccessViewAtAddressSlot, (nint)unordered);
     }
 
     private void BindObjectSlots()
