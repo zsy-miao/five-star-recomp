@@ -44,6 +44,26 @@ public sealed class ParamTableTests
         Assert.Contains("param2lo : ATTRLO2;", hlsl, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Two params each holding a second register in their high halves (registers 3 and 5 have no param): the later
+    /// params and their f16 copies carry the position of the register they write, as the pixel shader numbers its
+    /// inputs and ATTRLO/ATTRHI halves. In the console's 11,400 VS/MS + PS pairs every f16-read input sits at the same
+    /// position in both signatures.
+    /// </summary>
+    [Fact]
+    public void Params_after_several_packed_registers_keep_their_register_positions()
+    {
+        var hlsl = Translate([2, 4, 6], Registers(6));
+
+        Assert.Contains("o.p0_xyzw = x.param0.xyzw;", hlsl, StringComparison.Ordinal);
+        Assert.Contains("float4 p2_xyzw : TEXCOORD2;", hlsl, StringComparison.Ordinal);
+        Assert.Contains("o.p2_xyzw = x.param1.xyzw;", hlsl, StringComparison.Ordinal);
+        Assert.Contains("float4 p4_xyzw : TEXCOORD4;", hlsl, StringComparison.Ordinal);
+        Assert.Contains("o.p4_xyzw = x.param2.xyzw;", hlsl, StringComparison.Ordinal);
+        Assert.Contains("param1lo : ATTRLO2;", hlsl, StringComparison.Ordinal);
+        Assert.Contains("param2hi : ATTRHI4;", hlsl, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Without_a_table_paramN_is_the_nth_register()
     {
@@ -73,7 +93,24 @@ public sealed class ParamTableTests
         return header;
     }
 
+    /// <summary>SV_Position (register 0), a clip distance (1), then TEXCOORD0.. in registers 2 to <paramref name="last"/>.</summary>
+    private static SignatureElement[] Registers(int last)
+    {
+        SignatureElement[] system =
+        [
+            new("SV_Position", 0, "SV_Position", "float", 0, "xyzw", 0xF, 0),
+            new("SV_ClipDistance", 0, "SV_ClipDistance", "float", 1, "xyzw", 0xF, 0),
+        ];
+
+        return [.. system, .. Enumerable.Range(2, last - 1).Select(register => new SignatureElement("TEXCOORD", register - 2, string.Empty, "float", register, "xyzw", 0xF, 0))];
+    }
+
     private static string Translate(int[]? table)
+    {
+        return Translate(table, Registers(4));
+    }
+
+    private static string Translate(int[]? table, SignatureElement[] outputs)
     {
         string[] text =
         [
@@ -87,14 +124,6 @@ public sealed class ParamTableTests
         var instructions = text.Select((line, index) => new Instruction(index * 8, 8, line)).ToList();
         var vertex = new VertexConfig { VgprComponentCount = 0, ParamExports = 3, FetchShader = false, FetchInputs = [] };
         var config = new ShaderConfig { Stage = HardwareStage.Vertex, WaveSize = 64, UserSgprs = 0, Vertex = vertex, ParamRegisters = table };
-        SignatureElement[] outputs =
-        [
-            new("SV_Position", 0, "SV_Position", "float", 0, "xyzw", 0xF, 0),
-            new("SV_ClipDistance", 0, "SV_ClipDistance", "float", 1, "xyzw", 0xF, 0),
-            new("TEXCOORD", 0, string.Empty, "float", 2, "xyzw", 0xF, 0),
-            new("TEXCOORD", 1, string.Empty, "float", 3, "xyzw", 0xF, 0),
-            new("TEXCOORD", 2, string.Empty, "float", 4, "xyzw", 0xF, 0),
-        ];
         var program = new ShaderProgram(ShaderStage.Vertex, instructions, new byte[instructions.Count * 8], new ShaderSignatures([], outputs), config, null);
 
         return HlslTranslator.Translate(program, new TranslationOptions(StructuredControlFlow: true, PinWaveSize: false, EmulateWaveSize: true)).Hlsl;
