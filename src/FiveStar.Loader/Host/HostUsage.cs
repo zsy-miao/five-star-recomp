@@ -267,7 +267,8 @@ internal static class HostUsage
                                  (and whether the texture there takes them), GPU copies into it with what they
                                  read (a buffer's footprint and bytes, a texture and its state), and every 300
                                  presents its bytes as BC1 magenta, zero and other blocks; texture:WxH:format:drop
-                                 also leaves the game's region copies into those textures out
+                                 also leaves the game's region copies into those textures out; :slots copies a tile
+                                 whose colour names its 264x264 slot instead (AtlasSlotColours)
           --memory-census <file>  who reads and writes each 64 KiB block of game memory, written to <file> every
                                  30 s and at the end (fivestar memory census <file> prints it; docs/physical-memory.md)
           --memory-census-guards <n>  with it, one mapped XMem page in n is guarded at a time to see CPU reads and

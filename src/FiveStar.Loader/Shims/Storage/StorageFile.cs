@@ -33,12 +33,26 @@ internal sealed class StorageFile : IDisposable
     private long _requests;
     private long _bytes;
 
+    /// <summary>Whether <c>--log-file-reads</c> counts this file (its first request also names the game code that made it).</summary>
+    public bool Counted { get; set; }
+
     /// <summary>A request for <paramref name="bytes"/> of this file was enqueued.</summary>
     [HotPath]
     public void Requested(uint bytes)
     {
-        Interlocked.Increment(ref _requests);
+        long count = Interlocked.Increment(ref _requests);
         Interlocked.Add(ref _bytes, bytes);
+
+        if (Counted && count == 1)
+        {
+            LogFirst(bytes);
+        }
+    }
+
+    /// <summary>The first request of a counted file, with the game code that made it.</summary>
+    private void LogFirst(uint bytes)
+    {
+        ShimContext.Log?.Info($"  [file reads] first request of {System.IO.Path.GetFileName(Path)} (0x{bytes:x} bytes) from {Diagnostics.GameCallers.Describe(ShimContext.Runtime.Images)}");
     }
 
     /// <summary>The Win32 handle, or 0 after Close.</summary>

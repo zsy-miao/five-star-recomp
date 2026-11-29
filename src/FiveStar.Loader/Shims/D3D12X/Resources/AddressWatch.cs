@@ -33,6 +33,7 @@ internal static unsafe class AddressWatch
     private const string TexturePrefix = "texture";
     private const int TextureParts = 3;
     private const string DropWord = "drop";
+    private const string SlotsWord = "slots";
     private const int FormatPart = 2;
 
     /// <summary>D3D12_PLACED_SUBRESOURCE_FOOTPRINT within a copy location: format, width, height, then (past depth) row pitch.</summary>
@@ -63,6 +64,12 @@ internal static unsafe class AddressWatch
     /// </summary>
     public static bool DropCopies { get; set; }
 
+    /// <summary>
+    /// <c>texture:WxH:format:slots</c>: each game copy into the watched textures copies a tile of one colour that names
+    /// its slot instead (<see cref="AtlasSlotColours"/>), so a draw that samples the atlas shows which slot it reads.
+    /// </summary>
+    public static bool SlotColours { get; set; }
+
     /// <summary>A texture's shape the watch takes the ranges of as they are made (<c>texture:WxH:format</c>); null for none.</summary>
     public static (uint Width, uint Height, int Format)? Shape { get; set; }
 
@@ -75,9 +82,10 @@ internal static unsafe class AddressWatch
     {
         var parts = text.Split(':');
 
-        if (parts[0] == TexturePrefix && (parts.Length == TextureParts || (parts.Length == TextureParts + 1 && parts[TextureParts] == DropWord)))
+        if (parts[0] == TexturePrefix && (parts.Length == TextureParts || (parts.Length == TextureParts + 1 && parts[TextureParts] is DropWord or SlotsWord)))
         {
-            DropCopies = parts.Length > TextureParts;
+            DropCopies = parts.Length > TextureParts && parts[TextureParts] == DropWord;
+            SlotColours = parts.Length > TextureParts && parts[TextureParts] == SlotsWord;
             var size = parts[1].Split('x');
             Shape = (uint.Parse(size[0], CultureInfo.InvariantCulture), uint.Parse(size[1], CultureInfo.InvariantCulture), int.Parse(parts[FormatPart], CultureInfo.InvariantCulture));
 
@@ -193,6 +201,16 @@ internal static unsafe class AddressWatch
         {
             dropped = " (left out)";
         }
+        else if (SlotColours)
+        {
+            dropped = $" (replaced by slot colour 0x{AtlasSlotColours.Colour(x, y):x4})";
+        }
+
+        // The first copy names the game code that records it (where to start reading the atlas's owner).
+        if (Interlocked.Read(ref _events) == 0)
+        {
+            dropped += $"; recorded from {Diagnostics.GameCallers.Describe(ShimContext.Runtime.Images)}";
+        }
 
         Note($"a GPU copy into range {index} at ({x},{y},{z}) subresource {destination->Subresource}{region}, from {Origin(objects, textures, source)}{dropped}", range.Address, range.Bytes);
 
@@ -209,6 +227,12 @@ internal static unsafe class AddressWatch
             var range = Volatile.Read(ref _ranges)[index];
             Note($"a GPU copy of the whole texture in range {index} (CopyResource), from {Origin(objects, textures, source)}", range.Address, range.Bytes);
         }
+    }
+
+    /// <summary>Whether <paramref name="resource"/> (a game wrapper) is a watched texture.</summary>
+    public static bool IsWatched(XboxObjects objects, nint resource)
+    {
+        return Watched(objects, resource) >= 0;
     }
 
     /// <summary>The watched range <paramref name="resource"/> starts, or -1.</summary>
