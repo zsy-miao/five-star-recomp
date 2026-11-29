@@ -364,7 +364,7 @@ was taken for a qword write until XCL's notes and the call arguments showed it i
 queue should wait for. The game's waits are on frame cells: a record's +0x50 cell must reach the frame number
 (0x144e39e60), which other queues write there with Write64BitValueBottomOfPipeX (0x1406c6630, 0x1407d2150). The
 desktop has no memory wait. A list records its waits (`ListMemoryWaits`; a wait on an address the same list wrote
-before is met in order and dropped, as are NEVER and ALWAYS). At submission a list with waits goes alone after the
+before with a value that meets it is met in order and dropped, as are NEVER and ALWAYS). At submission a list with waits goes alone after the
 lists before it; when a wait does not hold yet, the desktop queue waits on that queue's own fence, which a watcher
 thread signals once memory holds, or after 5 s (logged with the writer list and where it was submitted); an address
 that timed out is not waited for again. Before the shim blocks the CPU on a queue (a list submitted again while its

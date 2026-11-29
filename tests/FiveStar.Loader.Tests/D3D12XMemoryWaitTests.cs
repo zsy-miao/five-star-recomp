@@ -65,6 +65,33 @@ public sealed unsafe class D3D12XMemoryWaitTests
         }
     }
 
+    [Fact]
+    public void A_wait_after_the_lists_own_write_is_kept_when_the_value_written_does_not_meet_it()
+    {
+        var list = (XboxObject*)NativeMemory.AllocZeroed(XboxInterfaces.CommandListObjectSize);
+        var other = (XboxObject*)NativeMemory.AllocZeroed(XboxInterfaces.CommandListObjectSize);
+
+        try
+        {
+            // The list writes 5 and then waits: for 5 its own order meets the wait, for 6 another queue has to write.
+            MemoryWaitWriters.Wrote(list, Cell, 5, sizeof(ulong));
+            Assert.True(MemoryWaits.MetByOwnWrite(list, Cell, sizeof(ulong), MemoryComparison.GreaterEqual, 5, ulong.MaxValue));
+            Assert.False(MemoryWaits.MetByOwnWrite(list, Cell, sizeof(ulong), MemoryComparison.GreaterEqual, 6, ulong.MaxValue));
+            Assert.False(MemoryWaits.MetByOwnWrite(list, Cell + sizeof(ulong), sizeof(ulong), MemoryComparison.GreaterEqual, 6, ulong.MaxValue));
+
+            // A dword written does not tell what a 64-bit wait reads, nor does the cell once another list wrote it.
+            MemoryWaitWriters.Wrote(list, Cell + 0x10, 5, sizeof(uint));
+            Assert.True(MemoryWaits.MetByOwnWrite(list, Cell + 0x10, sizeof(ulong), MemoryComparison.GreaterEqual, 6, ulong.MaxValue));
+            MemoryWaitWriters.Wrote(other, Cell, 9, sizeof(ulong));
+            Assert.True(MemoryWaits.MetByOwnWrite(list, Cell, sizeof(ulong), MemoryComparison.GreaterEqual, 6, ulong.MaxValue));
+        }
+        finally
+        {
+            NativeMemory.Free(list);
+            NativeMemory.Free(other);
+        }
+    }
+
     [Theory]
     [InlineData(5, 0, false, false)]
     [InlineData(5, 19, false, false)]
