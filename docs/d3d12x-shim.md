@@ -399,8 +399,10 @@ So a present now holds the pending waits on rather than releasing them, and they
 on them: once no list was submitted for 20 ms outside the present throttle, after 250 ms past the present, when the
 present recorder is about to block, and when the throttle is about to wait for work queued behind a held wait (the
 queue's submissions are noted with each wait). The rest of the time the presenting thread submits next frame's
-writers and the waits are met; w502 still released about 5% of its held waits unmet at presents (meshlet_culling's
-`PackInstances`, `VisHair`, `InterpolateStrandStyle`), their writers recorded but not yet submitted. The
+writers and the waits are met. w502, releasing at presents, let 445 waits go unmet there (meshlet_culling's
+`PackInstances` 142, `VisHair` 116, `InterpolateStrandStyle` 40), their writers recorded but not yet submitted;
+w510 and w511, holding, met 1,207 and 1,135 past a present and released 273 and 352 once submissions stopped
+(`VisHair` 37 and 47, `PackInstances` out of the six most), with no timeout and the same present interval. The
 sample line's `memory waits:` part counts the waits released unmet by cause, those met past a present, the releases
 that kept a wait for its submitted writer, and the waiting lists' pipelines. Wait checks read memory without VirtualQuery (victory-gta6 measured
 about 8 ms per query in the game's 1.1 GB allocation): a page in a mappable reservation must be mapped, other memory
