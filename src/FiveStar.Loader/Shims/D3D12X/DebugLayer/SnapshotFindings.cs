@@ -71,7 +71,9 @@ internal static class SnapshotFindings
     {
         string found = Totals.IsEmpty ? "nothing differed" : Describe(Totals);
 
-        return string.Create(CultureInfo.InvariantCulture, $"; [self-check] {sampled} of {operations} draws, dispatches and indirect executions checked: {found}{IndirectRefusals.Summary}");
+        string ring = ShimContext.Runtime.D3D12X.DescriptorHeaps.ViewRing?.Summary ?? "no descriptor ring";
+
+        return string.Create(CultureInfo.InvariantCulture, $"; [self-check] {sampled} of {operations} draws, dispatches and indirect executions checked: {found}{IndirectRefusals.Summary}; {ring}");
     }
 
     /// <summary>Forgets everything (tests).</summary>
@@ -124,6 +126,10 @@ internal static class SnapshotFindings
             SnapshotCopy.TableRecords => "table records stale in the window at the draw",
             SnapshotCopy.RecordsPastReach => "records past the programs' reach stale at the draw",
             SnapshotCopy.RecordsAtConstant => "records at a root constant's offset stale at the draw",
+            SnapshotCopy.RecordsAtTablePointers => "records at heap offsets held in table data stale at the draw",
+            SnapshotCopy.RecordsAtTablePointersAtSubmission => "records at heap offsets held in table data stale at submission",
+            SnapshotCopy.RingSlotRecycled => "records naming a ring descriptor handed out again, at the draw",
+            SnapshotCopy.RingSlotRecycledAtSubmission => "records naming a ring descriptor handed out again, at submission",
             SnapshotCopy.TableRecordsAtSubmission => "table records stale in the window at submission",
             SnapshotCopy.RecordsPastReachAtSubmission => "records past the programs' reach stale at submission",
             SnapshotCopy.RecordsAtConstantAtSubmission => "records at a root constant's offset stale at submission",

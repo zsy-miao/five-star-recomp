@@ -30,6 +30,11 @@ public sealed unsafe class SnapshotSelfCheckTests
     private const uint Views = 64;
     private const uint Stride = 12;
     private const int FullPass = 254;
+    private const int RingAndMore = 70000;
+
+    /// <summary>The game's main view heap: large enough for the ring's pages behind the CPU-only heaps.</summary>
+    private const uint GameViews = 1245184;
+    private const int CreateShaderResourceViewSlot = 18;
     private const int GatheredCalls = 20;
 
     [Fact]
@@ -96,6 +101,44 @@ public sealed unsafe class SnapshotSelfCheckTests
         finally
         {
             SubmissionMirror.Enabled = false;
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_ring_descriptor_still_named_by_its_record_is_kept_when_the_ring_comes_round(bool pinning)
+    {
+        using var test = TestRuntime.Create();
+        DescriptorRing.Pinning = pinning;
+
+        try
+        {
+            var device = new XboxDevice(test);
+            var (_, table, _, increment) = ViewHeap(device, count: GameViews);
+            var (_, staging, _, _) = ViewHeap(device, shaderVisible: false);
+
+            nint desktop = test.Runtime.D3D12X.Objects.DesktopDevice;
+            nint buffer = DesktopCalls.CreateBuffer(desktop, new FiveStar.Loader.Shims.D3D12X.Binding.HeapProperties { Type = FiveStar.Loader.Shims.D3D12X.Binding.HeapProperties.Upload }, 256, 0, XboxDevice.GenericRead);
+            var view = BufferViewDescription.RawShaderResource(4);
+            var create = (delegate* unmanaged<nint, nint, BufferViewDescription*, nint, void>)XboxDevice.Vtable(device.Device)[CreateShaderResourceViewSlot];
+
+            // A material's view, written once into a CPU-only heap; the game copies its record into a table each frame.
+            create(device.Device, buffer, &view, staging);
+            System.Buffer.MemoryCopy((void*)staging, (void*)table, increment, increment);
+
+            // The views of 70,000 draws go through another record: more than the ring holds.
+            for (int draw = 0; draw < RingAndMore; draw++)
+            {
+                create(device.Device, buffer, &view, staging + (nint)increment);
+            }
+
+            // Without pinning the material's descriptor went to one of those views, and the table's copy names that.
+            Assert.Equal(!pinning, test.Runtime.D3D12X.DescriptorHeaps.Views!.Recycled(0, test.Runtime.D3D12X.DescriptorHeaps.ViewRing!));
+        }
+        finally
+        {
+            DescriptorRing.Pinning = false;
         }
     }
 
@@ -295,16 +338,22 @@ public sealed unsafe class SnapshotSelfCheckTests
         return (XboxObject*)list;
     }
 
-    private static (nint Heap, nint Cpu, ulong Gpu, uint Increment) ViewHeap(XboxDevice device)
+    private static (nint Heap, nint Cpu, ulong Gpu, uint Increment) ViewHeap(XboxDevice device, bool shaderVisible = true, uint count = Views)
     {
-        int* description = stackalloc int[] { 0, (int)Views, 1, 0 };
+        int flags = shaderVisible ? 1 : 0;
+        int* description = stackalloc int[] { 0, (int)count, flags, 0 };
         Guid iid = new("8efb471d-616c-4f49-90f7-127bb763fa51");
         nint heap = 0;
         Assert.Equal(0, ((delegate* unmanaged<nint, int*, Guid*, nint*, int>)XboxDevice.Vtable(device.Device)[CreateDescriptorHeapSlot])(device.Device, description, &iid, &heap));
 
         uint increment = ((delegate* unmanaged<nint, int, uint>)XboxDevice.Vtable(device.Device)[DescriptorIncrementSlot])(device.Device, 0);
         nint cpu = ((delegate* unmanaged<nint, nint>)XboxDevice.Vtable(heap)[HeapCpuStartSlot])(heap);
-        ulong gpu = (ulong)((delegate* unmanaged<nint, nint>)XboxDevice.Vtable(heap)[HeapGpuStartSlot])(heap);
+        ulong gpu = 0;
+
+        if (shaderVisible)
+        {
+            gpu = (ulong)((delegate* unmanaged<nint, nint>)XboxDevice.Vtable(heap)[HeapGpuStartSlot])(heap);
+        }
 
         return (heap, cpu, gpu, increment);
     }

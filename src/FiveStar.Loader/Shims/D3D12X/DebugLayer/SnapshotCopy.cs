@@ -19,6 +19,24 @@ internal enum SnapshotCopy
     /// <summary>Records from a root constant that holds a record's window offset (a pointer the game made itself).</summary>
     RecordsAtConstant,
 
+    /// <summary>
+    /// For the pipelines named: single records at the heap offsets that the plain data of a bound table holds (a dword
+    /// that is a record's offset in the heap; the ped pixel programs load their textures' records that way).
+    /// </summary>
+    RecordsAtTablePointers,
+
+    /// <summary><see cref="RecordsAtTablePointers"/> at the submission.</summary>
+    RecordsAtTablePointersAtSubmission,
+
+    /// <summary>
+    /// For the pipelines named: records (of a bound table, or at an offset its data holds) copied from a CPU-only heap
+    /// whose desktop descriptor the ring has handed to another view since: the program reads that other view.
+    /// </summary>
+    RingSlotRecycled,
+
+    /// <summary><see cref="RingSlotRecycled"/> at the submission.</summary>
+    RingSlotRecycledAtSubmission,
+
     /// <summary><see cref="TableRecords"/> at the submission.</summary>
     TableRecordsAtSubmission,
 

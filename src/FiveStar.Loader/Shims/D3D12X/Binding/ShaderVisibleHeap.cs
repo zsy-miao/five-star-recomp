@@ -32,6 +32,9 @@ internal sealed unsafe class ShaderVisibleHeap
 
     /// <summary>The desktop index of every record, past the V#, in records of 32 bytes (view heaps).</summary>
     private const int DesktopDword = DescriptorWindow.MirroredDesktopDword;
+
+    /// <summary>Dword 5 of a record written into a CPU-only heap: the generation of the ring descriptor it names (<see cref="DescriptorRing"/>).</summary>
+    private const int GenerationDword = 5;
     private const uint HighMask = 0xFFFF;
     private const int BaseHighShift = 32;
 
@@ -103,7 +106,7 @@ internal sealed unsafe class ShaderVisibleHeap
     [HotPath]
     public nint Destination(uint index, uint count, BufferRecord buffer)
     {
-        uint desktop = _ring is null ? DesktopIndex(index) : _ring.Next(count);
+        uint desktop = _ring is null ? DesktopIndex(index) : _ring.Next(count, this, index);
 
         if (desktop == DescriptorRemap.Unmapped)
         {
@@ -198,6 +201,88 @@ internal sealed unsafe class ShaderVisibleHeap
         }
 
         return stale;
+    }
+
+    /// <summary>
+    /// <c>--mirror-whole-heap</c>: mirrors the records among the <paramref name="count"/> from <paramref name="index"/>
+    /// that title memory holds otherwise than the window, whatever table they belong to, and returns how many. Programs
+    /// load descriptors at heap offsets they read from table data (the ped pixel programs their textures), records no
+    /// bind and no reach names. Title memory is copied page by page through <see cref="GuardedRead"/> into
+    /// <paramref name="scratch"/> (<see cref="ScratchBytes"/>): the heap's memory is not all committed.
+    /// </summary>
+    public uint MirrorCopied(uint index, uint count, byte* scratch)
+    {
+        byte* window = _window.Data;
+        uint written = 0;
+
+        if (_ring is not null || window == null || index >= Count)
+        {
+            return 0;
+        }
+
+        uint end = index + Math.Min(count, Count - index);
+        uint perCopy = ScratchBytes / Increment;
+
+        for (uint first = index; first < end; first += perCopy)
+        {
+            uint records = Math.Min(perCopy, end - first);
+
+            if (GuardedRead.TryCopy((nint)Record(first), scratch, records * Increment))
+            {
+                written += MirrorFrom(first, records, scratch, window);
+            }
+        }
+
+        return written;
+    }
+
+    /// <summary>Bytes of title memory <see cref="MirrorCopied"/> copies at a time: a page.</summary>
+    public const uint ScratchBytes = 4096;
+
+    private uint MirrorFrom(uint first, uint records, byte* copy, byte* window)
+    {
+        uint written = 0;
+
+        for (uint i = 0; i < records; i++)
+        {
+            uint* record = (uint*)(copy + (i * Increment));
+            ref UInt128 seen = ref _shadow[first + i];
+            var title = *(UInt128*)record;
+
+            if (title != seen && !(seen == NotMirrored && title == UInt128.Zero))
+            {
+                Write(first + i, record, ref seen, window);
+                written++;
+            }
+        }
+
+        return written;
+    }
+
+    /// <summary>Whether the record at <paramref name="index"/> (of a CPU-only heap, committed memory) still names desktop descriptor <paramref name="desktop"/>.</summary>
+    [HotPath]
+    public bool Names(uint index, uint desktop)
+    {
+        return index < Count && Desktop(Record(index)) == desktop;
+    }
+
+    /// <summary>
+    /// <c>--snapshot-self-check</c>: whether the record at <paramref name="index"/> is a copy of a CPU-only heap's record
+    /// whose descriptor <paramref name="ring"/> has handed out again since: it names another view now. False for a record
+    /// without a generation and one that cannot be read.
+    /// </summary>
+    public bool Recycled(uint index, DescriptorRing ring)
+    {
+        uint* record = stackalloc uint[GenerationDword + 1];
+
+        if (index >= Count || Increment <= GenerationDword * sizeof(uint) || !GuardedRead.TryCopy((nint)Record(index), record, (nuint)((GenerationDword + 1) * sizeof(uint))))
+        {
+            return false;
+        }
+
+        uint current = ring.Generation(Desktop(record));
+
+        return record[GenerationDword] != 0 && current != 0 && current != record[GenerationDword];
     }
 
     /// <summary>Dwords 0 to 3 of the record at <paramref name="index"/> as the window mirrors them; all ones for one never mirrored.</summary>
@@ -345,6 +430,12 @@ internal sealed unsafe class ShaderVisibleHeap
         if (HasDesktopDword)
         {
             record[DesktopDword] = desktop;
+        }
+
+        // A record of a CPU-only heap carries its descriptor's generation: the game copies the bytes into its tables.
+        if (_ring is not null && Increment > GenerationDword * sizeof(uint))
+        {
+            record[GenerationDword] = _ring.Generation(desktop);
         }
 
         record[StrideDword] = buffer.Word1;

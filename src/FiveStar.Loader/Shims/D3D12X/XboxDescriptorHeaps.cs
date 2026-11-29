@@ -72,6 +72,9 @@ internal sealed unsafe class XboxDescriptorHeaps
     /// <summary>The game's shader-visible view heap; null before it exists.</summary>
     public ShaderVisibleHeap? Views => _views;
 
+    /// <summary>The descriptors behind the CPU-only view heaps; null before the first such heap.</summary>
+    public DescriptorRing? ViewRing => _ring;
+
     /// <summary>The game's shader-visible sampler heap; null before it exists.</summary>
     public ShaderVisibleHeap? Samplers => _samplers;
 
@@ -207,6 +210,74 @@ internal sealed unsafe class XboxDescriptorHeaps
         {
             views.Table(index, records);
             Interlocked.Increment(ref _reachMirrors);
+        }
+    }
+
+    /// <summary>Records one call of <see cref="MirrorNext"/> looks at: the game's 1.2 million in 76 calls.</summary>
+    private const uint RollingRecords = 16384;
+
+    private readonly object _rollingGate = new();
+    private readonly byte[] _rollingScratch = GC.AllocateArray<byte>((int)ShaderVisibleHeap.ScratchBytes, pinned: true);
+    private uint _rollingNext;
+    private long _rollingPasses;
+    private long _rollingWritten;
+    private long _rollingTicks;
+
+    /// <summary><c>--mirror-whole-heap</c>: every submission mirrors the next part of the view heap (<see cref="ShaderVisibleHeap.MirrorCopied"/>).</summary>
+    public static bool WholeHeap { get; set; }
+
+    /// <summary>"; whole-heap mirror: ..." for the sample line; empty when off.</summary>
+    public string WholeHeapSummary
+    {
+        get
+        {
+            if (!WholeHeap)
+            {
+                return string.Empty;
+            }
+
+            double spent = Stopwatch.GetElapsedTime(0, Interlocked.Read(ref _rollingTicks)).TotalMilliseconds;
+
+            return $"; whole-heap mirror: {Interlocked.Read(ref _rollingPasses)} passes over the view heap in {spent:F0} ms, {Interlocked.Read(ref _rollingWritten)} records mirrored that nothing else had";
+        }
+    }
+
+    /// <summary>
+    /// Before a queue runs lists: the next <see cref="RollingRecords"/> records of the view heap are mirrored where title
+    /// memory changed, so a record a program reaches by an offset it loads (no bind and no reach covers it) is at most
+    /// one pass old. A submission on another thread that finds this one at work skips its turn.
+    /// </summary>
+    public void MirrorNext()
+    {
+        var views = _views;
+
+        if (views is null || !Monitor.TryEnter(_rollingGate))
+        {
+            return;
+        }
+
+        try
+        {
+            long started = Stopwatch.GetTimestamp();
+
+            fixed (byte* scratch = _rollingScratch)
+            {
+                _rollingWritten += views.MirrorCopied(_rollingNext, RollingRecords, scratch);
+            }
+
+            _rollingNext += RollingRecords;
+
+            if (_rollingNext >= views.Count)
+            {
+                _rollingNext = 0;
+                _rollingPasses++;
+            }
+
+            Interlocked.Add(ref _rollingTicks, Stopwatch.GetTimestamp() - started);
+        }
+        finally
+        {
+            Monitor.Exit(_rollingGate);
         }
     }
 
