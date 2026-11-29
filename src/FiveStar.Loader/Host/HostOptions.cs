@@ -489,9 +489,6 @@ internal sealed record HostOptions
     /// <summary>User data as root constants instead of the ring's root CBV (<c>--user-data-constants</c>), with programs made on demand.</summary>
     public bool UserDataConstants { get; set; }
 
-    /// <summary>Buffer descriptor records keep the desktop heap index in dword 0, not the console base (<c>--buffer-records-heap-index</c>).</summary>
-    public bool BufferRecordsHeapIndex { get; set; }
-
     /// <summary>Buffer views at heap slots programs reach by index keep the game's kind, not raw (<c>--typed-buffer-views</c>).</summary>
     public bool TypedBufferViews { get; set; }
 

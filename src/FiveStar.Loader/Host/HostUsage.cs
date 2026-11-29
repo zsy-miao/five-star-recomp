@@ -241,8 +241,6 @@ internal static class HostUsage
           --log-file-reads <text,...>  the sample line counts the DirectStorage requests of files whose path holds a text
           --no-window-guard      programs' stores and atomics through 32-bit pointers reach the descriptor window (by
                                  default they are dropped and counted per program at each captured present)
-          --buffer-records-heap-index  buffer descriptor records hold the desktop heap index where the console has the
-                                 view's base address (the behaviour before; programs that build pointers from a V# break)
           --typed-buffer-views   buffer views at slots programs reach by heap index keep the game's typed or structured
                                  kind (the behaviour before); by default they are raw, as programs read them
           --address-uavs <mode>  buffer UAVs the game makes at an address (device slot 71): bound (default), null (every

@@ -55,11 +55,11 @@ internal readonly record struct BufferRecord(uint Stride, uint Records, uint For
 
     /// <summary>
     /// The record with the console address of element <paramref name="firstElement"/> of a buffer at
-    /// <paramref name="address"/> as its base; as it is for a texture view, no address, or <c>--buffer-records-heap-index</c>.
+    /// <paramref name="address"/> as its base; as it is for a texture view or no address.
     /// </summary>
     public BufferRecord At(ulong address, ulong firstElement)
     {
-        if (address == 0 || !IsBuffer || BufferRecords.HeapIndexOnly)
+        if (address == 0 || !IsBuffer)
         {
             return this;
         }

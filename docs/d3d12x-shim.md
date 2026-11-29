@@ -548,8 +548,7 @@ flowchart LR
   130 s, UAV writes reaching memory the desktop resources did not show. The first 8 records of each reason that keep
   the heap index are logged (no console address, no map or table coverage, a UAV over another resource), with XMem or
   not and slot-127 committed or not. A record with an address keeps the desktop index in dword 4 (the shim's copies to desktop heaps); the
-  window mirror holds it in dword 4 for every record (the debug readers). `--buffer-records-heap-index` keeps the heap
-  index in every record. Views written into the game's desktop (non-title) heaps keep their fields by desktop handle
+  window mirror holds it in dword 4 for every record (the debug readers). Views written into the game's desktop (non-title) heaps keep their fields by desktop handle
   (`DesktopRecords`), and a copy from one into a title heap writes them into the copied records: before, those copies
   wrote none, and PositionOnly's per-meshlet V#s, read from such copies, came out as {heap index, 0, 0, 0}. The first
   16 copies that carry fields are logged with their game index.
