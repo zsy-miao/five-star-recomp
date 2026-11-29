@@ -166,12 +166,12 @@ internal sealed class CommandLineParser
         {
             case "--watch-transient" or "--watch-hang" or "--skip-compute-chains" or "--empty-indirect-after-skip" or "--retire-waits-all-queues" or "--serialize-queues" or "--keep-waits-at-present" or "--keep-all-waits" or "--no-split-at-waits" or "--user-data-constants" or "--typed-buffer-views" or "--check-null-addresses" or "--no-window-guard" or "--trace-pool-stores" or "--watch-pool-pages":
                 return SetWatch(option);
-            case "--watch-4g-lines":
-                return SetFourGiBLines();
             case "--present-wait-idle" or "--log-file-reads" or "--watch-decorations" or "--no-any-lane-exchange" or "--release-waits" or "--watch-all-waits":
                 return SetWaitIdleOrFileReads(option);
-            case "--watch-movies" or "--break-line-writes":
-                return SetMoviesOrLineBreaks(option);
+            case "--watch-movies":
+                _options.WatchMovies = true;
+
+                return true;
             case "--screens":
                 return SetScreensFile();
             case "--audio-capture":
@@ -1211,21 +1211,6 @@ internal sealed class CommandLineParser
         return true;
     }
 
-    /// <summary><c>--watch-movies</c> and <c>--break-line-writes</c>.</summary>
-    private bool SetMoviesOrLineBreaks(string option)
-    {
-        if (option == "--watch-movies")
-        {
-            _options.WatchMovies = true;
-        }
-        else
-        {
-            _options.BreakLineWrites = true;
-        }
-
-        return true;
-    }
-
     /// <summary><c>--present-wait-idle &lt;ms&gt;</c> or <c>--log-file-reads &lt;text,...&gt;</c>.</summary>
     private bool SetWaitIdleOrFileReads(string option)
     {
@@ -1247,23 +1232,6 @@ internal sealed class CommandLineParser
         }
 
         _options.PresentWaitIdleMilliseconds = int.TryParse(Next(), NumberStyles.None, CultureInfo.InvariantCulture, out int idle) && idle > 0 ? idle : throw new CommandLineException("--present-wait-idle takes a positive number of milliseconds");
-
-        return true;
-    }
-
-    /// <summary><c>--desktop-timers</c> or <c>--stability-gate</c>.</summary>
-    private bool SetTimersOrGate(string option)
-    {
-        _options.DesktopTimers |= option == "--desktop-timers";
-        _options.StabilityGate |= option == "--stability-gate";
-
-        return true;
-    }
-
-    /// <summary><c>--watch-4g-lines</c>.</summary>
-    private bool SetFourGiBLines()
-    {
-        _options.WatchFourGiBLines = true;
 
         return true;
     }

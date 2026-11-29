@@ -617,17 +617,12 @@ internal sealed class LoaderHost
         }
     }
 
-    /// <summary><c>--watch-pool-pages</c> and <c>--watch-4g-lines</c>.</summary>
+    /// <summary><c>--watch-pool-pages</c>.</summary>
     private void StartPageWatches()
     {
         if (_options.WatchPoolPages)
         {
             Shims.D3D12X.DebugLayer.PoolPageWatch.Start(_log);
-        }
-
-        if (_options.WatchFourGiBLines)
-        {
-            Shims.D3D12X.DebugLayer.FourGiBLineWatch.Start(_log);
         }
     }
 
@@ -685,7 +680,6 @@ internal sealed class LoaderHost
         Shims.D3D12X.Pipelines.SkippedPipelines.All = _options.NoDraws;
         Shims.D3D12X.Binding.DescriptorWindow.MinTableRecords = _options.MirrorTableRecords;
         Shims.D3D12X.Binding.TableReaches.Enabled = _options.MirrorTableReach;
-        Shims.D3D12X.DebugLayer.FourGiBLineWatch.BreakWrites = _options.BreakLineWrites;
     }
 
     private void StartMemoryWatch()

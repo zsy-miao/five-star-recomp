@@ -216,7 +216,6 @@ internal static class HostUsage
           --frame-rate <r>       30 (the console's, default), 60 or uncapped: the frame events' interval and vsync
           --watch-transient      check the game's transient-memory pool and log the first corrupted node
           --watch-pool-pages     check the game's small-block pool pages for headers its allocator did not write
-          --watch-4g-lines       log changes to the first 64 KiB after each 4 GiB line of GPU-writable game memory
           --skip-compute-chains  skip the rest of a command list's dispatches after one skipped for a stand-in
           --empty-indirect-after-skip  a command list's ExecuteIndirects after a compute dispatch skipped for a stand-in run nothing
           --retire-waits-all-queues  a submission holding the game's retire write waits for every other queue
@@ -256,9 +255,6 @@ internal static class HostUsage
           --watch-hang           log the game's main state, loading-screen flags and heartbeat, and every thread's
                                  stack while the heartbeat its hang watchdog checks stands still
           --watch-movies         log the game's Bink movies: each one's state as it changes, its frame every 5 s
-          --break-line-writes    with --watch-4g-lines: hardware write breakpoints on every thread at + 0, + 0xbf8 and
-                                 + 0x1be0 of the game's 2.2 GiB graphics heap; each CPU write there is logged with
-                                 its instruction and stack (a GPU write raises nothing)
           --d3d12-trace-draws    log what the first draws bind (pipeline, targets, vertex buffers, tables) and read
                                  their render targets back
           --d3d12-trace-pipeline <text,...>  with the draw trace, also log the draws of pipelines named with any of the
