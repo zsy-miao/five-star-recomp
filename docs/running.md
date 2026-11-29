@@ -140,11 +140,11 @@ screens, and a privacy policy and terms of service screen, before it loads story
 takes a gamepad here: A confirms, a short press too; the d-pad moves the focus. Scripted keyboard keys did nothing: Space and
 Enter left the black screen standing, Down left the legal screen's focus where it was. The keyboard-and-mouse gamepad has
 no key for A or the d-pad by default, so without a controller bind them with `--input`, for example `a Space` and
-`dpad-down Down` ([loader.md](loader.md#running-the-executable)). The photosensitivity item
+`dpad-down Down` ([input.md](input.md#input-script)). The photosensitivity item
 keeps the focus for 4 s. The two terms items are check boxes that A toggles (scrolling their text with the right
 stick, the mouse, is not required); with both checked Confirm is enabled. The first press after Next gets the focus on the legal screen can be dropped. While pipelines compile the game can miss a
 0.2 s press, and an arrow held 0.5 s or longer repeats. With the input script followed while
-running ([loader.md](loader.md#running-the-executable)) these can be answered from a second shell;
+running ([input.md](input.md#input-script)) these can be answered from a second shell;
 `-- --input-script docs/first-run.input` answers them unattended with the virtual gamepad's buttons: it taps A until the subtitles screen shows, turns
 subtitles on, taps A until the legal screen shows, then waits for each screen it needs rather than for a time. On
 the terms screen it presses A, Down, A, Down, A once each, 4 s apart (a repeated A would clear a box, and the first
@@ -202,3 +202,12 @@ on the line reads `driver background shader work off -> 0x00000000`.
 
 Saves go to the loader's default, `%LOCALAPPDATA%\FiveStar\GdkData\<TitleId>`. The default work folder is on the
 system drive; pass `--work` to put the shaders' 16 GB elsewhere.
+
+## Option details
+
+What the loader options of this page do in full; [loader.md](loader.md#running-it) lists every option in one line.
+
+| Option | Meaning |
+|---|---|
+| `--exit-when-done [n]`, `--exit-after-present <n>` | end the run as `--run-timeout` does (exit code 3, the same last lines, no hang report) once it has what it was asked for: n presents (default 30) after every one-shot capture is written (each `--capture-presents` present, each `--capture-dispatch` entry, `--dump-frame` in any form, each `--pix-capture` present, each `--input-script` `capture` and `dump` line; `RunEnd`, `CaptureCompletion`), logging `[exit-when-done] all requested captures done at present N; ending`. An entry that never fires (a dispatch that never runs) is given up 600 presents after the last present any entry was scheduled for, and the line names it; with no scheduled present only `--run-timeout` ends such a run. A script line whose time has not come holds the fallback off (it comes at a time, not a present); once started it counts as scheduled for the next present. `--exit-after-present n` ends after present n |
+| `--allow-real-input` | with `--input-script`, the real keyboard, mouse buttons and cursor reach the game beside the script. Off by default: the game sees the scripted keys alone and a cursor fixed where the real one was when the script took over (moved only by `cursor` lines), so a hand on the mouse cannot move a menu's focus; F9 hands the real keyboard and mouse back and takes them away again, and F8 (the teach key) works either way. The wheel is not read in any case |

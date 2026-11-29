@@ -165,3 +165,13 @@ f32 quotient), so the program needs `DoublePrecisionFloatShaderOps`. EXEC applie
 - Denormal handling (PC GPUs may flush f32 denormals).
 - Triangle node types 2 and 3 and return mode 0 (layout inferred).
 - A triangle_id source index of 3 (returns 0.0 here).
+
+## Option details
+
+What the loader options of this page do in full; [loader.md](loader.md#running-it) lists every option in one line.
+
+| Option | Meaning |
+|---|---|
+| `--rt-stand-ins-reach` | a held pass's stand-in writes every texture UAV in its programs' reach, as before, instead of only the records they store through; that reach holds other passes' textures, and the fill of the tiled sun-shadow traces set the cascade shadow textures fully lit ([ray-intersection.md](#without-a-built-structure)) |
+| `--rt-ambient scene[:share[:tint]]\|constant[:level]` | what stands in for the screen-probe light while its rays are held ([ray-intersection.md](#without-a-built-structure)): `scene` (default, share 1, tint 0) writes that share of the mean of the game's cached screen radiance (`tiled_lighting~CS_CacheScreenSpaceRadiance`, a 32x18 grid measured on the GPU after the pass runs; each sample bounded at 16, at least 0.02), as a grey of its luminance (tint 0) or with its colour (tint 1: in the prologue yard at sunset that turned everything tan, boot w360), so the level follows the shot; `constant` writes a grey (0.6). The sample line says which and counts the measurements (`AmbientLight`) |
+| `--no-rt-stand-ins` | held ray-tracing passes leave their outputs as they are; by default their shadow masks read fully lit (lamps' tiles no denoiser covered too, `ShadowMaskTiles`), planar reflections black and the screen-probe light a share of the scene's own light (`--rt-ambient`) ([ray-intersection.md](#without-a-built-structure)) |

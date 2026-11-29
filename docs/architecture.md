@@ -133,7 +133,8 @@ buffers, [D3D12.X shim](d3d12x-shim.md) for records, waits and submission.
 |---|---|
 | How do I get it running? | [setup](setup.md), [running](running.md) |
 | What does the executable import and need? | [exe intake](exe-intake.md), [platform](platform.md) |
-| Which loader option does what? | [loader](loader.md) |
+| Which loader option does what? | [loader](loader.md#running-it) |
+| Keyboard, gamepad, input scripts | [input](input.md) |
 | A D3D12.X slot, a record layout, a wait | [D3D12.X shim](d3d12x-shim.md) |
 | A program translates or renders wrongly | [shader translation](shader-translation.md), [shader containers](shader-containers.md), [DXIL backend](dxil-backend.md) |
 | A pipeline is slow to build or missing | [pipelines](d3d12x-pipelines.md), [pipeline cache](pipeline-cache.md) |
