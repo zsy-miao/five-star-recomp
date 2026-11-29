@@ -1219,6 +1219,15 @@ internal sealed class CommandLineParser
         return true;
     }
 
+    /// <summary><c>--desktop-timers</c> or <c>--stability-gate</c>.</summary>
+    private bool SetTimersOrGate(string option)
+    {
+        _options.DesktopTimers |= option == "--desktop-timers";
+        _options.StabilityGate |= option == "--stability-gate";
+
+        return true;
+    }
+
     /// <summary><c>--watch-transient</c>, <c>--watch-hang</c> or <c>--skip-compute-chains</c>.</summary>
     private bool SetWatch(string option)
     {
