@@ -103,6 +103,8 @@ internal static class HostComposition
         Shims.D3D12X.Binding.BufferRecords.HeapIndexOnly = options.BufferRecordsHeapIndex;
         Shims.D3D12X.Binding.RawBufferViews.Enabled = !options.TypedBufferViews;
         Shims.D3D12X.DebugLayer.NullAddressCheck.Enabled = options.CheckNullAddresses;
+        Shims.D3D12X.XboxAddressUnorderedViews.Mode = Shims.D3D12X.XboxAddressUnorderedViews.ParseMode(options.AddressUavs);
+
         Shims.D3D12X.Resources.DepthTwins.Enabled = options.DepthTwins;
 
         Shims.D3D12X.DebugLayer.TargetClears.Census = options.TargetClearCensus;

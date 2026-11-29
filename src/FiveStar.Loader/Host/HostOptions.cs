@@ -212,6 +212,9 @@ internal sealed record HostOptions
     /// <summary>With --run, end the process above this system commit (<c>--max-commit</c>); 0 for none.</summary>
     public ulong MaximumCommit { get; set; }
 
+    /// <summary>What device slot 71 does: "bound" (default), "null" or "off" (<c>--address-uavs</c>).</summary>
+    public string AddressUavs { get; set; } = "bound";
+
     /// <summary>The most bytes of heaps over the game's page sections (<c>--section-heap-budget</c>); 0 for the GPU's budget alone.</summary>
     public ulong SectionHeapBudget { get; set; }
 
