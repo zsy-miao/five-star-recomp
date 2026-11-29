@@ -589,12 +589,6 @@ internal sealed class LoaderHost
         Shims.D3D12X.DebugLayer.GpuTimings.Enable(_options.GpuTimings, _options.GpuTimingPipelines);
         Shims.D3D12X.Present.FrameLog.Every = _options.FrameLog;
 
-        if (_options.SustainedGc)
-        {
-            // Background gen 2 only; the ConserveMemory compactions (blocking) wait for low memory. Measured with --frame-log.
-            System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency;
-        }
-
         DeviceLoss.Log = _log;
         KernelGraphicsCalls.Images = _runtime.Images;
 

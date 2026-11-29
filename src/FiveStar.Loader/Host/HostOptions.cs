@@ -297,9 +297,6 @@ internal sealed record HostOptions
     /// <summary>Every how many frames the CPU frame breakdown is logged (<c>--frame-log</c>); 0 is off.</summary>
     public int FrameLog { get; set; }
 
-    /// <summary>The GC runs in SustainedLowLatency mode: no blocking full collections unless memory runs low (<c>--gc-sustained</c>).</summary>
-    public bool SustainedGc { get; set; }
-
     /// <summary>Mesh draws launched by an amplification stage of ours instead of clamped by a compute pass (<c>--mesh-launch</c>).</summary>
     public bool MeshLaunch { get; set; }
 

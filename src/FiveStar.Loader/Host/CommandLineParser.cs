@@ -970,10 +970,6 @@ internal sealed class CommandLineParser
 
                 return true;
 
-            case "--gc-sustained":
-                _options.SustainedGc = true;
-
-                return true;
             case "--frame-log":
                 _options.FrameLog = Math.Max(1, int.Parse(Next(), CultureInfo.InvariantCulture));
 

@@ -153,7 +153,6 @@ internal static class HostUsage
                                  across queues
           --frame-log <n>        every n-th frame and every slow one: the CPU side of the frame (our submit path,
                                  texture refresh, descriptor mirroring, GC pauses and collections, the present)
-          --gc-sustained         the GC in SustainedLowLatency mode: no blocking full collections unless memory is low
           --gpu-upload-heaps     the descriptor window, address map and user-data ring in GPU upload heaps (resizable
                                  BAR) where the device has them, not write-combined system memory
           --vram-twin-ceiling <presents>[,pool][,<MiB>]
