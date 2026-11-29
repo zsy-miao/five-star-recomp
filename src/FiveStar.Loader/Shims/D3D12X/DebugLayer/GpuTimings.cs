@@ -16,7 +16,9 @@ namespace FiveStar.Loader.Shims.D3D12X.DebugLayer;
 /// in one command list between render-target changes, a switch between draws and dispatches, or a change of compute
 /// pipeline (each compute program is its own pass), or a split at a memory wait (the queue's wait between the list's segments is a
 /// pass of its own, "(memory wait)"), named by its first
-/// pipeline (<see cref="PassName"/>). Each pass begins with a timestamp query and the list's Close ends the last; Close
+/// pipeline (<see cref="PassName"/>), though it holds every draw up to the next target change. <c>--gpu-timings-pipelines</c>
+/// begins a run at every pipeline change too (in blocks of <see cref="PipelineQueriesPerBlock"/>) and adds the top
+/// pipelines across all queues to the report. Each pass begins with a timestamp query and the list's Close ends the last; Close
 /// resolves the list's block of <see cref="QueriesPerBlock"/> queries into a readback buffer. Each submission queues
 /// the lists' passes with the queue fence value they end at, and a thread reads them once the fence passed (no wait
 /// on the GPU): durations are summed per queue and pass, and <see cref="Report"/> prints them per frame with the
@@ -37,6 +39,14 @@ internal static unsafe class GpuTimings
     private const int QueriesPerBlock = 256;
 
     private const int Queries = Blocks * QueriesPerBlock;
+
+    /// <summary>
+    /// Queries per recording with <c>--gpu-timings-pipelines</c>, where every pipeline change begins a pass: a G-buffer
+    /// list changes pipeline hundreds of times. The heap stays <see cref="Queries"/> long, in fewer blocks.
+    /// </summary>
+    private const int PipelineQueriesPerBlock = 1024;
+
+    private const int PipelinesShown = 15;
 
     /// <summary>ID3D12GraphicsCommandList::EndQuery and ::ResolveQueryData; ID3D12CommandQueue::GetTimestampFrequency; ID3D12Fence::GetCompletedValue (d3d12.h).</summary>
     private const int EndQuerySlot = 53;
@@ -102,6 +112,10 @@ internal static unsafe class GpuTimings
     private static long _overflowed;
     private static long _reportedPresents;
     private static int _collecting;
+    private static bool _perPipeline;
+    private static int _perBlock = QueriesPerBlock;
+    private static int _blocks = Blocks;
+    private static readonly Dictionary<string, double> PipelineMilliseconds = [];
 
     /// <summary>The name of a desktop pipeline (<see cref="QueueProgress.PipelineName"/>); replaced in tests.</summary>
     public static Func<nint, string> Name { get; set; } = QueueProgress.PipelineName;
@@ -110,9 +124,26 @@ internal static unsafe class GpuTimings
     public static bool Active => _heap is not null;
 
     /// <summary>Turns the timings on (or leaves them off) for the device created next.</summary>
-    public static void Enable(bool enabled)
+    public static void Enable(bool enabled, bool perPipeline = false)
     {
         _enabled = enabled;
+        _perPipeline = perPipeline;
+        _perBlock = perPipeline ? PipelineQueriesPerBlock : QueriesPerBlock;
+        _blocks = Queries / _perBlock;
+    }
+
+    /// <summary>What one timestamp times: a pass, or with <c>--gpu-timings-pipelines</c> a run of one pipeline's work.</summary>
+    private static string Unit
+    {
+        get
+        {
+            if (_perPipeline)
+            {
+                return "pipeline run";
+            }
+
+            return "pass";
+        }
     }
 
     /// <summary>After device creation: the query heap, the readback buffer and the collecting thread, when enabled.</summary>
@@ -138,7 +169,7 @@ internal static unsafe class GpuTimings
             new Thread(Collect) { IsBackground = true, Name = "fivestar gpu timings" }.Start();
         }
 
-        log?.Info($"  [gpu] timings on: a timestamp per pass in {Blocks} blocks of {QueriesPerBlock}, read {CollectMilliseconds} ms after their fence");
+        log?.Info($"  [gpu] timings on: a timestamp per {Unit} in {_blocks} blocks of {_perBlock}, read {CollectMilliseconds} ms after their fence");
     }
 
     /// <summary>Drops the queries and every list's state (tests: another device must not record into this heap).</summary>
@@ -156,7 +187,9 @@ internal static unsafe class GpuTimings
             Lists.Clear();
             Submitted.Clear();
             Clocks.Clear();
+
             PassMilliseconds.Clear();
+            PipelineMilliseconds.Clear();
             QueueBusy.Clear();
             Spans.Clear();
 
@@ -209,14 +242,14 @@ internal static unsafe class GpuTimings
         }
 
         // Past the block's last pass, later work extends it: its name says so (Overflow).
-        if (times.Used == QueriesPerBlock - 1)
+        if (times.Used == _perBlock - 1)
         {
             times.Overflow = true;
 
             return;
         }
 
-        EndQuery(desktop, (times.Block * QueriesPerBlock) + times.Used);
+        EndQuery(desktop, (times.Block * _perBlock) + times.Used);
         times.Pipelines[times.Used] = pipeline;
         times.Used++;
         times.Kind = kind;
@@ -238,14 +271,14 @@ internal static unsafe class GpuTimings
             return;
         }
 
-        if (times.Used == QueriesPerBlock - 1)
+        if (times.Used == _perBlock - 1)
         {
             times.Overflow = true;
 
             return;
         }
 
-        EndQuery(desktop, (times.Block * QueriesPerBlock) + times.Used);
+        EndQuery(desktop, (times.Block * _perBlock) + times.Used);
         times.Pipelines[times.Used] = MemoryWait;
         times.Used++;
         times.Kind = Waiting;
@@ -259,7 +292,7 @@ internal static unsafe class GpuTimings
     /// </summary>
     private static bool Switches(ListTimes times, int kind, nint pipeline)
     {
-        return times.Boundary || kind != times.Kind || (kind == Compute && pipeline != times.Pipelines[times.Used - 1]);
+        return times.Boundary || kind != times.Kind || ((kind == Compute || _perPipeline) && pipeline != times.Pipelines[times.Used - 1]);
     }
 
     /// <summary>At Close, before the desktop Close: the end timestamp and the resolve of the list's block.</summary>
@@ -271,7 +304,7 @@ internal static unsafe class GpuTimings
             return;
         }
 
-        int first = times.Block * QueriesPerBlock;
+        int first = times.Block * _perBlock;
         EndQuery(desktop, first + times.Used);
         var resolve = (delegate* unmanaged<nint, nint, int, uint, uint, nint, ulong, void>)ComObject.Slot(desktop, ResolveQueryDataSlot);
         resolve(desktop, _heap.NativePointer, TimestampQuery, (uint)first, (uint)times.Used + 1, _readback!.NativePointer, (ulong)first * sizeof(ulong));
@@ -335,8 +368,16 @@ internal static unsafe class GpuTimings
                 var passes = PassMilliseconds.Where(entry => entry.Key.Queue == queue).OrderByDescending(entry => entry.Value).Take(PassesShown).ToList();
                 shownPasses.UnionWith(passes.Select(entry => entry.Key.Pass));
                 string shown = string.Join(", ", passes.Select(entry => string.Create(CultureInfo.InvariantCulture, $"{entry.Key.Pass} {entry.Value / frames:F2} ms")));
-                text.Append(CultureInfo.InvariantCulture, $"{separator}queue #{queue} busy {QueueBusy[queue] / frames:F2} ms/frame ({shown})");
+                text.Append(CultureInfo.InvariantCulture, $"{separator}queue #{queue} busy {QueueBusy[queue] / frames:F2} ms/frame ({PassesLabel}: {shown})");
                 separator = "; ";
+            }
+
+            if (_perPipeline)
+            {
+                var top = PipelineMilliseconds.OrderByDescending(entry => entry.Value).Take(PipelinesShown);
+                string pipelines = string.Join(", ", top.Select(entry => string.Create(CultureInfo.InvariantCulture, $"{entry.Key} {entry.Value / frames:F2} ms")));
+                text.Append(CultureInfo.InvariantCulture, $"; top pipelines, all queues: {pipelines}");
+                PipelineMilliseconds.Clear();
             }
 
             var (busy, spanned) = Union(Spans);
@@ -348,7 +389,7 @@ internal static unsafe class GpuTimings
         }
 
         text.Append(WorkShapes.Report(frames, shownPasses, Named));
-        text.Append(CultureInfo.InvariantCulture, $"; {Interlocked.Exchange(ref _untimed, 0)} recordings without a free block, {Interlocked.Exchange(ref _stale, 0)} read after their block was reused, {Interlocked.Exchange(ref _overflowed, 0)} with more than {QueriesPerBlock - 1} passes (the last named \"{RestSuffix.Trim()}\" holds the rest)");
+        text.Append(CultureInfo.InvariantCulture, $"; {Interlocked.Exchange(ref _untimed, 0)} recordings without a free block, {Interlocked.Exchange(ref _stale, 0)} read after their block was reused, {Interlocked.Exchange(ref _overflowed, 0)} with more than {_perBlock - 1} passes (the last named \"{RestSuffix.Trim()}\" holds the rest)");
 
         return text.ToString();
     }
@@ -428,7 +469,7 @@ internal static unsafe class GpuTimings
             return;
         }
 
-        ulong* values = _values + (recording.Block * QueriesPerBlock);
+        ulong* values = _values + (recording.Block * _perBlock);
         int passes = recording.Pipelines.Length;
 
         lock (Gate)
@@ -456,12 +497,48 @@ internal static unsafe class GpuTimings
                 }
 
                 var key = (submission.Queue, pass);
-                PassMilliseconds[key] = PassMilliseconds.GetValueOrDefault(key) + Milliseconds(values[i + 1] - values[i], submission.Clock.Frequency);
+                double milliseconds = Milliseconds(values[i + 1] - values[i], submission.Clock.Frequency);
+                PassMilliseconds[key] = PassMilliseconds.GetValueOrDefault(key) + milliseconds;
+
+                if (_perPipeline)
+                {
+                    string pipeline = PipelineLabel(recording.Pipelines[i]);
+                    PipelineMilliseconds[pipeline] = PipelineMilliseconds.GetValueOrDefault(pipeline) + milliseconds;
+                }
             }
 
             QueueBusy[submission.Queue] = QueueBusy.GetValueOrDefault(submission.Queue) + Milliseconds(values[passes] - values[0], submission.Clock.Frequency);
             Spans.Add((submission.Clock.ToCpu(values[0]), submission.Clock.ToCpu(values[passes])));
         }
+    }
+
+    /// <summary>
+    /// What the per-queue list names: whole passes by their first pipeline (they hold every draw up to the next target
+    /// change, so a G-buffer pass reads as one program), or with <c>--gpu-timings-pipelines</c> runs of one pipeline,
+    /// summed by the first program's name.
+    /// </summary>
+    private static string PassesLabel
+    {
+        get
+        {
+            if (_perPipeline)
+            {
+                return "pipeline runs by first program";
+            }
+
+            return "passes (all work up to the next target change), named by their first pipeline";
+        }
+    }
+
+    /// <summary>A pipeline's label in the top-pipelines list: each program's short name (<see cref="PassName"/>), joined by " + ".</summary>
+    private static string PipelineLabel(nint pipeline)
+    {
+        if (pipeline == MemoryWait || pipeline == IndirectClampPipeline)
+        {
+            return Named(pipeline);
+        }
+
+        return string.Join(" + ", Name(pipeline).Split(" + ").Select(PassName));
     }
 
     /// <summary>A pass's name: the memory wait's and the argument clamp's own, else by its first pipeline.</summary>
@@ -492,7 +569,7 @@ internal static unsafe class GpuTimings
 
         for (int i = 0; i < TakeTries; i++)
         {
-            int block = (int)((uint)Interlocked.Increment(ref _next) % Blocks);
+            int block = (int)((uint)Interlocked.Increment(ref _next) % _blocks);
 
             if (now - Volatile.Read(ref LastUse[block]) < BusyMilliseconds && Volatile.Read(ref LastUse[block]) != 0)
             {
@@ -588,7 +665,7 @@ internal static unsafe class GpuTimings
         public bool Overflow;
         public ClosedRecording? Closed;
 
-        public nint[] Pipelines { get; } = new nint[QueriesPerBlock];
+        public nint[] Pipelines { get; } = new nint[PipelineQueriesPerBlock];
 
         /// <summary>A new recording: a new block at its first work.</summary>
         public void Start()

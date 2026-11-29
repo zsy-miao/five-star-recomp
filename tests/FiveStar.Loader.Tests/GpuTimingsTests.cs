@@ -22,6 +22,7 @@ public sealed class GpuTimingsTests
     private const nint Culling = 1;
     private const nint Lighting = 2;
     private const nint Tracing = 3;
+    private const nint Ground = 4;
 
     [Fact]
     public void A_pass_is_named_by_its_first_program_without_container_and_hash()
@@ -49,6 +50,47 @@ public sealed class GpuTimingsTests
         try
         {
             Run(gpu.Device);
+        }
+        finally
+        {
+            GpuTimings.Detach();
+            GpuTimings.Name = Shims.D3D12X.QueueProgress.PipelineName;
+        }
+    }
+
+    [WarpFact]
+    public void With_pipelines_every_pipeline_change_is_timed_and_the_top_pipelines_are_listed()
+    {
+        using var gpu = GpuDevice.CreateWarp(debugLayer: false);
+
+        try
+        {
+            GpuTimings.Detach();
+            GpuTimings.Enable(true, perPipeline: true);
+            GpuTimings.Attach(gpu.Device.NativePointer, null);
+            GpuTimings.Name = Name;
+
+            using var context = new CommandContext(gpu.Device);
+            using var queue = gpu.Device.CreateCommandQueue(new CommandQueueDescription(CommandListType.Direct));
+            using var fence = gpu.Device.CreateFence(1);
+            nint list = context.List.NativePointer;
+
+            // One pass (no target change) of two graphics pipelines in turn: three runs, two pipelines.
+            GpuTimings.Work(List, list, compute: false, Lighting);
+            GpuTimings.Work(List, list, compute: false, Ground);
+            GpuTimings.Work(List, list, compute: false, Lighting);
+            GpuTimings.BeforeClose(List, list);
+            context.ExecuteAndWait();
+
+            GpuTimings.Executed(1, queue.NativePointer, fence.NativePointer, 1, [List]);
+            GpuTimings.CollectNow();
+            string report = GpuTimings.Report(1);
+
+            Assert.Contains("(pipeline runs by first program: ", report, StringComparison.Ordinal);
+            Assert.Contains("; top pipelines, all queues: ", report, StringComparison.Ordinal);
+            Assert.Contains("PS_Light + VS_Light ", report, StringComparison.Ordinal);
+            Assert.Contains("PS_Ground + MS_VS_Ground ", report, StringComparison.Ordinal);
+            Assert.Contains("0 with more than 1023 passes", report, StringComparison.Ordinal);
         }
         finally
         {
@@ -239,6 +281,11 @@ public sealed class GpuTimingsTests
         if (pipeline == Tracing)
         {
             return "sgd1_0f2178a6_t32_sr_tracing~CS_Trace_0fd13247_Wrapped";
+        }
+
+        if (pipeline == Ground)
+        {
+            return "sgd1_051dea7f_t32_PS_Ground_48fb7423_Wrapped + sgd1_0030535f_t41_MS_VS_Ground_e74ae427_Wrapped";
         }
 
         return "sgd2_1042914b_t32_PS_Light_a4ab6e63_Wrapped + sgd2_102f2093_t32_VS_Light_a4ab6e63_Wrapped";

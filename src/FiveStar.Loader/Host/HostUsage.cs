@@ -154,6 +154,8 @@ internal static class HostUsage
           --d3d12-trace-queues   log the first queue submissions, signals and waits (cross-queue protocol)
           --d3d12-breadcrumbs    a GPU marker after every draw and dispatch: a stalled queue names the one it hangs in
           --gpu-timings          GPU time per pass and queue (timestamp queries), logged with the sample line
+          --gpu-timings-pipelines  the same with a timestamp at every pipeline change too, and the top pipelines
+                                 across queues
           --frame-log <n>        every n-th frame and every slow one: the CPU side of the frame (our submit path,
                                  texture refresh, descriptor mirroring, GC pauses and collections, the present)
           --gc-sustained         the GC in SustainedLowLatency mode: no blocking full collections unless memory is low

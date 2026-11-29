@@ -132,7 +132,7 @@ internal sealed class CommandLineParser
                 return Add(_options.D3D12Skips);
             case "--d3d12-trace-queues":
                 return SetTraceQueues();
-            case "--d3d12-breadcrumbs" or "--gpu-timings":
+            case "--d3d12-breadcrumbs" or "--gpu-timings" or "--gpu-timings-pipelines":
                 return SetBreadcrumbs(option);
             case "--d3d12-trace-draws" or "--d3d12-trace-pipeline" or "--d3d12-trace-records" or "--d3d12-describe-views" or "--d3d12-watch-target" or "--d3d12-watch-limit" or "--d3d12-watch-rendered" or "--log-draws" or "--capture-when-world" or "--d3d12-dump-targets" or "--dump-frame" or "--dump-frame-dir" or "--dump-frame-max" or "--dump-frame-filter" or "--dump-frame-min-width" or "--probe-pipeline" or "--census-passes" or "--hold-passes" or "--stub-passes" or "--watch-address" or "--log-skips":
                 return SetTraceDraws(option);
@@ -1183,9 +1183,10 @@ internal sealed class CommandLineParser
     /// <summary><c>--d3d12-breadcrumbs</c> or <c>--gpu-timings</c>.</summary>
     private bool SetBreadcrumbs(string option)
     {
-        if (option == "--gpu-timings")
+        if (option is "--gpu-timings" or "--gpu-timings-pipelines")
         {
             _options.GpuTimings = true;
+            _options.GpuTimingPipelines |= option == "--gpu-timings-pipelines";
 
             return true;
         }

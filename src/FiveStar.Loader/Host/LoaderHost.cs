@@ -572,7 +572,7 @@ internal sealed class LoaderHost
     private void EnableGpuMarkers()
     {
         GpuBreadcrumbs.Enable(_options.D3D12Breadcrumbs);
-        Shims.D3D12X.DebugLayer.GpuTimings.Enable(_options.GpuTimings);
+        Shims.D3D12X.DebugLayer.GpuTimings.Enable(_options.GpuTimings, _options.GpuTimingPipelines);
         Shims.D3D12X.Present.FrameLog.Every = _options.FrameLog;
 
         if (_options.SustainedGc)
