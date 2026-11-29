@@ -1003,13 +1003,13 @@ internal sealed unsafe class DrawTrace
         var ring = _d3d12.Bindings.Ring;
         ulong address = UserDataRing.LastAddress;
 
-        if (ring is null || address == 0)
+        if (ring is null || address == 0 || !ring.Locate(address, out nint buffer, out ulong offset))
         {
             return;
         }
 
         string label = $"user data of indirect on list 0x{(nint)list:x} (block 0x{address:x})";
-        _probes.RecordBuffer(_d3d12.Objects.DesktopDevice, list->Inner, ring.Buffer, ring.Offset(address), UserDataRing.BlockBytes, label, (nint)list, state.Resets);
+        _probes.RecordBuffer(_d3d12.Objects.DesktopDevice, list->Inner, buffer, offset, UserDataRing.BlockBytes, label, (nint)list, state.Resets);
     }
 
     private void AppendRecords(StringBuilder text, ulong address, uint records, uint stride)

@@ -1,0 +1,275 @@
+// Copyright (c) 2026 Five Star Recomp contributors.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Runtime.InteropServices;
+using FiveStar.Loader.Shims.D3D12X;
+using FiveStar.Loader.Shims.D3D12X.Binding;
+using Xunit;
+
+namespace FiveStar.Loader.Tests;
+
+/// <summary>
+/// The loader's own memory a submission reads belongs to its recording: user-data blocks, upload pieces and ring
+/// descriptors come round again only after the fence of the submission that read them, and constants copied for a
+/// view are read again at each submission.
+/// </summary>
+[Collection(CopyLifetimeState.Name)]
+public sealed unsafe class CopyLifetimeTests : IDisposable
+{
+    private const int Slots = 16;
+    private const int CompletedSlot = 8;
+    private const ulong RingGpu = 0x1000_0000;
+    private const ulong LastRun = 7;
+    private const uint Marker = 0xC0FFEE;
+    private const uint RingFirst = 100;
+    private const uint RingSize = 8;
+    private const uint Views = 4;
+    private const uint ViewBytes = 32;
+    private const ulong Source = 0x4000;
+    private const uint ConstantBytes = 64;
+    private const uint ConstantRounded = 256;
+
+    private static ulong _completed;
+
+    private readonly nint* _vtable = (nint*)NativeMemory.AllocZeroed(Slots, (nuint)sizeof(nint));
+    private readonly nint* _fence = (nint*)NativeMemory.AllocZeroed(1, (nuint)sizeof(nint));
+    private readonly List<nint> _memory = [];
+
+    public CopyLifetimeTests()
+    {
+        _vtable[CompletedSlot] = (nint)(delegate* unmanaged<nint, ulong>)&Completed;
+        *_fence = (nint)_vtable;
+        _completed = 0;
+        SubmissionEpochs.Reset();
+    }
+
+    public void Dispose()
+    {
+        foreach (nint memory in _memory)
+        {
+            NativeMemory.Free((void*)memory);
+        }
+
+        NativeMemory.Free(_fence);
+        NativeMemory.Free(_vtable);
+        SubmissionEpochs.Reset();
+    }
+
+    [Fact]
+    public void A_recording_keeps_its_user_data_while_other_recordings_come_and_go()
+    {
+        long before = UserDataRing.ReusedEarly;
+        var ring = Ring(segments: 2);
+        var kept = List();
+        var other = List();
+
+        uint* data = stackalloc uint[CommandListBindings.UserDataDwords];
+        *data = Marker;
+        ulong block = ring.Upload(kept, data, 1);
+        *data = 0;
+
+        // Other recordings, each finished before the next, take more blocks than one buffer holds.
+        for (uint i = 0; i < UserDataRing.Blocks + UserDataRing.ChunkBlocks; i++)
+        {
+            ring.Upload(other, data, 1);
+
+            if (i % UserDataRing.ChunkBlocks == 0)
+            {
+                ring.Release(other);
+            }
+        }
+
+        uint expected = Marker;
+        Assert.True(ring.Holds(block, new ReadOnlySpan<uint>(&expected, 1)));
+        Assert.Equal(before, UserDataRing.ReusedEarly);
+    }
+
+    [Fact]
+    public void User_data_blocks_come_round_only_after_the_fence_of_the_recordings_last_submission()
+    {
+        long before = UserDataRing.ReusedEarly;
+        var ring = Ring(segments: 1);
+        var first = List();
+        var second = List();
+        uint* data = stackalloc uint[CommandListBindings.UserDataDwords];
+        ulong block = ring.Upload(first, data, 1);
+
+        // The recording was submitted and its list reset while the submission is still in flight.
+        *ListSubmission.Of((nint)first) = new ListSubmission { Fence = (nint)_fence, Value = LastRun };
+        ring.Release(first);
+        var taken = new HashSet<ulong>();
+
+        for (uint i = 0; i < UserDataRing.Blocks - UserDataRing.ChunkBlocks; i++)
+        {
+            taken.Add(ring.Upload(second, data, 1));
+        }
+
+        Assert.DoesNotContain(block, taken);
+        Assert.Equal(before, UserDataRing.ReusedEarly);
+
+        // Finished: the next chunk is the first recording's.
+        _completed = LastRun;
+        Assert.Equal(block, ring.Upload(second, data, 1));
+        Assert.Equal(before, UserDataRing.ReusedEarly);
+    }
+
+    [Fact]
+    public void A_chunk_taken_before_its_fence_because_no_memory_is_left_is_counted()
+    {
+        long before = UserDataRing.ReusedEarly;
+        var ring = Ring(segments: 1);
+        var first = List();
+        var second = List();
+
+        uint* data = stackalloc uint[CommandListBindings.UserDataDwords];
+        ring.Upload(first, data, 1);
+        *ListSubmission.Of((nint)first) = new ListSubmission { Fence = (nint)_fence, Value = LastRun };
+        ring.Release(first);
+
+        for (uint i = 0; i < UserDataRing.Blocks; i++)
+        {
+            ring.Upload(second, data, 1);
+        }
+
+        Assert.Equal(before + 1, UserDataRing.ReusedEarly);
+    }
+
+    [Fact]
+    public void An_upload_piece_is_not_handed_out_again_while_its_recording_can_run()
+    {
+        nint memory = Memory((nuint)UploadArena.Capacity);
+        var arena = new UploadArena(() => memory);
+        var list = List();
+        ulong half = UploadArena.Capacity / 2;
+
+        Assert.True(arena.Allocate(list, half, 1) != null);
+        Assert.True(arena.Allocate(list, half, 1) != null);
+        Assert.True(arena.Allocate(list, half, 1) == null);
+
+        // Reset after a submission still in flight: held until its fence.
+        *ListSubmission.Of((nint)list) = new ListSubmission { Fence = (nint)_fence, Value = LastRun };
+        arena.Release(list);
+        Assert.True(arena.Allocate(list, half, 1) == null);
+
+        _completed = LastRun;
+        Assert.True(arena.Allocate(list, half, 1) == (byte*)memory);
+    }
+
+    [Fact]
+    public void A_ring_descriptor_a_submission_read_is_kept_until_that_submission_has_finished()
+    {
+        var ring = new DescriptorRing(RingFirst, RingSize);
+        nint title = Memory(RingSize * ViewBytes);
+        var owner = new ShaderVisibleHeap(title, RingSize, ViewBytes, 0, DescriptorWindow.ViewRecords(RingFirst + RingSize), null, new DescriptorWindow(new FiveStar.Loader.Diagnostics.LoaderLog(TextWriter.Null, null, false)), ring);
+        long before = DescriptorRing.ReusedEarly;
+
+        // Four views written into a CPU-only heap, whose records the game then writes over: nothing names their descriptors.
+        for (uint i = 0; i < Views; i++)
+        {
+            Assert.Equal(RingFirst + i, ring.Next(1, owner, i));
+        }
+
+        // A submission reads a table record that still names the second one.
+        ulong epoch = SubmissionEpochs.Begin();
+        ring.Touch(RingFirst + 1, epoch);
+        SubmissionEpochs.End(epoch, (nint)_fence, LastRun);
+
+        // The ring comes round and finds the records written over: recordings open now may still hold copies.
+        Assert.DoesNotContain(Sweep(ring), desktop => desktop < RingFirst + Views);
+
+        // Presents later the descriptors are free, but for the one the unfinished submission reads.
+        SubmissionEpochs.Present += DescriptorRing.HoldPresents;
+        var taken = Sweep(ring);
+        Assert.Contains(RingFirst, taken);
+        Assert.DoesNotContain(RingFirst + 1, taken);
+
+        _completed = LastRun;
+        SubmissionEpochs.End(SubmissionEpochs.Begin(), 0, 0);
+        Assert.Contains(RingFirst + 1, Sweep(ring));
+        Assert.Equal(before, DescriptorRing.ReusedEarly);
+    }
+
+    [Fact]
+    public void Constants_rewritten_after_their_view_was_made_are_read_again_at_the_submission()
+    {
+        nint memory = Memory((nuint)ConstantCopies.Capacity);
+        nint source = Memory(ConstantRounded);
+        var copies = new ConstantCopies(() => memory, (address, _) => Readable(address, source));
+        *(uint*)source = 1;
+
+        ulong copy = copies.Copy(Source, ConstantBytes, ConstantRounded, present: 1);
+        Assert.Equal(1u, *(uint*)copy);
+
+        // The game writes the constants after it made the view; a second view of them shares the copy.
+        *(uint*)source = 2;
+        copies.Refresh(present: 1);
+        Assert.Equal(2u, *(uint*)copy);
+        Assert.Equal(copy, copies.Copy(Source, ConstantBytes, ConstantRounded, present: 1));
+
+        // Long after the view, still once a present.
+        *(uint*)source = Marker;
+        copies.Refresh(present: 100);
+        Assert.Equal(Marker, *(uint*)copy);
+    }
+
+    /// <summary>Where the CPU reads console <paramref name="address"/>: <paramref name="source"/> for the test's constants, nowhere else.</summary>
+    private static nint Readable(ulong address, nint source)
+    {
+        if (address == Source)
+        {
+            return source;
+        }
+
+        return 0;
+    }
+
+    /// <summary>The descriptors the ring hands out over one lap.</summary>
+    private static List<uint> Sweep(DescriptorRing ring)
+    {
+        var taken = new List<uint>();
+
+        for (uint i = 0; i < RingSize; i++)
+        {
+            taken.Add(ring.Next(1, null, 0));
+        }
+
+        return taken;
+    }
+
+    private UserDataRing Ring(int segments)
+    {
+        int made = 0;
+
+        return new UserDataRing(() =>
+        {
+            if (made == segments)
+            {
+                return default;
+            }
+
+            ulong bytes = (ulong)UserDataRing.Blocks * UserDataRing.BlockBytes;
+
+            return new UserDataSegment(0, (byte*)Memory((nuint)bytes), RingGpu + ((ulong)made++ * bytes));
+        });
+    }
+
+    private XboxObject* List()
+    {
+        return (XboxObject*)Memory(XboxInterfaces.CommandListObjectSize);
+    }
+
+    private nint Memory(nuint bytes)
+    {
+        nint memory = (nint)NativeMemory.AllocZeroed(bytes);
+        _memory.Add(memory);
+
+        return memory;
+    }
+
+    /// <summary>ID3D12Fence::GetCompletedValue.</summary>
+    [UnmanagedCallersOnly]
+    private static ulong Completed(nint self)
+    {
+        return _completed;
+    }
+}

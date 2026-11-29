@@ -97,6 +97,8 @@ internal static unsafe class XboxQueueMethods
 
         d3d12.Residency?.Poll(objects.DesktopDevice, d3d12.Bindings.Window.WindowFlags, d3d12.Presenter.Presents);
         d3d12.PlacedResources.Addresses.Advance(d3d12.Presenter.Presents);
+        SubmissionEpochs.Present = d3d12.Presenter.Presents;
+        d3d12.ConstantCopies.Refresh(d3d12.Presenter.Presents);
         Binding.VramTwins.Tick(d3d12.Presenter.Presents);
 
         if (XboxDescriptorHeaps.WholeHeap)
@@ -167,6 +169,9 @@ internal static unsafe class XboxQueueMethods
                 size = Batch;
             }
 
+            // What the lists read of the loader's own is kept until this submission has finished (SubmissionEpochs).
+            ulong epoch = SubmissionEpochs.Begin();
+
             for (uint i = 0; i < size; i++)
             {
                 nint list = lists[first + i];
@@ -179,7 +184,7 @@ internal static unsafe class XboxQueueMethods
 
                     if (Binding.SubmissionMirror.Enabled)
                     {
-                        Binding.SubmissionMirror.Submitted(list);
+                        Binding.SubmissionMirror.Submitted(list, epoch);
                     }
 
                     if (SnapshotSelfCheck.Enabled)
@@ -189,8 +194,16 @@ internal static unsafe class XboxQueueMethods
                 }
             }
 
-            RetireWaits.BeforeExecute((XboxQueueObject*)self, lists + first, size);
-            Submit(self, lists + first, desktop, size, execute);
+            try
+            {
+                RetireWaits.BeforeExecute((XboxQueueObject*)self, lists + first, size);
+                Submit(self, lists + first, desktop, size, execute);
+            }
+            finally
+            {
+                SubmissionEpochs.End(epoch, ((XboxQueueObject*)self)->Fence, Volatile.Read(ref ((XboxQueueObject*)self)->Signaled));
+            }
+
             d3d12.DrawTrace?.Submitted(((XboxQueueObject*)self)->Number, lists + first, size);
         }
     }

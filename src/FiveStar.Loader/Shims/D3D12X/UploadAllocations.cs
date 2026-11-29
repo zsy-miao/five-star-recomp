@@ -26,7 +26,7 @@ internal static unsafe class UploadAllocations
     {
         try
         {
-            return ShimContext.Runtime.D3D12X.Uploads.Allocate(size, alignment);
+            return ShimContext.Runtime.D3D12X.Uploads.Allocate(self, size, alignment);
         }
         catch (Exception exception)
         {

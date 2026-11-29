@@ -26,7 +26,6 @@ internal static class HostComposition
         Shims.D3D12X.IndirectClamp.WorkBudget = options.IndirectWorkBudget;
         Shims.D3D12X.Binding.SubmissionMirror.Enabled = options.MirrorAtSubmission;
         Shims.D3D12X.XboxDescriptorHeaps.WholeHeap = options.MirrorWholeHeap;
-        Shims.D3D12X.Binding.DescriptorRing.Pinning = options.RingPinning;
 
         Shims.D3D12X.DebugLayer.NanScan.Filter = options.NanScan;
         Shims.D3D12X.DebugLayer.NanScan.Dwords = options.NanScanDwords;

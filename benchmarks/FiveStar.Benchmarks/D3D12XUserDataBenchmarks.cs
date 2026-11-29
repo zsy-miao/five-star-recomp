@@ -33,6 +33,9 @@ public unsafe class D3D12XUserDataBenchmarks : IDisposable
     private ID3D12RootSignature? _constantsRoot;
     private UserDataRing? _ring;
     private uint* _data;
+
+    /// <summary>A command-list wrapper's memory: the recording the ring's blocks belong to, reset before each run.</summary>
+    private readonly nint _wrapper = (nint)NativeMemory.AllocZeroed(FiveStar.Loader.Shims.D3D12X.XboxInterfaces.CommandListObjectSize);
     private nint* _vtable;
 
     /// <summary>The used dwords: a root signature of a few parameters past s8, and one of 24 SGPRs.</summary>
@@ -60,11 +63,12 @@ public unsafe class D3D12XUserDataBenchmarks : IDisposable
         nint list = _list!.NativePointer;
         var setView = (delegate* unmanaged<nint, uint, ulong, void>)_vtable[SetGraphicsRootConstantBufferViewSlot];
         _list.SetGraphicsRootSignature(_bufferRoot);
+        _ring!.Release((FiveStar.Loader.Shims.D3D12X.XboxObject*)_wrapper);
 
         for (uint i = 0; i < Flushes; i++)
         {
             _data[0] = i;
-            setView(list, BindlessRootSignature.UserDataParameter, _ring!.Upload(_data, Dwords));
+            setView(list, BindlessRootSignature.UserDataParameter, _ring!.Upload((FiveStar.Loader.Shims.D3D12X.XboxObject*)_wrapper, _data, Dwords));
         }
 
         Restart();

@@ -15,8 +15,8 @@ namespace FiveStar.Loader.Shims.D3D12X.DebugLayer;
 /// the user-data block against the list's registers, and whether root addresses and the bases of buffer view records
 /// (those that name a desktop descriptor too: the game keeps plain data in its tables as well) have a page in the
 /// address map. At the recording's submission the same again (other threads have filled their tables by then,
-/// so a record still differing is one the GPU reads stale), the user-data block against what was uploaded, how far the
-/// ring moved since the recording's first block, whether the recording ran before, and where addresses and indirect
+/// so a record still differing is one the GPU reads stale), the user-data block against what was uploaded (its blocks
+/// are the recording's own until its Reset, <see cref="UserDataRing"/>), whether the recording ran before, and where addresses and indirect
 /// arguments resolve now. Records the argument clamp ran empty are counted on the GPU (<see cref="IndirectRefusals"/>).
 /// </summary>
 internal static unsafe class SnapshotSelfCheck
@@ -41,9 +41,6 @@ internal static unsafe class SnapshotSelfCheck
 
     /// <summary>The record number of an address that is a root parameter's own, not a table record's base.</summary>
     private const uint RootAddress = uint.MaxValue;
-
-    /// <summary>The ring distance reported: half its blocks.</summary>
-    private const long FarBlocks = UserDataRing.Blocks / 2;
 
     private static readonly ConcurrentDictionary<nint, List<SnapshotSample>> Samples = new();
     private static readonly ConcurrentDictionary<nint, bool> Named = new();
@@ -195,17 +192,10 @@ internal static unsafe class SnapshotSelfCheck
         var check = ListSelfCheck.Of(self);
         var d3d12x = ShimContext.Runtime.D3D12X;
         var place = new SnapshotPlace(list, ListActivity.Of(self)->Pipeline, d3d12x.Presenter.Presents, 0);
-        var ring = d3d12x.Bindings.Ring;
 
         if (check->Runs++ != 0)
         {
             SnapshotFindings.Add(SnapshotCopy.RecordingRunAgain, place, 1);
-        }
-
-        if (ring is not null && check->FirstSequence != 0 && ring.Sequence - check->FirstSequence > FarBlocks)
-        {
-            SnapshotFindings.Add(SnapshotCopy.RingDistance, place, 1);
-            SnapshotFindings.Log(SnapshotCopy.RingDistance, place, queue->Number, $"{ring.Sequence - check->FirstSequence} blocks since the recording's first of a ring of {UserDataRing.Blocks}, run {check->Runs}");
         }
 
         if (Samples.TryGetValue(list, out var samples))
