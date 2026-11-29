@@ -79,6 +79,10 @@ flowchart LR
 
    `--translated-dir` is passed with `--translate-ahead` or `--translated`, `--dxc` when run gets it.
 
+   The loader draws with typed image views, depth twins and table reach by default; a command line that named
+   `--typed-image-views`, `--depth-twins` or `--mirror-table-records reach` no longer needs them
+   (`--no-typed-image-views`, `--no-depth-twins`, `--no-mirror-table-reach` turn each off, [loader.md](loader.md#running-it)).
+
    The console shows the loader's milestones (`==` lines, errors, faults with their address, presents); the full log
    is the file. `--pipeline-cache` is left out when the loader options name `--pipeline-cache` or
    `--no-pipeline-cache`. At the end run prints a summary from the loader's lines, for example
