@@ -775,7 +775,7 @@ What cannot be emulated:
 
 ## Runtime headers
 
-`rdna_prelude.hlsli` (user SGPRs from root constants `g_user4`, memory and buffer access, formatted loads/stores,
+`rdna_prelude.hlsli` (user SGPRs from the user-data CBV, memory and buffer access, formatted loads/stores,
 cross-lane helpers, cube math, exact conversions) and `rdna_bvh.hlsli` are embedded in the assembly and written next
 to the generated HLSL.
 

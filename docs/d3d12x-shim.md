@@ -120,7 +120,7 @@ also pageable, has GetCPUDescriptorHandleForHeapStart at desktop slot 9 (call at
 | 18 | 0x090 | 1 | GetTimestampFrequency (*inferred*) |
 | 23 | 0x0B8 | 1 | X: suspend, argument 0 (*inferred*: process-lifetime suspend) |
 | 24 | 0x0C0 | 1 | X: resume (*inferred*) |
-| 31 | 0x0F8 | 1 | X: page mappings (*inferred*), not presenting: (count, range array, object, dword, 0) on another queue (global 0x1471bfce8), after the game maps 64 KiB pages itself (0x140f2cc7f) |
+| 31 | 0x0F8 | 1 | X: CopyPageMappingsBatchX (`QueuePageMappings`, [physical-memory.md](physical-memory.md)), not presenting: (count, range array, object, dword, 0) on another queue (global 0x1471bfce8), after the game maps 64 KiB pages itself (0x140f2cc7f) |
 | 32 | 0x100 | 2 | X: PresentX (*inferred*), [Present](#present) |
 | 35 | 0x118 | 2 | X: execute command lists (*inferred*): (count, lists, object from a global, flags 0 or 3) |
 

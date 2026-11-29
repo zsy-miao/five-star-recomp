@@ -206,7 +206,7 @@ flowchart LR
   hit -->|"yes"| load["LoadPipeline on the calling thread"]
   hit -->|"no, or the driver refuses the load"| build["build thread (stand-in after 1 s)"]
   build --> store["StorePipeline into this process's library"]
-  store --> file["written every minute or 2,048 pipelines, at the end of a timed-out run and at exit"]
+  store --> file["written every 5 s or 256 pipelines, at the end of a timed-out run and at exit"]
 ```
 
 | Item | Rule |

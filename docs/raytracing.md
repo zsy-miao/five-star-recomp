@@ -16,7 +16,6 @@ builds them with `XboxBvhBuilder.dll` (XDXR). Code: `src/FiveStar.Loader/Shims/B
 | Copies | `CopyRaytracingAccelerationStructure`; the DLL acts only on COMPACT | 0x140BD9709, 0x142490959 |
 | DXR state object | device slot 101 creates a `D3D12_STATE_OBJECT_TYPE_RAYTRACING_PIPELINE` with DXIL library subobjects | 0x1424813EF |
 | Inline traversal | 64 translated programs execute `image_bvh_intersect_ray` | shader translation |
-
 | TLAS size | the DLL's prebuild query with Type TOP_LEVEL, NumDescs = instance count (low 26 bits of the scene's packed count), Flags from bits 27..26 (0: PREFER_FAST_BUILD, 2: PREFER_FAST_TRACE, else none) | 0x1456AC100, from 0x14022CB0C |
 | Instance descs | a game buffer of 64-byte records, one per instance (D3D12_RAYTRACING_INSTANCE_DESC size), allocated per TLAS slot next to the TLAS | 0x14022CA73 |
 | TLAS view | an SRV with ViewDimension 11 (RAYTRACING_ACCELERATION_STRUCTURE), mapping 0x1688, Location = TLAS address | 0x1456AC000 |

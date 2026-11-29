@@ -99,9 +99,9 @@ flowchart LR
   descriptor the game rewrites while the release writes it can lose the race; descriptor rings are not tracked.
 - **Placed textures** (`PlacedTextureHeaps`; a released texture's range stays mapped, so a stale read the game still
   makes hits memory, as on the console, instead of a freed resource: issue #23): read-only single-sample textures
-  are placed in shared 256 MB default heaps (non-RT/DS textures only, every heap tier) instead of a committed resource
+  are placed in shared 64 MiB default heaps (non-RT/DS textures only, every heap tier) instead of a committed resource
   each; the driver's write-combined system memory grew by about 0.55 MB per committed texture (22,000 textures, 17 GB
-  by 275 s of a cold boot). A texture larger than 64 MB gets a heap of its own. A COM object set as the texture's
+  by 275 s of a cold boot). A texture larger than 16 MiB gets a heap of its own. A COM object set as the texture's
   private data gives its range back when the runtime destroys the texture; the registry's grace periods keep the GPU
   off a range before it is reused, and the upload writes the new texture whole before it is read. A shared heap empty for
   60 s goes back to the driver, past one kept for new textures (w36 held 58 heaps, 14.5 GB of commit); the sample line

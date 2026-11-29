@@ -1,6 +1,6 @@
 # Executable intake
 
-What to run first when the game executable (`game_scarlett_master.exe`) becomes available. The goal of the first hour
+What to run first on a new build of the game executable (`game_scarlett_master.exe`). The goal of the first hour
 is a report, not exploration: one command reads the executable and writes a readable summary of what the port still
 needs. The tool runs on your own copy of the executable; it is not in this repository, and nothing it writes is.
 

@@ -2,8 +2,7 @@
 
 `src/FiveStar.Graphics/Rendering` holds the small D3D12 pieces that draw with translated programs:
 `CommandContext` (queue, list, fence), `ResourceArena` (upload buffers, textures), `BindlessHeaps` (the two
-shader-visible heaps), `RenderTarget` (offscreen target with readback), `DepthTarget` (D32_FLOAT) and
-`HardwareSampler` (RDNA S# to D3D12 sampler). `PipelineBuilder.Graphics(program, state)` takes blend, rasterizer and
+shader-visible heaps), `RenderTarget` (offscreen target with readback) and `DepthTarget` (D32_FLOAT). `PipelineBuilder.Graphics(program, state)` takes blend, rasterizer and
 depth-stencil state.
 
 ## Depth
