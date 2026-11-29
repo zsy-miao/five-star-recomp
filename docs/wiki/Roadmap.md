@@ -7,18 +7,16 @@ Goal: the 3D world on screen and looking right, then 30 fps, then 60. Current re
 | Step | State | Next |
 |---|---|---|
 | Boot to the world | done; startup freeze fixed | longer boots past the prologue card |
-| Device loss | a GPU timeout ~10 min in, graphics queue in character skinning | faster stores (translator batch) |
+| Device loss | gone in a 14-minute boot on NVIDIA | new areas add shaders to the driver's table; the RTX 5090 report (#64) |
 | Surface colour | right for most surfaces; characters draw again | clothing, vehicles, hair |
-| Lighting | the tiled lighting pass draws nothing | trace its no-directional variants and shadow inputs |
-| Exposure | follows the black lighting to its floor | after lighting |
-| Green credits cards | fixed | |
-| Frame rate | ~200-400 ms a frame (2.5-5 fps) | game memory in video memory; faster shaders |
+| Lighting | sun, cascade shadows, sky and a stand-in ambient term | ray-traced shadows and ambient |
+| Frame rate | about 170-260 ms a frame (4-6 fps) | game memory in video memory; faster shaders |
 
 ## Frame rate
 
 | Item | State |
 |---|---|
-| Game memory in video memory | `--gpu-memory-vram`: stable, not yet faster; tuning what moves |
+| Game memory in video memory | measured: GPU reads are 25 to 280 times faster there; the home for the write-combined heap (`--bar-graphics-memory`) is parked on a device hang |
 | Shared game heap | blocked by the 64 KiB address map; needs a finer map (translator batch) |
 | Translator batch | fast stores, no wave emulation where unneeded, #61, #62: tested, ~7% faster |
 | Shader replay | capture one dispatch in a boot, replay and time it offline (`fivestar shader replay`) |

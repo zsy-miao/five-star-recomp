@@ -11,8 +11,8 @@ work folder (once; later runs reuse it), then starts `fivestar-loader` on the ga
 3. Check: `fivestar doctor <dump folder>`. Every line should say `ok`; a `FAIL` line says what to install or pass.
 4. Run: `fivestar run <dump folder>`.
 
-The first run extracts and translates every shader program (25,908 programs, about an hour on 24 cores, 16 GB of
-disk) before the game starts; it can be stopped and resumed. Later runs start the game in under a second.
+The first run extracts the shader programs before the game starts; each is translated and compiled when the game first
+uses it, so the first boot is slow. `--translate-ahead` translates all 25,908 first (hours, 16 GB of disk).
 
 The game uses four AMD-only instruction families (SSE4a, CLZERO, MONITORX/MWAITX, CLWB). On an Intel CPU the loader
 emulates them in its exception handler and logs a `cpu:` line for each place it does ([cpu.md](cpu.md)).

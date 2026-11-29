@@ -8,7 +8,7 @@ carry over is everything around it: the console's operating system services, its
 its data formats. This project rebuilds those pieces:
 
 - **Shaders.** The game ships its GPU programs only as native AMD RDNA machine code. A translator turns each one
-  into HLSL, which the standard DirectX compiler builds for any PC graphics card.
+  into HLSL and compiles it to DXIL for any PC graphics card.
 - **Platform.** A loader maps the game's modules on Windows and answers their calls to console-only system
   libraries with PC implementations.
 - **Assets.** Readers for the game's archives, textures and metadata, so the data can be inspected and used.
@@ -17,13 +17,10 @@ No game files, keys or extracted data are part of this repository. Every tool ru
 
 ## Status
 
-GTA VI does not run yet. Its main executable is now available: under the loader it starts, runs through its memory
-set-up, archive opening and graphics device set-up, presents frames to its own window, shows its logo, intro art and
-first-run screens, loads story mode and plays the opening cutscene's art, credit cards, dialogue and sound at 30 frames
-a second. The world's lit image now reaches the screen (the night sky, clouds and the city on the horizon), but its
-surfaces are still black (their material textures are being fixed), and world frames take about a second each.
-Details and numbers are in the
-[wiki](https://github.com/ThatRecompDev/five-star-recomp/wiki/Status).
+GTA VI does not run yet. Under the loader the game boots through its first-run screens and the story load into the
+opening scenes, with geometry, most surface colours and sun lighting on screen. Frames are still slow (several a
+second) and parts of the picture are wrong; the [wiki](https://github.com/ThatRecompDev/five-star-recomp/wiki/Status)
+has the current state and numbers.
 
 | Area | State |
 |---|---|
@@ -31,10 +28,10 @@ Details and numbers are in the
 | Archives | Contents can be extracted without the encrypted file table (no names yet). Metadata files parse completely. |
 | Textures | Every texture decodes exactly with the BCPack tables, which you supply yourself (`fivestar setup --bcpack-tables`); without them 99.44% are readable and BC7, BC6H and BC3 (about 2,000 textures) are not. |
 | Models | Drawable geometry (meshlets, packed vertices) decodes and exports as OBJ ([docs/models.md](docs/models.md)). |
-| Loader | The game executable and its support libraries load with all imports resolved; the game boots through its start-up, answers its first-run screens through a scripted gamepad ([docs/first-run.input](docs/first-run.input)) and starts loading story mode. The console runtime, audio decoding and system libraries are implemented for offline use. |
-| Graphics API | The game's D3D12.X device runs on desktop D3D12: its pipelines build from the translated shaders (with a disk cache), its descriptors and barriers are translated, and it presents its logo, intro video and menus with complete UI text. Shaders that read memory through console GPU addresses reach the game's memory through an address map. The GPU hang after the story load (shader loops that never ended) is bounded; open: the story load itself, which stops on corrupted game memory ([docs/d3d12x-shim.md](docs/d3d12x-shim.md)). |
+| Loader | The game executable and its support libraries load with all imports resolved; the game boots through its start-up, answers its first-run screens through a scripted gamepad ([docs/first-run.input](docs/first-run.input)) and loads story mode. The console runtime, audio decoding and system libraries are implemented for offline use. |
+| Graphics API | The game's D3D12.X device runs on desktop D3D12: its pipelines build from the translated shaders (with a disk cache), its descriptors and barriers are translated, and it presents its logo, intro video and menus with complete UI text. Shaders that read memory through console GPU addresses reach the game's memory through an address map. See [docs/architecture.md](docs/architecture.md). |
 
-The [wiki](../../wiki) has the details, research notes and the current progress report.
+The [wiki](https://github.com/ThatRecompDev/five-star-recomp/wiki) has the details, research notes and the current progress report.
 
 ## Getting started
 
@@ -53,11 +50,11 @@ dotnet test
 fivestar setup <your dump folder>
 ```
 
-One command prepares everything the port needs: it checks the dump, extracts and translates the shaders, reads the
-console pipeline cache and exports the textures into `%LOCALAPPDATA%\FiveStar\<titleid>-<version>\` (`--work` picks
-another folder). The first run takes one to several hours, depending on the processor, and needs over 100 GB free; a
-re-run skips finished steps, and a run that was stopped continues where it left off. `fivestar setup <dump> --status` shows what is done. See
-[docs/setup.md](docs/setup.md).
+One command prepares everything the port needs: it checks the dump, extracts the shaders, reads the console pipeline
+cache and exports the textures into `%LOCALAPPDATA%\FiveStar\<titleid>-<version>\` (`--work` picks another folder).
+Shaders are translated when the game first uses them; `--translate-ahead` translates them all first (hours). A re-run
+skips finished steps, and a run that was stopped continues where it left off. `fivestar setup <dump> --status` shows
+what is done. See [docs/setup.md](docs/setup.md).
 
 ### Running the game
 
@@ -67,8 +64,7 @@ fivestar run <your dump folder>
 ```
 
 `doctor` checks what a run needs (the PC GDK, dxc, disk space, the loader). `run` finishes any setup step still to do,
-then starts the game under the loader and prints a summary when it exits. The game does not get past its first screens
-yet. See [docs/running.md](docs/running.md).
+then starts the game under the loader and prints a summary when it exits. See [docs/running.md](docs/running.md).
 
 ### Single tools
 
@@ -91,12 +87,16 @@ The loader is a separate program, `fivestar-loader`; see [docs/loader.md](docs/l
 | Folder | Contents |
 |---|---|
 | `src/FiveStar.Formats` | archive, texture, model, metadata and platform file readers |
-| `src/FiveStar.Shaders` | shader containers and the RDNA to HLSL translator |
-| `src/FiveStar.Loader` | the module loader and the console runtime replacements |
+| `src/FiveStar.Shaders` | shader containers, the RDNA to HLSL translator and the DXIL backend |
+| `src/FiveStar.Loader` | the module loader, the console runtime replacements and the D3D12.X layer |
+| `src/FiveStar.Loader.Generators` | the source generator that registers the loader's shims |
+| `src/FiveStar.Debugger` | `fivestar-dbg`: runs a program under the Win32 debugging API and reports exceptions, stacks and crash dumps |
 | `src/FiveStar.Graphics` | D3D12 devices, the root signature of translated programs, shader variant selection, pipelines and rendering |
 | `src/FiveStar.Cli` | the `fivestar` command |
 | `tests/` | tests per project, plus the code-rule checks |
-| `docs/` | one page per format and tool |
+| `benchmarks/` | call and translation overhead benchmarks |
+| `build/` | analyzer and style configuration |
+| `docs/` | one page per format and tool; start at [docs/architecture.md](docs/architecture.md) |
 | `docs/wiki/` | the source of the project wiki: status, roadmap and research notes |
 | `vendor/` | third-party test data, each folder with its provenance and licenses |
 
