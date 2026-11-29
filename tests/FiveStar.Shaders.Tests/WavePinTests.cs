@@ -121,9 +121,51 @@ public sealed class WavePinTests : IClassFixture<WarpFixture>
         Assert.Equal(hlsl, HlslTranslator.Unpin(pinned));
     }
 
+    /// <summary>
+    /// An unpinned wave64 program takes its lane numbers from the group index (VW_COMPUTE_LANES): v_mbcnt of a full
+    /// mask is the console lane, thread index &amp; 63, on WARP's narrow waves too; a group of several console waves with
+    /// only lane numbers stays unpinned.
+    /// </summary>
+    [WarpFact]
+    public void An_unpinned_wave64_program_reads_console_lane_numbers()
+    {
+        const string LaneId = """
+            v_mbcnt_lo_u32_b32 v1, -1, 0
+            v_mbcnt_hi_u32_b32 v1, -1, v1
+            buffer_store_dword v1, v0, s[0:3], 0 offen
+            """;
+
+        var hlsl = TranslateRaw("lanes_from_group", LaneId, 64, 256);
+
+        Assert.DoesNotContain("[WaveSize(", hlsl, StringComparison.Ordinal);
+        Assert.StartsWith("#define VW_COMPUTE_LANES 1\n", hlsl, StringComparison.Ordinal);
+        Assert.Contains("g_vw_lane = in_gi & (VW_WAVE - 1u);", hlsl, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The window analysis in its compute form: a group of 33 to 64 threads whose only wave operation is a branch on
+    /// "any lane" with nothing a skipping half reads after it passes; a first-lane read of a per-lane value is another
+    /// half's on 32-lane hardware, so the program says why in its header. Neither is pinned for it.
+    /// </summary>
+    [WarpTheory]
+    [InlineData("windows_any", "v_cmpx_eq_u32_e32 3, v0\ns_cbranch_execz 1\nv_add_nc_u32_e32 v1, 5, v0\ns_mov_b64 exec, s[4:5]\nbuffer_store_dword v1, v0, s[0:3], 0 offen", false)]
+    [InlineData("windows_first", "v_readfirstlane_b32 s6, v0\nv_mov_b32 v1, s6\nbuffer_store_dword v1, v0, s[0:3], 0 offen", true)]
+    public void The_compute_window_analysis_decides_a_one_wave_group(string name, string code, bool differs)
+    {
+        var hlsl = TranslateRaw(name, $"s_mov_b64 s[4:5], exec\n{code}", 64, 64);
+
+        Assert.DoesNotContain("[WaveSize(", hlsl, StringComparison.Ordinal);
+        Assert.Equal(differs, hlsl.Contains("// narrower hardware waves differ: ", StringComparison.Ordinal));
+    }
+
     private string Translate(string name, string code, int wave, int threads)
     {
-        var assembled = _fixture.Workbench.Assemble(name, $"s_mov_b32 s3, exec_lo\n{code}\ns_endpgm", wave);
+        return TranslateRaw(name, $"s_mov_b32 s3, exec_lo\n{code}", wave, threads);
+    }
+
+    private string TranslateRaw(string name, string code, int wave, int threads)
+    {
+        var assembled = _fixture.Workbench.Assemble(name, $"{code}\ns_endpgm", wave);
         var compute = new ComputeConfig
         {
             Rsrc2 = 0,

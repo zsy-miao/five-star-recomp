@@ -17,6 +17,8 @@ namespace FiveStar.Shaders.Translation.Waves;
 /// fine (the hardware wave holding the active lanes sends it) and so is a mesh barrier (yield) when GS_ALLOC_REQ came
 /// before it and the skipping wave writes no output before its next barrier unless outputs are already open: with no
 /// memory shared between lanes (<see cref="WindowAnalysis"/>), a barrier only decides the phase that writes outputs.
+/// In a compute program the paths may meet only at the end (<see cref="WindowGraph.ProgramEnd"/>, an early return):
+/// nothing is read after them, so only their effects count.
 /// </summary>
 internal sealed class SkipRegion
 {
@@ -81,6 +83,11 @@ internal sealed class SkipRegion
             var address = pending.Dequeue();
             var block = _graph.Find(address);
 
+            if (block is null && _join == WindowGraph.ProgramEnd)
+            {
+                continue;
+            }
+
             if (block is null)
             {
                 return $"the region from {Hlsl.Hex(_start)} ends the program";
@@ -137,6 +144,11 @@ internal sealed class SkipRegion
 
     private string? Leave(WindowBlock block, bool allocated)
     {
+        if ((block.Exit.Kind == BlockExitKind.End || block.Successors.Count == 0) && _join == WindowGraph.ProgramEnd)
+        {
+            return null;
+        }
+
         if (block.Exit.Kind == BlockExitKind.End || block.Successors.Count == 0)
         {
             return $"the region from {Hlsl.Hex(_start)} ends the program";
@@ -165,6 +177,9 @@ internal sealed class SkipRegion
     /// <summary>Runs the block's statements on the set of masks empty on the skipping wave's lanes.</summary>
     private string? Run(WindowBlock block, HashSet<string> zero, ref bool allocated)
     {
+        // Compute: braces still open of a compound guarded by EXEC (WindowState.Compute).
+        var guardDepth = 0;
+
         foreach (var statement in block.Statements)
         {
             if (statement.IsAllocation && _consoleRuns)
@@ -173,7 +188,15 @@ internal sealed class SkipRegion
                 continue;
             }
 
-            if (statement.Kind == StatementKind.Control || (statement.IsGuarded && zero.Contains(WindowNames.Active)))
+            var guarded = statement.IsGuarded;
+
+            if (_state.Compute)
+            {
+                guarded |= guardDepth > 0 || statement.IsActiveGuarded;
+                guardDepth = guardDepth > 0 || statement.IsActiveGuarded ? Math.Max(0, guardDepth + statement.OpenBraces) : 0;
+            }
+
+            if (statement.Kind == StatementKind.Control || (guarded && zero.Contains(WindowNames.Active)))
             {
                 continue;
             }
@@ -274,6 +297,12 @@ internal sealed class SkipRegion
     /// <summary>The state at <c>join</c>: what the region wrote must not be read there, or must still be the same.</summary>
     private string? After(HashSet<string> initial)
     {
+        // Paths that meet only at the end (an early return of a compute program): nothing is read after them.
+        if (_join == WindowGraph.ProgramEnd)
+        {
+            return null;
+        }
+
         if (_exitZero is null || !_exitZero.Contains(WindowNames.Active))
         {
             return $"the region from {Hlsl.Hex(_start)} does not end with the lanes inactive";

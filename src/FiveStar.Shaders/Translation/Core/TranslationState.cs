@@ -89,6 +89,18 @@ internal sealed class TranslationState
     /// </summary>
     public bool NativeWaves { get; set; }
 
+    /// <summary>
+    /// A wave64 compute program that reads lane numbers or ballots: they are the console's on any hardware wave
+    /// (rdna_prelude.hlsli's VW_COMPUTE_LANES).
+    /// </summary>
+    public bool ComputeLanes { get; set; }
+
+    /// <summary>
+    /// A wave64 compute program whose group holds more than 32 threads: why 32-lane hardware waves may not give console
+    /// results (Waves.WindowAnalysis in its compute form), or null when they do.
+    /// </summary>
+    public string? ComputeWindows { get; set; }
+
     /// <summary>A mesh program the window analysis rejects may keep the native form, approximately (TranslationOptions.FastWaves).</summary>
     public bool FastWaves { get; init; }
 

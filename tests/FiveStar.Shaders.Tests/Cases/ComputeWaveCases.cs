@@ -483,12 +483,13 @@ public static class ComputeWaveCases
             v_mov_b32 v24, s52
             """;
 
+        // The mask's low dword holds the console lanes 0..31 the hardware wave has (lanes from the group index).
         return new ComputeCase("cs_low_dword_ops_on_mask_w64", Program, 5, thread =>
         {
-            int lanes = Math.Min(thread.WaveSize, 32);
-            uint low = lanes == 32 ? uint.MaxValue : (1u << lanes) - 1;
+            var low = thread.WaveThreads.Select(member => (thread.GroupIndex - (thread.Id - member)) & 63)
+                .Where(lane => lane < 32).Aggregate(0u, (mask, lane) => mask | (1u << lane));
 
-            return [low & 6, 7u, 0u, 9u, (uint)lanes];
+            return [low & 6, 7u, 0u, 9u, (uint)System.Numerics.BitOperations.PopCount(low)];
         })
         {
             Wave = 64,

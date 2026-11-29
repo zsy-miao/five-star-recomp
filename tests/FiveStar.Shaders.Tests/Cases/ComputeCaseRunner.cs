@@ -178,7 +178,7 @@ public sealed class ComputeCaseRunner
         // Writable textures are read back beside the buffers, by heap slot, for Check.
         var written = result.Buffers.Concat(result.Textures).ToDictionary(pair => pair.Key, pair => pair.Value);
 
-        return Compare(testCase, written, wave);
+        return Compare(testCase, written, wave, variant is null && ConsoleLanes(testCase));
     }
 
     /// <summary>The superstep form of a case as <see cref="RunSupersteps"/> compiles it (without the carry).</summary>
@@ -249,7 +249,16 @@ public sealed class ComputeCaseRunner
         return $"{prologue}\n{testCase.Program}\n{store}\ns_endpgm";
     }
 
-    private static List<string> Compare(ComputeCase testCase, IReadOnlyDictionary<int, uint[]> buffers, int wave)
+    /// <summary>
+    /// Whether the plain translation of a case numbers its lanes from the group index (an unpinned wave64 program,
+    /// VW_COMPUTE_LANES): a thread's lane is then its console lane, the hardware wave still the lanes it sees.
+    /// </summary>
+    private bool ConsoleLanes(ComputeCase testCase)
+    {
+        return ShaderWorkbench.Translate(Program(testCase)).Contains("#define VW_COMPUTE_LANES 1", StringComparison.Ordinal);
+    }
+
+    private static List<string> Compare(ComputeCase testCase, IReadOnlyDictionary<int, uint[]> buffers, int wave, bool consoleLanes = false)
     {
         var mismatches = new List<string>();
         var output = buffers[ComputeCase.OutputHeap];
@@ -258,7 +267,14 @@ public sealed class ComputeCaseRunner
         {
             var (group, index) = Math.DivRem(id, testCase.ThreadsPerGroup);
             var lane = index % wave;
-            var thread = new ComputeThread(id, index, group, lane, wave, [.. Enumerable.Range(id - lane, wave)]);
+            var programLane = lane;
+
+            if (consoleLanes)
+            {
+                programLane = index & (testCase.Wave - 1);
+            }
+
+            var thread = new ComputeThread(id, index, group, programLane, wave, [.. Enumerable.Range(id - lane, wave)]);
             var expected = testCase.Expect(thread);
 
             for (var k = 0; k < expected.Length; k++)

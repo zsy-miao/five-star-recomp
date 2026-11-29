@@ -650,6 +650,22 @@ program. Both need no other form: they keep no count under a wave number. Their 
 writing at base plus its rank (`v_mbcnt`); their other LDS words are the group's triangle bitmask and counters, written
 with atomics. A narrower hardware wave counts, ranks and adds for its own lanes, takes its own range and lists every
 triangle once, in another order (`cs_wave_compaction_w64` on WARP's 4-lane waves).
+A wave64 program left unpinned takes its lane numbers from the group index (`VW_COMPUTE_LANES`: `g_vw_lane = in_gi &
+63`, ballots placed at those lanes on a narrower hardware wave), so `v_mbcnt` lane ids and lane bits are the console's
+on any GPU; its counts, any-lane branches and first-lane reads stay the hardware wave's. 191 unpinned programs read
+lane numbers so. For a wave64 program whose group holds more than 32 threads, the window analysis in its compute form
+(`WindowAnalysis.Compute`, the mesh analysis with the 32-lane halves of a console wave as windows) decides whether
+32-lane hardware waves give console results, and the header says why not (`// narrower hardware waves differ:`).
+That form allows stores and atomics that read console values (a lane reading what another lane of its wave stored
+without a barrier is not modelled), counts a statement guarded by EXEC in a compound (`if (active && c) { .. }`, an
+atomic's guard continued on the next line) as one under `if (active)`, and rejects groupshared memory written and read
+(or written and used by an atomic) with no barrier between them, which the console's one wave orders in lockstep.
+A branch on "any lane" passes when its skipped path changes nothing the half reads after it (`SkipRegion`); paths
+that meet only at the end (an early return) are checked to the end. Of the 592 wave64 compute programs the pin rules
+leave unpinned with a wave dependence, the analysis passes 215 of the 366 with groups of one console wave (145 with
+only any-lane branches) and 101 of the 226 with larger groups. Pinning the other one-wave programs to 64 lanes (151:
+118 counting lanes or reading ballots) was tried and taken back: on an RTX 4090 their group-wave forms broke the
+strand hair and the figure in the prologue (w950; w953 with dxc; bisection w954 and w955 put it in the half that holds the strand-hair programs), so they stay unpinned until that form is understood.
 For a program pinned to 64 lanes, which GPUs with only 32-lane waves (NVIDIA) reject, `fivestar shader translate` also writes `<name>.w32.hlsl`/`.dxil`
 (`HlslTranslator.GroupWaveVariant`) when the thread group fits in one console wave: the group runs as the wave
 (`VW_GROUP_WAVE`), every wave operation stores to groupshared memory, passes one barrier and reads back (lane masks

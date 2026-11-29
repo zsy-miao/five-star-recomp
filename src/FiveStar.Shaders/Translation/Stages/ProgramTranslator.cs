@@ -100,7 +100,7 @@ internal static partial class ProgramTranslator
             // dxc keeps a wave operation whose result is unused (WaveActiveBallot is not dead code to it): the ballots
             // into SGPR halves that nothing reads cost a ballot and the lane-origin arithmetic each.
             DeadWaveOperations.Remove(state.Blocks, SuperstepWriter.Pinned(state, new MeshDeclarations(state)), ownBits: state.Stage != ShaderStage.Pixel, wave32: state.Config.WaveSize == Wave32);
-            DropUnseenEmulation(state);
+            WaveForm(state);
         }
 
         var mesh = new MeshDeclarations(state);
@@ -269,15 +269,62 @@ internal static partial class ProgramTranslator
     /// <summary>The exchanges of one translation: first-lane sites, thread ids read directly, any-lane sites.</summary>
     private sealed record ExchangeSites(Dictionary<long, int> FirstLane, Dictionary<long, string> Direct, Dictionary<long, int> AnyLane);
 
-    /// <summary>A program that cannot tell emulated wave operations from native ones gets the native ones (Waves.NativeWaveCheck).</summary>
-    private static void DropUnseenEmulation(TranslationState state)
+    /// <summary>
+    /// The wave form a program keeps: a program that cannot tell emulated wave operations from native ones gets the
+    /// native ones (Waves.NativeWaveCheck); a wave64 compute program its lanes and windows (<see cref="ComputeWaves"/>).
+    /// </summary>
+    private static void WaveForm(TranslationState state)
     {
         if (state.EmulateWaves && NativeWaveCheck.Reason(state) is null)
         {
             state.EmulateWaves = false;
             state.NativeWaves = true;
         }
+
+        ComputeWaves(state);
     }
+
+    /// <summary>
+    /// A wave64 compute program whose group holds more than 32 threads: whether 32-lane hardware waves give console
+    /// results (the window analysis in its compute form), and lane numbers from the group index where it reads them.
+    /// One that reads other lanes by number is pinned to 64 lanes (HlslTranslator.PinWaveSize), where the hardware's
+    /// lane numbers are the console's, and keeps them; a group of at most 32 threads is pinned to 32 lanes.
+    /// </summary>
+    private static void ComputeWaves(TranslationState state)
+    {
+        if (state.Stage != ShaderStage.Compute || !state.IsWave64 || state.GroupThreads <= Wave32)
+        {
+            return;
+        }
+
+        var lines = state.Prologue.Concat(state.Blocks.SelectMany(block => block.Lines)).Concat(state.Blocks.Select(block => block.Exit.Condition).OfType<string>()).ToList();
+        state.ComputeLanes = RowsInWave(state) && lines.Any(line => LaneCallPattern().IsMatch(line)) && !lines.Any(line => LaneIndexedPattern().IsMatch(line));
+        state.ComputeWindows = new WindowAnalysis(state.Blocks, state.Prologue, state.GroupThreads) { Compute = true }.Check();
+    }
+
+    /// <summary>
+    /// Whether every hardware wave holds threads of one console wave: a 1D group, or rows of at most 32 threads (a power of
+    /// two). NVIDIA numbers a 2D group's threads in 2x2 quads (an 8x8 group's hardware lanes 0, 1, 4, 5 are group
+    /// indices 0..3), so a 32-lane wave spans two rows and, with rows of 64 threads, two console waves.
+    /// </summary>
+    private static bool RowsInWave(TranslationState state)
+    {
+        var threads = state.Config.Compute?.NumThreads;
+
+        if (threads is null || threads.Value.Y * threads.Value.Z == 1)
+        {
+            return true;
+        }
+
+        return threads.Value.X <= Wave32 && System.Numerics.BitOperations.IsPow2(threads.Value.X);
+    }
+
+    [GeneratedRegex(@"\b(?:vw_lane|lane_bit|vw_ballot)\(")]
+    private static partial Regex LaneCallPattern();
+
+    // The reads of other lanes by number WaveUsageAnalyzer calls lane-indexed.
+    [GeneratedRegex(@"\b(?:vw_read\w*|WaveReadLaneAt|WaveActive(?:Sum|Product|Min|Max|BitAnd|BitOr|BitXor|AllEqual)|WavePrefix\w+|WaveMultiPrefix\w+|WaveMatch)\s*\(")]
+    private static partial Regex LaneIndexedPattern();
 
     private static void Run(TranslationState state)
     {

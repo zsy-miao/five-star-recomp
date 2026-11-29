@@ -55,14 +55,29 @@ internal sealed partial class WindowAnalysis
     /// <summary>Fast waves: the blocks whose skip every window takes (<see cref="EntersAlways"/>), with the path it enters.</summary>
     public IReadOnlyDictionary<int, int> EnteredAlways => _entersAlways;
 
+    /// <summary>
+    /// A compute program's windows: the 32-lane hardware waves of a 64-lane console wave in a thread group of more than
+    /// 32 threads. Stores and atomics are fine when they read console values (a lane reading memory another lane of its
+    /// wave stored without a barrier is not modelled); groupshared memory is, when a barrier lies between every write
+    /// and every read of it (<see cref="LdsWithoutBarrier"/>).
+    /// </summary>
+    public bool Compute { get; init; }
+
     /// <summary>Null when every window gives console results, else the first reason found why not.</summary>
     public string? Check()
     {
-        var shared = _graph.Blocks.SelectMany(block => block.Statements).FirstOrDefault(statement => statement.IsShared);
+        var shared = _graph.Blocks.SelectMany(block => block.Statements).FirstOrDefault(statement => statement.IsShared && !Compute);
 
         if (shared is not null)
         {
             return $"lanes share memory: {shared.Text}";
+        }
+
+        var lds = Compute ? LdsWithoutBarrier() : null;
+
+        if (lds is not null)
+        {
+            return lds;
         }
 
         var read = _graph.Blocks.SelectMany(block => block.Statements).FirstOrDefault(statement => FastWaves && statement.Calls.Any(IsLaneRead));
@@ -72,7 +87,7 @@ internal sealed partial class WindowAnalysis
             return $"reads a lane by number: {read.Text}";
         }
 
-        var start = new WindowState { FastWaves = FastWaves };
+        var start = new WindowState { FastWaves = FastWaves, Compute = Compute };
         var transfer = new StatementTransfer(start, _threads);
 
         foreach (var line in _prologue)
@@ -81,6 +96,88 @@ internal sealed partial class WindowAnalysis
         }
 
         return Solve(start);
+    }
+
+    /// <summary>
+    /// A groupshared write and read (or atomic) that a path joins without a barrier between them, else null. The
+    /// console runs a wave's LDS instructions in order for all its lanes, so one lane may read what another wrote just
+    /// before; two hardware waves of that console wave do not wait for each other there.
+    /// </summary>
+    private string? LdsWithoutBarrier()
+    {
+        foreach (var block in _graph.Blocks)
+        {
+            for (var index = 0; index < block.Statements.Count; index++)
+            {
+                var first = block.Statements[index];
+
+                if (!first.ReadsLds && !first.WritesLds && !first.IsLdsAtomic)
+                {
+                    continue;
+                }
+
+                var second = Unfenced(block, index, first);
+
+                if (second is not null)
+                {
+                    return $"groupshared memory without a barrier between {first.Text} and {second.Text}";
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The first LDS access after statement <paramref name="index"/> of <paramref name="block"/> that conflicts with it before a barrier.</summary>
+    private WindowStatement? Unfenced(WindowBlock block, int index, WindowStatement first)
+    {
+        var seen = new HashSet<int>();
+        var pending = new Stack<(WindowBlock Block, int From)>([(block, index + 1)]);
+
+        while (pending.Count > 0)
+        {
+            var (current, from) = pending.Pop();
+            var fenced = false;
+
+            for (var at = from; at < current.Statements.Count && !fenced; at++)
+            {
+                var statement = current.Statements[at];
+
+                if (statement.IsBarrier)
+                {
+                    fenced = true;
+                }
+                else if (Conflicts(first, statement))
+                {
+                    return statement;
+                }
+            }
+
+            if (fenced)
+            {
+                continue;
+            }
+
+            foreach (var successor in current.Successors.Where(seen.Add))
+            {
+                if (_graph.Find(successor) is WindowBlock next)
+                {
+                    pending.Push((next, 0));
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether one access may see another lane's other access: a write and a read, or an atomic and a non-atomic access.</summary>
+    private static bool Conflicts(WindowStatement first, WindowStatement second)
+    {
+        var plainFirst = first.ReadsLds || first.WritesLds;
+        var plainSecond = second.ReadsLds || second.WritesLds;
+
+        return (first.WritesLds && second.ReadsLds) || (first.ReadsLds && second.WritesLds)
+            || (first.IsLdsAtomic && plainSecond) || (plainFirst && second.IsLdsAtomic);
     }
 
     /// <summary>
@@ -217,6 +314,12 @@ internal sealed partial class WindowAnalysis
         }
 
         var join = _graph.Join(block.Address);
+
+        // Compute: a half without active lanes may skip to the end (an early return) when the rest changes nothing.
+        if (join is null && Compute)
+        {
+            join = WindowGraph.ProgramEnd;
+        }
 
         if (join is null)
         {

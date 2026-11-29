@@ -133,7 +133,10 @@ public static partial class HlslTranslator
     /// store to the same slot. cascadeshadows_classify~CS_WriteRasterClassificationResults so lost about half the tiles
     /// of its lists and left slots of an earlier frame (w457: 824 of 1,643 valid tiles in no list, 61 stale entries),
     /// and those tiles kept the clear's shadow: blocky bands of sunlight in the cell and the yard. Without 64-lane waves
-    /// the pinned program runs as its superstep form.
+    /// the pinned program runs as its superstep form. A wave64 program left unpinned reads its lane numbers from the
+    /// group index (VW_COMPUTE_LANES), the console's on any hardware wave; one whose group of 33 to 64 threads 32-lane
+    /// hardware waves would run otherwise says why in its header (the window analysis in its compute form) but is not
+    /// pinned for it: the group-wave form broke the strand hair and the figure in the prologue (w950, w953, w955).
     /// </summary>
     internal static string PinWaveSize(string hlsl, int? waveSize, int groupThreads)
     {
@@ -186,7 +189,8 @@ public static partial class HlslTranslator
 
         var dependence = WaveUsageAnalyzer.Dependence(hlsl);
         bool lds = pin == Wave64 && hlsl.Contains(GroupsharedLds, StringComparison.Ordinal);
-        bool sharesLds = lds && groupThreads is > Wave32 and <= Wave64;
+        bool oneWave = pin == Wave64 && groupThreads is > Wave32 and <= Wave64;
+        bool sharesLds = lds && oneWave;
         bool aggregatesWaves = countsWaves && lds && groupThreads > Wave64 && WaveAggregatePattern().IsMatch(hlsl, entry);
 
         if (!sharesLds && !aggregatesWaves && dependence != WaveDependence.LaneIndexed && (dependence == WaveDependence.Agnostic || pin != Wave32))
