@@ -212,6 +212,43 @@ public sealed unsafe class CopyLifetimeTests : IDisposable
         Assert.Equal(Marker, *(uint*)copy);
     }
 
+    [Fact]
+    public void A_mesh_draw_runs_on_the_games_own_records_only_while_no_work_was_skipped_for_a_pending_pipeline()
+    {
+        const nint pipeline = 0x7711;
+        const nint pending = 0x9001;
+        const nint held = 0x9002;
+        var texts = FiveStar.Loader.Shims.D3D12X.Pipelines.SkippedPipelines.Texts;
+
+        try
+        {
+            IndirectDirect.Reset();
+            FiveStar.Loader.Shims.D3D12X.Pipelines.SkippedPipelines.Texts = ["bvh_"];
+            QueueProgress.Name(pipeline, "PS_DeferredTextured + MS_VS_TransformD");
+            var list = List();
+            RectangleListState.Of(list)->Pipeline = pipeline;
+            var mesh = new IndirectCall(0x5190, IndirectClamp.MeshKind, 12, 1, 0x1000);
+
+            Assert.True(IndirectDirect.Takes(list, mesh, 0x10, 0));
+            Assert.False(IndirectDirect.Takes(list, mesh with { Kind = IndirectClamp.DispatchKind }, 0x10, 0));
+            Assert.False(IndirectDirect.Takes(list, mesh, 0x10, 0x20));
+
+            // A pass held in every frame does not count; a pipeline still being built does, for the presents after it.
+            IndirectDirect.Skipped(held, "bvh_skinning~CSComputeSkinning");
+            Assert.True(IndirectDirect.Takes(list, mesh, 0x10, 0));
+            IndirectDirect.Skipped(pending, "meshlet_culling~CS_BatchCullInitArgs");
+            Assert.False(IndirectDirect.Takes(list, mesh, 0x10, 0));
+
+            SubmissionEpochs.Present += IndirectDirect.QuietPresents + 1;
+            Assert.True(IndirectDirect.Takes(list, mesh, 0x10, 0));
+        }
+        finally
+        {
+            FiveStar.Loader.Shims.D3D12X.Pipelines.SkippedPipelines.Texts = texts;
+            IndirectDirect.Reset();
+        }
+    }
+
     /// <summary>Where the CPU reads console <paramref name="address"/>: <paramref name="source"/> for the test's constants, nowhere else.</summary>
     private static nint Readable(ulong address, nint source)
     {

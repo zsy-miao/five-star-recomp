@@ -706,6 +706,20 @@ internal sealed class CommandLineParser
         return true;
     }
 
+    /// <summary><c>--direct-indirect &lt;off|text,...&gt;</c>.</summary>
+    private bool SetDirectIndirect()
+    {
+        string value = Next();
+        _options.DirectIndirect = [];
+
+        if (!value.Equals("off", StringComparison.OrdinalIgnoreCase))
+        {
+            _options.DirectIndirect = value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        }
+
+        return true;
+    }
+
     /// <summary><c>--frame-rate &lt;30|60|uncapped&gt;</c>.</summary>
     private bool SetFrameRate()
     {
@@ -820,6 +834,8 @@ internal sealed class CommandLineParser
                 _options.DrawAllQuadMasks = true;
 
                 return true;
+            case "--direct-indirect":
+                return SetDirectIndirect();
             case "--mirror-whole-heap" or "--no-mirror-whole-heap":
                 _options.MirrorWholeHeap = option == "--mirror-whole-heap";
 

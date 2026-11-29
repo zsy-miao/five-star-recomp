@@ -3,6 +3,7 @@
 
 using System.Collections.Concurrent;
 using System.Globalization;
+using FiveStar.Loader.Shims.D3D12X.Binding;
 
 namespace FiveStar.Loader.Shims.D3D12X;
 
@@ -21,10 +22,13 @@ internal static unsafe class IndirectDirect
     /// <summary>Presents after a skip for a pending pipeline during which records are clamped again.</summary>
     public const long QuietPresents = 2;
 
+    /// <summary>Long before any present, and far enough from the smallest value to subtract from.</summary>
+    private const long Never = long.MinValue >> 1;
+
     private static readonly ConcurrentDictionary<nint, bool> Named = new();
     private static readonly ConcurrentDictionary<nint, bool> Held = new();
     private static IReadOnlyList<string> _texts = ["PS_Deferred"];
-    private static long _lastSkip = long.MinValue / 2;
+    private static long _lastSkip = Never;
     private static long _direct;
     private static long _behindSkip;
 
@@ -79,7 +83,7 @@ internal static unsafe class IndirectDirect
             return false;
         }
 
-        if (SubmissionEpochs.Present - Volatile.Read(ref _lastSkip) <= QuietPresents || Binding.CommandListBindings.Of(list)->ProducerSkipped != 0)
+        if (SubmissionEpochs.Present - Volatile.Read(ref _lastSkip) <= QuietPresents || CommandListBindings.Of(list)->ProducerSkipped != 0)
         {
             Interlocked.Increment(ref _behindSkip);
 
@@ -94,7 +98,7 @@ internal static unsafe class IndirectDirect
     /// <summary>Forgets skips and counts (tests).</summary>
     public static void Reset()
     {
-        Volatile.Write(ref _lastSkip, long.MinValue / 2);
+        Volatile.Write(ref _lastSkip, Never);
         Interlocked.Exchange(ref _direct, 0);
         Interlocked.Exchange(ref _behindSkip, 0);
         Named.Clear();

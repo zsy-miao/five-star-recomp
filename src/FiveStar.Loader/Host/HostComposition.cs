@@ -28,6 +28,11 @@ internal static class HostComposition
         Shims.D3D12X.XboxDescriptorHeaps.WholeHeap = options.MirrorWholeHeap;
         Shims.D3D12X.QuadSampleMasks.Honoured = !options.DrawAllQuadMasks;
 
+        if (options.DirectIndirect is not null)
+        {
+            Shims.D3D12X.IndirectDirect.Texts = options.DirectIndirect;
+        }
+
         Shims.D3D12X.DebugLayer.NanScan.Filter = options.NanScan;
         Shims.D3D12X.DebugLayer.NanScan.Dwords = options.NanScanDwords;
         Shims.D3D12X.DebugLayer.ExposureTrace.Interval = options.TraceExposure;

@@ -30,7 +30,7 @@ internal static class CopyLifetimes
             string ring = d3d12x.Bindings.Ring?.Summary ?? "no user-data ring";
             string descriptors = d3d12x.DescriptorHeaps.ViewRing?.Summary ?? "no descriptor ring";
 
-            return string.Create(CultureInfo.InvariantCulture, $"; reused before fence: {ReusedEarly} (user data {UserDataRing.ReusedEarly}, descriptors {DescriptorRing.ReusedEarly}, upload ring {UploadArena.ReusedEarly}, constants {ConstantCopies.ReusedEarly}); {ring}; {descriptors} ({d3d12x.DescriptorHeaps.PageSummary}); {d3d12x.Uploads.Summary}; {d3d12x.ConstantCopies.Summary}; {SubmissionEpochs.Unproven} submissions dropped unfinished from the epoch table; {UserData.Summary}{QuadSampleMasks.Summary}");
+            return string.Create(CultureInfo.InvariantCulture, $"; reused before fence: {ReusedEarly} (user data {UserDataRing.ReusedEarly}, descriptors {DescriptorRing.ReusedEarly}, upload ring {UploadArena.ReusedEarly}, constants {ConstantCopies.ReusedEarly}); {ring}; {descriptors} ({d3d12x.DescriptorHeaps.PageSummary}); {d3d12x.Uploads.Summary}; {d3d12x.ConstantCopies.Summary}; {SubmissionEpochs.Unproven} submissions dropped unfinished from the epoch table; {UserData.Summary}{IndirectDirect.Summary}{QuadSampleMasks.Summary}");
         }
     }
 }
