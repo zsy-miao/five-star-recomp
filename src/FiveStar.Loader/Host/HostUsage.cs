@@ -131,9 +131,9 @@ internal static class HostUsage
                                  in @superstep holds only the mesh programs it names that would run as supersteps
           --no-draws             no pipeline is built and every draw and dispatch is skipped (black picture): the frame
                                  time is then the game's own CPU and our shims outside the draws
-          --mirror-table-records reach|full|<n>  records every descriptor-table bind mirrors (default 64): full
-                                 (1024) gives lighting its inputs but mesh programs then reach data they hang on;
-                                 reach mirrors each draw's tables as far as its programs read
+          --mirror-table-records full|<n>  records every descriptor-table bind mirrors (default 64): full
+                                 (1024) gives lighting its inputs but mesh programs then reach data they hang on
+          --no-mirror-table-reach  draws do not mirror their tables as far as their programs read (by default they do)
           --d3d12-dred           DRED alone (auto-breadcrumbs, page faults, the removal report), without the debug layer
           --d3d12-skip <i:n,...> D3D12.X slots that do nothing (list:51, queue:35, device:n), to bisect GPU faults
           --d3d12-trace-queues   log the first queue submissions, signals and waits (cross-queue protocol)

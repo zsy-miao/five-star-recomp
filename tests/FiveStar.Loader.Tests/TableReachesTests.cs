@@ -6,7 +6,7 @@ using Xunit;
 
 namespace FiveStar.Loader.Tests;
 
-/// <summary>Which tables a draw mirrors further for its programs' reach (--mirror-table-records reach).</summary>
+/// <summary>Which tables a draw mirrors further for its programs' reach.</summary>
 public sealed class TableReachesTests
 {
     [Fact]

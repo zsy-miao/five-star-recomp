@@ -329,14 +329,13 @@ internal sealed class CommandLineParser
         return true;
     }
 
-    /// <summary>--mirror-table-records reach, full or a count.</summary>
+    /// <summary>--mirror-table-records full or a count.</summary>
     private bool SetMirrorTableRecords(string value)
     {
-        _options.MirrorTableReach = value.Equals("reach", StringComparison.OrdinalIgnoreCase);
-
-        if (!_options.MirrorTableReach)
+        // "reach" names the default and is still accepted.
+        if (!value.Equals("reach", StringComparison.OrdinalIgnoreCase))
         {
-            _options.MirrorTableRecords = Shims.D3D12X.Binding.DescriptorWindow.ParseTableRecords(value) ?? throw new ArgumentException("--mirror-table-records takes reach, full or a count from 1 to 1024");
+            _options.MirrorTableRecords = Shims.D3D12X.Binding.DescriptorWindow.ParseTableRecords(value) ?? throw new ArgumentException("--mirror-table-records takes full or a count from 1 to 1024");
         }
 
         return true;
@@ -842,6 +841,10 @@ internal sealed class CommandLineParser
                 return true;
             case "--d3d12-probe-traced":
                 _options.D3D12ProbeTraced = true;
+
+                return true;
+            case "--no-mirror-table-reach":
+                _options.MirrorTableReach = false;
 
                 return true;
             case "--depth-twins" or "--no-depth-twins":
