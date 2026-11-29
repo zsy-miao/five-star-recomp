@@ -848,10 +848,6 @@ internal sealed class CommandLineParser
                 _options.DriverBackgroundWork = true;
 
                 return true;
-            case "--discard-driver-measurements":
-                _options.DiscardDriverMeasurements = true;
-
-                return true;
             case "--no-shader-table-guard":
                 _options.NoShaderTableGuard = true;
 

@@ -342,9 +342,6 @@ internal sealed record HostOptions
     /// <summary>The driver's background shader work stays on (<c>--driver-background-work</c>); off by default.</summary>
     public bool DriverBackgroundWork { get; set; }
 
-    /// <summary>The driver's measurements are discarded every few seconds and its background work left on (<c>--discard-driver-measurements</c>): what a machine without developer mode gets, to measure.</summary>
-    public bool DiscardDriverMeasurements { get; set; }
-
     /// <summary>First uses of pipelines are not held when the driver's shader tables are nearly full (<c>--no-shader-table-guard</c>).</summary>
     public bool NoShaderTableGuard { get; set; }
 

@@ -168,7 +168,6 @@ internal static class HostUsage
           --d3dkmt-watch         log failing graphics kernel calls (D3DKMT), MarkDeviceAsError and device states: who removes the device
           --driver-background-work  leave the driver's background shader recompiles on (off by default: their results fill its shader tables;
                                  Windows refuses to turn them off without developer mode: the log warns, see docs/running.md)
-          --discard-driver-measurements  leave them on and discard the driver's measurements every 2 s (what a refusal falls back to)
           --no-shader-table-guard  do not hold the first uses of pipelines when the driver's shader table is nearly full
           --pipeline-shader-budget <MiB>  DXIL the built pipelines may hold before unused ones are given up and rebuilt at their next use (default 0 = never)
           --output WxH           the title renders and presents at one of its modes (1280x720, 1664x936, 1920x1080,
