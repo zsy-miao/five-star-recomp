@@ -211,21 +211,9 @@ internal sealed class GpuTextureRegistry : IDisposable
     }
 
     /// <summary>
-    /// <c>--retire-unmapped-textures</c>: a texture whose memory stays unmapped for <see cref="UnmappedGraceFrames"/>
-    /// presents is retired (released after its grace). Off by default: the game maps pages again at the same address and
-    /// may read through descriptors it made before; in w82 the textures over unmapped memory rose to 4,264 (3.4 GB) and
-    /// fell again, so most come back. Without it they are only counted (<see cref="Summary"/>).
-    /// </summary>
-    public static bool RetireUnmapped { get; set; }
-
-    /// <summary>Presents a texture's memory must stay unmapped before <see cref="RetireUnmapped"/> retires it (about 20 s at 30 fps).</summary>
-    public const long UnmappedGraceFrames = 600;
-
-    /// <summary>
     /// The game unmapped the memory at [<paramref name="address"/>, + <paramref name="bytes"/>): textures over it are
-    /// marked with the present it happened at (counted in <see cref="Summary"/>; retired by <see cref="Advance"/> once it
-    /// stays unmapped long enough, with <see cref="RetireUnmapped"/>). Only a new texture over the same range retired one
-    /// before, and #13's long run grew its placed texture heaps from 0.5 to 10.5 GB. Returns how many it marked.
+    /// marked with the present it happened at (counted in <see cref="Summary"/>; retired by <see cref="Advance"/> once no
+    /// view record names them, <see cref="RetireUnreferenced"/>). Returns how many it marked.
     /// </summary>
     public int Unmapped(ulong address, ulong bytes)
     {
@@ -292,12 +280,6 @@ internal sealed class GpuTextureRegistry : IDisposable
             _overUnmapped.Remove(entry);
             _unmappedBytes -= (long)entry.Size;
         }
-    }
-
-    /// <summary>With <see cref="RetireUnmapped"/>, under the lock: retires the textures unmapped since <paramref name="lastFrame"/> or before.</summary>
-    private void RetireLongUnmapped(long lastFrame, List<GpuTexture> retiring)
-    {
-        RetireOverUnmapped(_overUnmapped.Where(entry => entry.UnmappedSince <= lastFrame).ToHashSet(), retiring);
     }
 
     /// <summary>
@@ -425,11 +407,7 @@ internal sealed class GpuTextureRegistry : IDisposable
                 AgeUnreferenced();
             }
 
-            if (RetireUnmapped && _overUnmapped.Count > 0)
-            {
-                RetireLongUnmapped(frame - UnmappedGraceFrames, retiring);
-            }
-            else if (RetireUnreferenced && referenced is not null && _overUnmapped.Count > 0)
+            if (RetireUnreferenced && referenced is not null && _overUnmapped.Count > 0)
             {
                 RetireUnreferencedTextures(frame, referenced, retiring);
             }

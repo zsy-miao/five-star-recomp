@@ -154,12 +154,9 @@ public sealed unsafe class D3D12XGpuResourceTests
         registry.Dispose();
     }
 
-    /// <summary>
-    /// A texture over memory the game unmapped is counted, and with --retire-unmapped-textures retired once it stays unmapped
-    /// for 600 presents (#13's long run grew its placed texture heaps to 10.5 GB); a texture elsewhere and a remapped one stay.
-    /// </summary>
+    /// <summary>A texture over memory the game unmapped is counted, and no longer once the memory is mapped again.</summary>
     [Fact]
-    public void A_texture_over_memory_the_game_unmapped_is_retired_and_released()
+    public void A_texture_over_memory_the_game_unmapped_is_counted_until_it_is_mapped_again()
     {
         using var test = TestRuntime.Create();
         var device = new XboxDevice(test);
@@ -167,90 +164,54 @@ public sealed unsafe class D3D12XGpuResourceTests
         registry.Register(Texture(test, device, 0x100000));
         registry.Register(Texture(test, device, 0x200000));
 
-        // By default a texture over unmapped memory is only counted, and no longer once the memory is mapped again.
+        Assert.Equal(0, registry.Unmapped(0x300000, 0x10000));
         Assert.Equal(1, registry.Unmapped(0x100000, 0x10000));
         Assert.Contains("1 live over unmapped memory", registry.Summary, StringComparison.Ordinal);
         registry.Mapped(0x100000, 0x10000);
         Assert.Contains("0 live over unmapped memory", registry.Summary, StringComparison.Ordinal);
         Assert.NotNull(registry.Find(0x100000));
-
-        GpuTextureRegistry.RetireUnmapped = true;
-
-        try
-        {
-            Retires(registry);
-        }
-        finally
-        {
-            GpuTextureRegistry.RetireUnmapped = false;
-        }
-    }
-
-    private static void Retires(GpuTextureRegistry registry)
-    {
-        // Unmapped again: retired only once it stays unmapped for the grace, then released after the usual one.
-        Assert.Equal(0, registry.Unmapped(0x300000, 0x10000));
-        Assert.Equal(1, registry.Unmapped(0x100000, 0x10000));
-        registry.Advance(GpuTextureRegistry.UnmappedGraceFrames - 1);
-        Assert.NotNull(registry.Find(0x100000));
-
-        registry.Advance(GpuTextureRegistry.UnmappedGraceFrames);
-        Assert.Null(registry.Find(0x100000));
-        Assert.NotNull(registry.Find(0x200000));
-
-        registry.Advance(GpuTextureRegistry.UnmappedGraceFrames + GpuTextureRegistry.GraceFrames);
-        Assert.Equal(1, registry.Released);
-        Assert.Contains("1 retired as their memory was unmapped", registry.Summary, StringComparison.Ordinal);
         registry.Dispose();
     }
 
     /// <summary>
-    /// Unmaps, remaps, retirements and releases on the game's threads run beside the summary the sampler and the hang watch
-    /// read (w83's sampler went quiet after its first sample with the retire on): none waits on another for good.
+    /// Unmaps, remaps and frame advances on the game's threads run beside the summary the sampler and the hang watch read:
+    /// none waits on another for good.
     /// </summary>
     [Fact]
     public void Unmaps_and_releases_run_beside_the_summary_without_blocking_it()
     {
+        const long FramesPerRound = 600;
         using var test = TestRuntime.Create();
         var device = new XboxDevice(test);
         var registry = new GpuTextureRegistry(() => [], () => []);
         var textures = Enumerable.Range(0, 64).Select(i => Texture(test, device, 0x100000 + ((ulong)i * 0x10000))).ToArray();
-        GpuTextureRegistry.RetireUnmapped = true;
-
-        try
+        bool done = false;
+        var game = new Thread(() =>
         {
-            bool done = false;
-            var game = new Thread(() =>
+            for (int round = 0; round < 200; round++)
             {
-                for (int round = 0; round < 200; round++)
-                {
-                    var texture = textures[round % textures.Length];
-                    registry.Register(texture);
-                    registry.Unmapped(texture.Address, 0x10000);
-                    registry.Mapped(texture.Address, 0x10000);
-                    registry.Unmapped(texture.Address, 0x10000);
-                    registry.Advance(round * GpuTextureRegistry.UnmappedGraceFrames);
-                }
+                var texture = textures[round % textures.Length];
+                registry.Register(texture);
+                registry.Unmapped(texture.Address, 0x10000);
+                registry.Mapped(texture.Address, 0x10000);
+                registry.Unmapped(texture.Address, 0x10000);
+                registry.Advance(round * FramesPerRound);
+            }
 
-                Volatile.Write(ref done, true);
-            });
-            var sampler = new Thread(() =>
-            {
-                while (!Volatile.Read(ref done))
-                {
-                    Assert.Contains("textures", registry.Summary, StringComparison.Ordinal);
-                }
-            });
-
-            game.Start();
-            sampler.Start();
-
-            Assert.True(game.Join(TimeSpan.FromSeconds(30)) && sampler.Join(TimeSpan.FromSeconds(30)));
-        }
-        finally
+            Volatile.Write(ref done, true);
+        });
+        var sampler = new Thread(() =>
         {
-            GpuTextureRegistry.RetireUnmapped = false;
-        }
+            while (!Volatile.Read(ref done))
+            {
+                Assert.Contains("textures", registry.Summary, StringComparison.Ordinal);
+            }
+        });
+
+        game.Start();
+        sampler.Start();
+
+        Assert.True(game.Join(TimeSpan.FromSeconds(30)) && sampler.Join(TimeSpan.FromSeconds(30)));
     }
 
     [Theory]

@@ -192,7 +192,7 @@ internal sealed unsafe class GpuTextures : IDisposable
         var texture = Register(address, description, desktop, desc.Format, ShaderResourceState, false);
         ComObject.Release(desktop);
 
-        // Counted as over unmapped memory (the summary; --retire-unmapped-textures retires it if it stays so).
+        // Counted as over unmapped memory (the summary; retired once no view record names it).
         if (charge > 0)
         {
             texture.UnmappedCharge = charge;

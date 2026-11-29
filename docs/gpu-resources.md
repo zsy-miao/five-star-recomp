@@ -82,10 +82,8 @@ flowchart LR
   opening cutscene the game streams textures through the same memory, about 45,000 were made in 7 minutes, and once
   video memory was full the process grew by 2 to 3 GB every 30 s until the machine ran out.
   Textures over memory the game unmaps (XMem pages unmapped at their GPU address) are counted (`N live over unmapped
-  memory` in the texture counters) and, with `--retire-unmapped-textures`, retired and released 8 presents later: only a
-  new texture over the same range retires one otherwise, and #13's long run (w79, w80 alike) grew its placed texture heaps
-  from 0.5 to 10.5 GB. Off by default: if the game maps the pages again at the same address and reads through descriptors
-  it made before (slot 70 or records copied from them), those would name a released texture.
+  memory` in the texture counters). It is retired once no view record names it (below): the game may map the pages
+  again at the same address and read through descriptors it made before.
 - **Texture lifetime: views at release** (`ReleasedTextureViews`). Before the registry releases any texture (replaced,
   aged alias, unmapped), every descriptor still holding one of its SRVs or UAVs is written again: over the texture now
   at its address when that one has its shape, format and flags, else as a null view of the same dimension. The handles
@@ -178,7 +176,6 @@ flowchart LR
   (`TextureViewHandles`); `WindowRecordIndices` counts the records naming each heap index. A retired texture's views
   still at their handles become null views of the same dimension first (`ViewNulled`), so a record naming one later
   reads zeros, as the console reads unmapped memory. Without a mirrored window (a descriptor ring) none is retired.
-  `--retire-unmapped-textures` still retires any texture unmapped for 600 presents, named or not.
 - **Heap slack and kept aliases**: shared texture heaps are 64 MiB (256 before) and a texture goes into the fullest
   heap with room, so the emptier ones drain and go back (checked once a frame); w111b kept 2 to 3 GB of its 12 GB of
   heaps unused and returned none. Retired textures kept over their range for older descriptors stay within 512 MiB
@@ -188,7 +185,7 @@ flowchart LR
 - **Views over memory never mapped** (`ViewCreatedUnmapped`) make textures only within `--unmapped-view-budget` (MiB,
   default 1024) of live such textures: a texture stops counting when a page under it is mapped or it is released.
   Past the budget such a view is a null descriptor (`ViewUnmappedOverBudget`). They count as over unmapped memory in
-  the summary, so `--retire-unmapped-textures` retires them too. w110/w111b made 134k-227k of them; the placed heaps
+  the summary. w110/w111b made 134k-227k of them; the placed heaps
   grew to 12 GB against the game's 7 GB of physical pages. The texture counters line ends with their live bytes, the
   bytes of the retired textures kept over their range, and the uploader's upload buffers (one past 32 MiB is not kept).
 - **Textures in XMem reservations** are read page by page (`GameMemorySource.Gather`, `UploadGathered`): each 64 KiB

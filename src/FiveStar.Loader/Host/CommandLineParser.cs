@@ -638,14 +638,6 @@ internal sealed class CommandLineParser
         return true;
     }
 
-    /// <summary><c>--retire-unmapped-textures</c>.</summary>
-    private bool SetRetireUnmapped()
-    {
-        _options.RetireUnmappedTextures = true;
-
-        return true;
-    }
-
     /// <summary><c>--d3d12-nan-scan &lt;pipeline text&gt;</c>, its dwords, and <c>--trace-exposure &lt;n&gt;</c>.</summary>
     private bool SetNanScan(string option)
     {
@@ -778,8 +770,6 @@ internal sealed class CommandLineParser
                 return SetNanScan(option);
             case "--capture-dispatch" or "--capture-dispatch-dir":
                 return SetCaptureDispatch(option);
-            case "--retire-unmapped-textures":
-                return SetRetireUnmapped();
             case "--keep-unmapped-textures":
                 _options.KeepUnmappedTextures = true;
 

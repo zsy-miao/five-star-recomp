@@ -266,7 +266,7 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
 
     private const int MebibyteShift = 20;
 
-    /// <summary>A page the game mapped or unmapped: the textures over it (at its GPU address, the alias of a CPU range) are marked, or retired (<see cref="GpuTextureRegistry.RetireUnmapped"/>).</summary>
+    /// <summary>A page the game mapped or unmapped: the textures over it (at its GPU address, the alias of a CPU range) are marked (<see cref="GpuTextureRegistry.Unmapped"/>).</summary>
     private void UnmappedTextures(XMemPhysicalMemory memory, nint address, ulong frame)
     {
         nint page = (nint)((ulong)address & ~(XMemPhysicalMemory.PageSize - 1));
