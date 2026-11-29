@@ -364,7 +364,12 @@ writes the CPU reads back through the BAR. Aftermath (w813) names the fault: a w
 heap (`--bar-graphics-memory-mib 1024`, w815) the game laid that record inside the heap (offset 0x1250b290) and the
 device was lost again right after the same 0x44-byte copy, about 60 s in. Standalone, a 2.2 GiB upload heap (steered
 or not, write-watched or not) takes that copy on direct and compute queues, and WriteBufferImmediate at offsets from
-0x100 to 0x89600000, without a fault; so does a CUSTOM heap. Parked until the cause is found. Not yet: write-combined XMem frames (the 1.6 GiB
+0x100 to 0x89600000, without a fault; so does a CUSTOM heap. With Aftermath on the 1 GiB split (w817) the fault
+is the destination of the first copy into the heap (0xf00 bytes at offset 0x10460000, front-end write, not
+translated), not the 0x44-byte record: in every boot the device is lost at the first GPU copy into the heap. The heap's
+buffer is not over-released (w818: thousands of references and the same GPU address at that copy). The GPU writes this
+memory (copies, bottom-of-pipe cells, the command processor's own writes on the console), so a home it cannot write
+through the front end does not fit it; GPU-written ranges would have to stay out of the heap. Parked. Not yet: write-combined XMem frames (the 1.6 GiB
 range, the GPU pool's pieces), which need the page store to give such a reservation's frames from a GPU upload heap
 mapped at the reservation (in w481 each of its frames was mapped once).
 
