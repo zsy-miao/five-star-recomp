@@ -111,8 +111,8 @@ public sealed unsafe class D3D12XObjectTests
     }
 
     /// <summary>
-    /// The hint slots (list 75, 101, 126, 142 and allocator 9) are accepted without a stub; a shading rate or a quad
-    /// sample mask the desktop list is not given is warned about once.
+    /// The hint slots (list 75, 101, 126, 142 and allocator 9) are accepted without a stub; a shading rate the desktop
+    /// list is not given is warned about once, and a quad sample mask is kept for the list's draws.
     /// </summary>
     [Fact]
     public void The_hint_slots_are_accepted_and_a_value_that_is_not_set_is_warned_about_once()
@@ -142,7 +142,26 @@ public sealed unsafe class D3D12XObjectTests
 
         Assert.Equal(0, test.Runtime.Stubs.NotImplementedCallCount);
         Assert.Single(log.ToString().Split('\n'), line => line.Contains("a shading rate of 0x5", StringComparison.Ordinal));
-        Assert.Single(log.ToString().Split('\n'), line => line.Contains("a quad sample mask of 0xff00ff00ff00ff", StringComparison.Ordinal));
+        Assert.Equal(HalfMask, Shims.D3D12X.QuadSampleMasks.Of((XboxObject*)list));
+    }
+
+    /// <summary>
+    /// The game dissolves two levels of detail into each other under complementary quad sample masks; the desktop has
+    /// no such mask, so exactly one of each pair is drawn, the one that keeps more of the quad.
+    /// </summary>
+    [Theory]
+    [InlineData(0xFFFF00000000FFFF, true)]
+    [InlineData(0x0000FFFFFFFF0000, false)]
+    [InlineData(0xFFFF0000FFFFFFFF, true)]
+    [InlineData(0x0000FFFF00000000, false)]
+    [InlineData(0x000000000000FFFF, false)]
+    [InlineData(0xFFFFFFFFFFFF0000, true)]
+    [InlineData(ulong.MaxValue, true)]
+    [InlineData(0UL, false)]
+    public void Of_a_quad_sample_mask_and_its_complement_exactly_one_is_drawn(ulong mask, bool drawn)
+    {
+        Assert.Equal(drawn, Shims.D3D12X.QuadSampleMasks.Draws(mask));
+        Assert.NotEqual(drawn, Shims.D3D12X.QuadSampleMasks.Draws(~mask));
     }
 
     [Fact]

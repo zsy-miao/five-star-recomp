@@ -16,8 +16,8 @@ namespace FiveStar.Loader.Shims.D3D12X;
 /// <item>List 126 (a shading rate and two combiners, 0x140032638): every call seen asks for rate 0, one sample per
 /// pixel, which is what the desktop draws without it. Another rate is warned about and still not set.</item>
 /// <item>List 142 (a 64-bit sample mask for a pixel quad, 16 bits a pixel, 0x1400329e3): mostly all ones, but the game
-/// also masks whole pixels of the quad (0xffff000000000000, 0x0000ffff00000000 and four more seen), a
-/// stipple the desktop has no state for. Such a mask is warned about and not set: those draws cover every pixel.</item>
+/// also masks whole pixels of the quad (0xffff000000000000, 0x0000ffff00000000 and eight more seen), a
+/// stipple the desktop has no state for. The mask is kept and honoured by its coverage (<see cref="QuadSampleMasks"/>).</item>
 /// <item>Allocator 9 (a callback and its context, 0x140188501): the console driver asks the game for command memory
 /// through it (0x14555DF10). The desktop allocator owns its memory and never calls it.</item>
 /// </list>
@@ -81,11 +81,6 @@ internal static unsafe class AcceptedHintSlots
         try
         {
             QuadSampleMasks.Set(self, mask);
-
-            if (mask != ulong.MaxValue)
-            {
-                Unhonoured("a quad sample mask", mask);
-            }
         }
         catch (Exception exception)
         {
