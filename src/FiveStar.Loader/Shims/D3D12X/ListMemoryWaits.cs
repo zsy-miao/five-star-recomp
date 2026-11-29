@@ -8,7 +8,8 @@ namespace FiveStar.Loader.Shims.D3D12X;
 /// <summary>
 /// The memory waits a command list recorded since its last Reset (slots 73 and 74, <see cref="MemoryWaits"/>), kept in
 /// its wrapper with the segment each one precedes (<see cref="ListSegments"/>), and the last addresses its bottom-of-pipe
-/// writes went to: a wait on an address the same list wrote before it is met by the list's own order and is not kept.
+/// writes went to: a wait on an address the same list wrote before it is met by the list's own order and is not kept,
+/// unless the value the list wrote does not meet it (<see cref="MemoryWaits.MetByOwnWrite"/>).
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 internal unsafe struct ListMemoryWaits

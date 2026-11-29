@@ -127,6 +127,32 @@ public sealed unsafe class IndirectBatchTests
         }
     }
 
+    [Fact]
+    public void A_new_recording_forgets_the_source_buffers_of_the_last()
+    {
+        Enable(true);
+        var list = (XboxObject*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(XboxInterfaces.CommandListObjectSize);
+
+        try
+        {
+            // The last recording's pass read these buffers; the game may release them before the list records again.
+            var batch = ListIndirectBatch.Of(list);
+            (batch->Open, batch->NextSource) = (1, 2);
+            (batch->SourceBuffers[0], batch->SourceBuffers[1]) = (0x1000, 0x2000);
+
+            IndirectGather.Reset(list);
+
+            Assert.Equal(0, batch->Open);
+            Assert.Equal(0, batch->NextSource);
+            Assert.Equal([0L, 0L, 0L, 0L], new Span<long>(batch->SourceBuffers, ListIndirectBatch.Sources).ToArray());
+        }
+        finally
+        {
+            Enable(false);
+            System.Runtime.InteropServices.NativeMemory.Free(list);
+        }
+    }
+
     private static bool Opens(XboxObject* list, IndirectCall call, nint source)
     {
         Assert.True(IndirectBatch.Try(list, call, source, 0, 0, 0, out _, out _, out bool opened));

@@ -145,11 +145,28 @@ internal static unsafe class IndirectBatch
         ClampBarriers.AfterExecute(self->Inner, batch->Buffer);
     }
 
-    /// <summary>A new recording or segment, a desktop list of its own: the open batch is dropped without a barrier.</summary>
+    /// <summary>A new segment, a desktop list of its own: the open batch is dropped without a barrier.</summary>
     [HotPath]
     public static void Drop(XboxObject* self)
     {
         ListIndirectBatch.Of(self)->Open = 0;
+    }
+
+    /// <summary>
+    /// A new recording: the open batch is dropped and the source buffers of the last recording are forgotten. The game
+    /// may have released them since, and the next batch's pass asked each for its address and size.
+    /// </summary>
+    [HotPath]
+    public static void Reset(XboxObject* self)
+    {
+        var batch = ListIndirectBatch.Of(self);
+        batch->Open = 0;
+        batch->NextSource = 0;
+
+        for (int i = 0; i < ListIndirectBatch.Sources; i++)
+        {
+            batch->SourceBuffers[i] = 0;
+        }
     }
 
     /// <summary>

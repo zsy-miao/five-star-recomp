@@ -46,7 +46,7 @@ internal sealed unsafe class XboxGameMemoryBuffers
     private static readonly Guid ResourceIid = new("696442be-a72e-4059-bc79-5b5c98040fad");
 
     private readonly object _gate = new();
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<nint, byte> _tried = new();
+    private readonly CoverAttempts _tried = new();
     private readonly Dictionary<nint, (ulong Size, bool Writable)> _sizes = [];
     private readonly XboxObjects _objects;
     private readonly AddressTable _addresses;
@@ -96,7 +96,8 @@ internal sealed unsafe class XboxGameMemoryBuffers
     /// <summary>
     /// Covers the allocation holding <paramref name="address"/> with a buffer, once per allocation. Every miss asks, so
     /// the allocation is found without VirtualQuery (<see cref="MemoryRegionInformation"/>): XMem pages are skipped, and an
-    /// allocation tried before is not walked again.
+    /// allocation tried before is not walked again. True when a buffer covers it, also one another thread just made
+    /// (<see cref="CoverAttempts"/>): the caller looks the address up again.
     /// </summary>
     private bool TryCover(ulong address)
     {
@@ -112,16 +113,22 @@ internal sealed unsafe class XboxGameMemoryBuffers
         nint allocation = region.AllocationBase;
 
         // In a GPU upload heap (--bar-graphics-memory) the heap's own buffer is the GPU's view, whatever the window.
-        if (_barHeaps.TryGet(allocation, out nint barBuffer, out ulong barBytes))
+        nint key = allocation;
+        bool bar = _barHeaps.TryGet(allocation, out nint barBuffer, out ulong barBytes);
+
+        if (!bar)
         {
-            return CoverBar(allocation, barBuffer, barBytes);
+            key = Key(device, allocation, address);
         }
 
-        nint key = Key(device, allocation, address);
-
-        if (_tried.ContainsKey(key))
+        if (_tried.TryGet(key, out bool covered))
         {
-            return false;
+            return covered;
+        }
+
+        if (bar)
+        {
+            return CoverBar(allocation, barBuffer, barBytes);
         }
 
         if (!region.FullyCommittedPrivate && !CommittedPage((nint)address))
@@ -129,28 +136,32 @@ internal sealed unsafe class XboxGameMemoryBuffers
             return false;
         }
 
-        lock (_gate)
-        {
-            return _tried.TryAdd(key, 0) && Cover(device, allocation, key);
-        }
+        return CoverFirst(device, allocation, key);
     }
 
     /// <summary>The buffer over a GPU upload heap the game's allocation lives in, added once: no heap is opened over it.</summary>
     private bool CoverBar(nint allocation, nint buffer, ulong bytes)
     {
-        lock (_gate)
+        return _tried.Cover(allocation, () =>
         {
-            if (!_tried.TryAdd(allocation, 0))
-            {
-                return false;
-            }
-
             ulong gpu = ((delegate* unmanaged<nint, ulong>)ComObject.Slot(buffer, GetGpuAddressSlot))(buffer);
             _addresses.Add(new AddressRange((ulong)allocation, bytes, gpu, buffer));
             _log.Info($"  [d3d12_xs] game memory 0x{allocation:x} (0x{bytes:x} bytes) on the GPU at 0x{gpu:x}, in video memory (a GPU upload heap)");
 
             return true;
-        }
+        });
+    }
+
+    /// <summary>The first cover of <paramref name="key"/>; a thread that arrives while it runs gets its result.</summary>
+    private bool CoverFirst(nint device, nint allocation, nint key)
+    {
+        return _tried.Cover(key, () =>
+        {
+            lock (_gate)
+            {
+                return Cover(device, allocation, key);
+            }
+        });
     }
 
     /// <summary>Opens the buffer over the allocation, or over its window at <paramref name="key"/>, and adds its range; under the lock.</summary>

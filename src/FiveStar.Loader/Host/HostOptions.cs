@@ -379,8 +379,8 @@ internal sealed record HostOptions
     /// <summary>Check the bound tables' views before each draw and dispatch (<c>--check-view-liveness</c>).</summary>
     public bool CheckViewLiveness { get; set; }
 
-    /// <summary>Mirror the tables a recording's work reads again when it is submitted (<c>--mirror-at-submission</c>).</summary>
-    public bool MirrorAtSubmission { get; set; }
+    /// <summary>Mirror the tables a recording's work reads again when it is submitted (on; <c>--no-mirror-at-submission</c> turns it off).</summary>
+    public bool MirrorAtSubmission { get; set; } = true;
 
     /// <summary>Work items a recording's clamped indirect records may ask for (<c>--indirect-work-budget</c>).</summary>
     public uint IndirectWorkBudget { get; set; } = Shims.D3D12X.IndirectClamp.DefaultWorkBudget;

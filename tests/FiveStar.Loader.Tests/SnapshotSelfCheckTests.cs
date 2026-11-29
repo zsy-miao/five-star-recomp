@@ -253,6 +253,10 @@ public sealed unsafe class SnapshotSelfCheckTests
         Assert.Equal(["MS_VS_TransformD", "PedTransform"], settings.Value.Texts);
         Assert.Throws<FiveStar.Loader.Host.CommandLineException>(() => new FiveStar.Loader.Host.CommandLineParser(["--snapshot-self-check", "0"]).Parse());
 
+        // Tables are mirrored again at submission unless told not to.
+        Assert.True(new FiveStar.Loader.Host.CommandLineParser([]).Parse().MirrorAtSubmission);
+        Assert.False(new FiveStar.Loader.Host.CommandLineParser(["--no-mirror-at-submission"]).Parse().MirrorAtSubmission);
+
         // The clamp's budget is 2^27 work items unless --indirect-work-budget gives another, compiled into its programs.
         Assert.Equal(IndirectClamp.DefaultWorkBudget, new FiveStar.Loader.Host.CommandLineParser([]).Parse().IndirectWorkBudget);
         Assert.Equal(1u << 31, new FiveStar.Loader.Host.CommandLineParser(["--indirect-work-budget", "2147483648"]).Parse().IndirectWorkBudget);

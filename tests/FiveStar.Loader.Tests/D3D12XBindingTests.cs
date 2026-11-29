@@ -203,6 +203,33 @@ public sealed unsafe class D3D12XBindingTests
     }
 
     [Fact]
+    public void Another_root_signature_forgets_the_arguments_set_under_the_last_one()
+    {
+        using var test = TestRuntime.Create();
+        var device = new XboxDevice(test);
+        var heap = ViewHeap(device, SmallHeap);
+        nint table = GameRootSignature(device);
+        nint constants = RootSignature(device, Serialize(new RootParameter1(new RootConstants(0, 0, 2), ShaderVisibility.All)));
+
+        nint list = device.DirectList();
+        var bindings = CommandListBindings.Of((FiveStar.Loader.Shims.D3D12X.XboxObject*)list);
+        var setRoot = (delegate* unmanaged<nint, nint, void>)XboxDevice.Vtable(list)[ListSetComputeRootSlot];
+        nint* heaps = stackalloc nint[] { heap.Heap };
+        ((delegate* unmanaged<nint, uint, nint*, void>)XboxDevice.Vtable(list)[ListSetHeapsSlot])(list, 1, heaps);
+
+        setRoot(list, table);
+        ((delegate* unmanaged<nint, uint, ulong, void>)XboxDevice.Vtable(list)[ListSetComputeTableSlot])(list, 0, heap.Gpu + (TableSize * heap.Increment));
+        Assert.Equal(TableSize * DescriptorWindow.ViewRecordBytes, bindings->Compute[UserData.ComputeBase]);
+
+        // The same root signature again keeps its arguments. Under another one the table's pointer would be read as
+        // its first constant unless the game sets that: it reads zero.
+        setRoot(list, table);
+        Assert.Equal(TableSize * DescriptorWindow.ViewRecordBytes, bindings->Compute[UserData.ComputeBase]);
+        setRoot(list, constants);
+        Assert.Equal(0u, bindings->Compute[UserData.ComputeBase]);
+    }
+
+    [Fact]
     public void The_remap_gives_touched_pages_desktop_pages_in_order_and_keeps_each_contiguous()
     {
         var remap = new DescriptorRemap(DescriptorWindow.ReservedViews, DescriptorWindow.MaxViews, GameViews);
@@ -625,6 +652,13 @@ public sealed unsafe class D3D12XBindingTests
         var blob = Serialize(new RootParameter1(
             new RootDescriptorTable1(new DescriptorRange1(DescriptorRangeType.ShaderResourceView, 1, 0), new DescriptorRange1(DescriptorRangeType.UnorderedAccessView, 1, 0)),
             ShaderVisibility.All));
+
+        return RootSignature(device, blob);
+    }
+
+    /// <summary>A root signature of <paramref name="blob"/>, created through device slot 16.</summary>
+    private static nint RootSignature(XboxDevice device, byte[] blob)
+    {
         Guid iid = new("c54a6b66-72df-4ee8-8be5-a946a1429214");
         nint root = 0;
 

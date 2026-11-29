@@ -92,7 +92,7 @@ internal static unsafe class IndirectGather
         scratch->GatherSegment = 0;
         scratch->Unsynced = 0;
         Opened(scratch);
-        IndirectBatch.Drop(self);
+        IndirectBatch.Reset(self);
 
         // The buffer is written again by this recording's preludes, which run after the list's last run on its queue.
         if (Batches.TryGetValue((nint)self, out var batch))

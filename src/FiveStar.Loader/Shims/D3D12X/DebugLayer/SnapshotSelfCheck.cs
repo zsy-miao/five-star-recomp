@@ -12,8 +12,9 @@ namespace FiveStar.Loader.Shims.D3D12X.DebugLayer;
 /// with what title memory holds, for one draw, dispatch or ExecuteIndirect in N and every one whose pipeline name holds
 /// one of the texts. At the work: the descriptor records the window mirrors for each bound table (as far as the
 /// programs read, and apart from that out to 1,024 records and from each root constant that holds a record's offset),
-/// the user-data block against the list's registers, and whether root addresses and buffer records' bases have a page
-/// in the address map. At the recording's submission the same again (other threads have filled their tables by then,
+/// the user-data block against the list's registers, and whether root addresses and the bases of buffer view records
+/// (those that name a desktop descriptor too: the game keeps plain data in its tables as well) have a page in the
+/// address map. At the recording's submission the same again (other threads have filled their tables by then,
 /// so a record still differing is one the GPU reads stale), the user-data block against what was uploaded, how far the
 /// ring moved since the recording's first block, whether the recording ran before, and where addresses and indirect
 /// arguments resolve now. Records the argument clamp ran empty are counted on the GPU (<see cref="IndirectRefusals"/>).
@@ -261,7 +262,7 @@ internal static unsafe class SnapshotSelfCheck
         {
             uint high = views.RecordDword(index + i, 1) & BaseHighMask;
 
-            if (high != 0)
+            if (high != 0 && views.IsBasedView(index + i))
             {
                 Address(place, views.RecordDword(index + i, 0) | ((ulong)high << HighShift), parameter, i);
             }

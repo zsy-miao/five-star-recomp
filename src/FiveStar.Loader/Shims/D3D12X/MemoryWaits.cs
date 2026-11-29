@@ -73,6 +73,7 @@ internal static unsafe class MemoryWaits
     private static long _timedOut;
     private static long _dropped;
     private static long _notKept;
+    private static long _ownWriteUnmet;
     private static long _writerReports;
     private static long _releasedForCpu;
     private static long _lastActivity;
@@ -161,8 +162,7 @@ internal static unsafe class MemoryWaits
         Memory.MemoryCensus.Gpu(address, (ulong)bytes, write: false);
         var waits = ListMemoryWaits.Of(list);
 
-        // A wait after the list's own write to that address is met by the list's order.
-        if (!MemoryComparison.Blocks(comparison) || waits->HasWritten(address))
+        if (!MemoryComparison.Blocks(comparison) || MetByOwnWrite(list, address, bytes, comparison, value, mask))
         {
             Interlocked.Increment(ref _dropped);
 
@@ -194,6 +194,37 @@ internal static unsafe class MemoryWaits
             IndirectGather.Close(list);
             NotKept(address, value, work);
         }
+    }
+
+    /// <summary>
+    /// Whether a wait after the list's own write to <paramref name="address"/> in this recording is met by the list's
+    /// order: the value it wrote last meets the wait. A value that does not is one another queue has to write, and the
+    /// wait is kept (it was dropped before, whatever the list wrote). Met as before when the value is not known: another
+    /// list recorded a write there since, or the write was narrower than the wait.
+    /// </summary>
+    internal static bool MetByOwnWrite(XboxObject* list, ulong address, int bytes, int comparison, ulong value, ulong mask)
+    {
+        if (!ListMemoryWaits.Of(list)->HasWritten(address))
+        {
+            return false;
+        }
+
+        if (!MemoryWaitWriters.LastWrite((nint)list, address, out ulong written, out int writtenBytes) || writtenBytes < bytes)
+        {
+            return true;
+        }
+
+        if (MemoryComparison.Holds(comparison, written, value, mask))
+        {
+            return true;
+        }
+
+        if (Interlocked.Increment(ref _ownWriteUnmet) <= DetailedEvents)
+        {
+            _log?.Info($"  [memory wait] kept after the list's own write: 0x{address:x} holds 0x{written:x} once list 0x{(nint)list:x} ran so far, and the wait (op {comparison}) is for 0x{value:x}");
+        }
+
+        return false;
     }
 
     private static void NotKept(ulong address, ulong value, int work)
