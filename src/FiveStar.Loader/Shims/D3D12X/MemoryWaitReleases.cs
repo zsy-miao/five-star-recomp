@@ -19,7 +19,9 @@ internal static class MemoryWaitReleases
 
     private static readonly long[] Released = new long[Enum.GetValues<WaitRelease>().Length];
     private static readonly ConcurrentDictionary<(nint Pipeline, WaitRelease Reason), long> ByPipeline = new();
-    private static long _givenUp;
+    private static long _throttleYields;
+    private static long _latencyYields;
+    private static long _spareAllocators;
     private static long _unreadable;
     private static long _notKept;
     private static long _keptForWriter;
@@ -36,8 +38,30 @@ internal static class MemoryWaitReleases
         }
     }
 
-    /// <summary>A wait on an address that timed out before, not waited for.</summary>
-    public static void GivenUp() => Interlocked.Increment(ref _givenUp);
+    /// <summary>The present throttle stopped waiting for work behind a wait whose writer is not submitted (<see cref="MemoryWaits.Starves"/>).</summary>
+    public static void ThrottleGaveWay() => Interlocked.Increment(ref _throttleYields);
+
+    /// <summary>The swap chain's latency wait stopped for the same reason.</summary>
+    public static void LatencyGaveWay() => Interlocked.Increment(ref _latencyYields);
+
+    /// <summary>The present recorder took another allocator instead of waiting for a back buffer's last copy.</summary>
+    public static void SpareAllocator() => Interlocked.Increment(ref _spareAllocators);
+
+    /// <summary>The waits released before memory held, by every path: 0 when the game's order was kept.</summary>
+    public static long ReleasedUnmet
+    {
+        get
+        {
+            long unmet = 0;
+
+            for (int i = 0; i < Released.Length; i++)
+            {
+                unmet += Interlocked.Read(ref Released[i]);
+            }
+
+            return unmet;
+        }
+    }
 
     /// <summary>A wait on memory the CPU cannot read (not mapped, not game memory), not waited for.</summary>
     public static void Unreadable() => Interlocked.Increment(ref _unreadable);
@@ -59,7 +83,9 @@ internal static class MemoryWaitReleases
             var text = new StringBuilder();
             text.Append(CultureInfo.InvariantCulture, $"memory waits: {counts.Recorded} recorded, {counts.Held} met at submission, {counts.Deferred} waited for on the GPU; released unmet: ");
             text.Append(CultureInfo.InvariantCulture, $"{Read(WaitRelease.Present)} past a present once submissions stopped, {Read(WaitRelease.PresentHold)} after {MemoryWaits.PresentHoldMilliseconds} ms past a present, {Interlocked.Read(ref _metPastPresent)} met past a present, {Read(WaitRelease.Throttle)} by the throttle, {Read(WaitRelease.CpuBlock)} for a CPU block, {Read(WaitRelease.PresentBlock)} for the present recorder,{Read(WaitRelease.Timeout)} by the timeout; {Interlocked.Read(ref _keptForWriter)} releases kept for a submitted writer; ");
-            text.Append(CultureInfo.InvariantCulture, $"not waited for: {Interlocked.Read(ref _givenUp)} given up, {Interlocked.Read(ref _unreadable)} unreadable, {Interlocked.Read(ref _notKept)} not kept");
+            text.Append(CultureInfo.InvariantCulture, $"not waited for: {Interlocked.Read(ref _unreadable)} unreadable, {Interlocked.Read(ref _notKept)} not kept; ");
+            text.Append(CultureInfo.InvariantCulture, $"blocks of ours that gave way to a wait: {Interlocked.Read(ref _throttleYields)} throttle, {Interlocked.Read(ref _latencyYields)} swap chain latency, {Interlocked.Read(ref _spareAllocators)} present allocators taken");
+
             var top = ByPipeline.ToArray().OrderByDescending(pair => pair.Value).Take(Shown).ToArray();
 
             if (top.Length != 0)

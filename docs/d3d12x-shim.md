@@ -368,10 +368,7 @@ queue should wait for. The game's waits are on frame cells: a record's +0x50 cel
 desktop has no memory wait. A list records its waits (`ListMemoryWaits`; a wait on an address the same list wrote
 before with a value that meets it is met in order and dropped, as are NEVER and ALWAYS). At submission a list with waits goes alone after the
 lists before it; when a wait does not hold yet, the desktop queue waits on that queue's own fence, which a watcher
-thread signals once memory holds, or after 5 s (logged with the writer list and where it was submitted); an address
-that timed out is not waited for again. Before the shim blocks the CPU on a queue (a list submitted again while its
-last run is unfinished, `ListSubmissions`), that queue's waits are released, since the writer may come from the
-blocked thread. One fence for all queues held a writer behind an unrelated wait on another queue: per-queue fences
+thread signals once memory holds. One fence for all queues held a writer behind an unrelated wait on another queue: per-queue fences
 took the story-load timeouts from 17 to 0 (the first frame's waits take longer than 0.5 s but under 5 s). Every
 ticket a queue waits for is signalled: by the watcher (a watch that throws is logged and releases every pending wait)
 or, when the device is bound again, at once (XCL #1452 lost the device right after queue Waits nobody signalled).
@@ -383,6 +380,35 @@ with the state set again (`ListReplayState`: heaps, bindless roots, pipeline, to
 targets, viewports, scissors, blend factor, stencil reference, depth bounds; not open queries or predication).
 Segments run in queue order, each after its waits; a wait at the list's start or right after another joins the
 current segment's. `--no-split-at-waits` holds no wait recorded after work instead.
+
+**A wait holds until its write lands.** The console's waits have no timeout, and a present does nothing to them; an
+unmet wait hangs the GPU. So no wait is released unmet here either. What the console does not have is a CPU thread
+blocked on GPU work: its ExecuteCommandLists, PresentX and Map return at once, and the game submits every list and
+presents from one thread. Where the shim blocks that thread, the work it waits for can stand behind a wait whose
+writer the same thread submits next, a cycle of ours (w834: the presenting thread 5 s in the present recorder, waiting
+for a back buffer's last copy behind a wait of the presenting queue; that wait's writer was on a compute queue, held
+by a wait whose writer was not submitted yet; the render thread meanwhile in the game's own frame wait, 0x142474740,
+for the last present's token). The shim's blocks give way instead of the waits:
+
+- the present recorder never waits for a back buffer's last copy: a frame whose allocators are all still queued takes
+  another one (16 at most; the scaler's source view goes by allocator), and the queue keeps the copies in order;
+- the present throttle and the swap chain's latency wait stop waiting for work that stands behind a wait whose writer
+  is not submitted (`MemoryWaits.Starves`, counted on the sample line);
+- a block that cannot give way (a list submitted again while its last run is queued, a capture or screen sample that
+  waits for the presenting queue, CopyPageMappings, a Map that waits for the GPU) asks every 2 ms whether its work
+  stands behind such a wait, through writers in flight on other queues and the queue waits of `ListSubmissions`;
+  then, when the blocked thread is the one that submitted last, or nothing was submitted for 250 ms
+  (`--present-wait-idle`), those waits are released: an error, logged with the waiting list, the cell and its writer
+  lists (`MemoryWaits.CpuBlocked`);
+- a wait unmet after 5 s is released and logged as an error with every queue's front wait, each time (the address is
+  waited for again).
+
+The writers of a cell are remembered four deep (`WriterHistory`): the game records the next frame's write while the
+last one is still queued, so the last recorded writer alone read "not submitted" for a write that was on its way.
+wh1 (cutscene and prompt, three capture runs of 40): 9,987 waits, 8,423 waited for on the GPU, none released unmet,
+no timeout, no block of ours had to give way; the longest frames (the story load and the cut to gameplay) as before.
+`--release-waits` brings back the releases the next paragraph describes; `--keep-all-waits`, `--keep-waits` and
+`--keep-waits-at-present` act only with it.
 
 The stall that kept splitting off (boots 9 and 10: every queue held for 5 s at one frame, the next frame's writer
 lists recorded but not submitted) was our present throttle (`GpuFrameThrottle`): at a present it blocked the
@@ -397,7 +423,7 @@ about 85% of the waits that held a queue go unmet every frame (w500: 8,007 of 9,
 into strands across the screen and the frame washed red. Holding every wait across a present instead
 (`--keep-waits-at-present`) cycles: writers recorded but not submitted until after the present timed out (w501, the
 presenting thread blocked in the present recorder's wait for a back buffer whose copy ran behind the held queue).
-So a present now holds the pending waits on rather than releasing them, and they go only when the CPU may be blocked
+So with `--release-waits` a present holds the pending waits on rather than releasing them, and they go only when the CPU may be blocked
 on them: once no list was submitted for 250 ms outside the present throttle (`--present-wait-idle`; it was 20 ms until
 w831: then the hair lists' waits, CS_VisHair and InterpolateStrandStyle, went unmet past presents and the hair lost its
 strands in 8 and 10 of 40 frames at the prompt (w826, w829), against 1 and 0 with 250 ms (w831, w832) and 0 with no

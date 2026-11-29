@@ -13,9 +13,11 @@ namespace FiveStar.Loader.Shims.D3D12X.Present;
 /// into it (argument records over the pool's block-end nodes, docs/d3d12x-shim.md). At each present the throttle notes
 /// how far every queue has been submitted (its shim fence, <see cref="ListSubmissions"/>) and waits until the GPU has
 /// finished everything submitted up to the present <see cref="Lag"/> before. A wait longer than 5 s (by default)
-/// gives up (counted), so a lost fence cannot freeze the game. A wait past <see cref="ReleaseWaitsMilliseconds"/>
-/// releases the queues' memory waits (<see cref="MemoryWaits.ReleaseAll"/>): the console has no such throttle, and the
-/// writer a held queue waits for may be work the game submits after this present (a 5 s stall at one story-load frame).
+/// gives up (counted), so a lost fence cannot freeze the game. The console has no such throttle, and the writer a held
+/// queue waits for may be work the game submits after this present (a 5 s stall at one story-load frame): a present
+/// does not wait for work that stands behind a memory wait whose writer is not submitted
+/// (<see cref="MemoryWaits.Starves"/>, counted). With <c>--release-waits</c> a wait past
+/// <see cref="ReleaseWaitsMilliseconds"/> releases the queues' memory waits instead (<see cref="MemoryWaits.ReleaseAll"/>).
 /// </summary>
 internal sealed unsafe class GpuFrameThrottle : IDisposable
 {
@@ -120,7 +122,7 @@ internal sealed unsafe class GpuFrameThrottle : IDisposable
                     MemoryWaits.ReleaseAhead((nint)queue, due[i]);
                 }
 
-                var outcome = WaitFor(queue->Fence, due[i]);
+                var outcome = WaitFor(queue->Fence, due[i], (nint)queue);
                 waited |= outcome != Outcome.Done;
                 gaveUp |= outcome == Outcome.GaveUp;
             }
@@ -180,8 +182,21 @@ internal sealed unsafe class GpuFrameThrottle : IDisposable
         }
     }
 
-    /// <summary>Waits until <paramref name="fence"/> reaches <paramref name="value"/>, at most the longest wait.</summary>
+    /// <summary>
+    /// Waits until <paramref name="fence"/> reaches <paramref name="value"/>, at most the longest wait: a wait the
+    /// caller cannot go on without (a Map that reads the GPU's result), which breaks a cycle of ours
+    /// (<see cref="MemoryWaits.CpuBlocked"/>).
+    /// </summary>
     internal Outcome WaitFor(nint fence, ulong value)
+    {
+        return WaitFor(fence, value, 0);
+    }
+
+    /// <summary>
+    /// As <see cref="WaitFor(nint, ulong)"/>; with <paramref name="queue"/> (the wrapper whose shim fence it is) the
+    /// wait is the throttle's own and gives way to a starved memory wait instead.
+    /// </summary>
+    private Outcome WaitFor(nint fence, ulong value, nint queue)
     {
         if (fence == 0 || value == 0 || Completed(fence) >= value)
         {
@@ -210,12 +225,35 @@ internal sealed unsafe class GpuFrameThrottle : IDisposable
                 MemoryWaits.ReleaseAll(WaitRelease.Throttle);
             }
 
-            long slice = Math.Min(left, ReleaseWaitsMilliseconds);
+            if (queue != 0 && MemoryWaits.Starves(AwaitedWork.OnQueue(queue, value)))
+            {
+                MemoryWaitReleases.ThrottleGaveWay();
+
+                return Outcome.GaveWay;
+            }
+
+            if (queue == 0)
+            {
+                _ = MemoryWaits.CpuBlocked(AwaitedWork.BehindFence(fence, value), WaitRelease.Throttle, "a Map that waits for the GPU");
+            }
+
+            long slice = Math.Min(left, Slice());
             using var wait = BlockingWaits.Enter("GPU frame throttle");
             _ = PresentNative.WaitForSingleObject(_event, (uint)slice);
         }
 
         return Outcome.Waited;
+    }
+
+    /// <summary>How long the wait sleeps between two looks at the memory waits.</summary>
+    private static long Slice()
+    {
+        if (MemoryWaits.Heuristic)
+        {
+            return ReleaseWaitsMilliseconds;
+        }
+
+        return CpuBlock.SliceMilliseconds;
     }
 
     private static ulong Completed(nint fence)
@@ -229,5 +267,8 @@ internal sealed unsafe class GpuFrameThrottle : IDisposable
         Done,
         Waited,
         GaveUp,
+
+        /// <summary>The work stands behind a memory wait whose writer is not submitted: the present goes on.</summary>
+        GaveWay,
     }
 }

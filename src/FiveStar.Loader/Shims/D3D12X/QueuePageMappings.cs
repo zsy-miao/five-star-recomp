@@ -18,9 +18,8 @@ internal static unsafe class QueuePageMappings
 {
     public const int CopyPageMappingsSlot = 31;
 
-    /// <summary>ID3D12Fence::GetCompletedValue and SetEventOnCompletion (d3d12.h).</summary>
+    /// <summary>ID3D12Fence::GetCompletedValue (d3d12.h).</summary>
     private const int GetCompletedValueSlot = 8;
-    private const int SetEventOnCompletionSlot = 9;
 
     public static void Bind(XboxObjects objects)
     {
@@ -67,7 +66,6 @@ internal static unsafe class QueuePageMappings
             return;
         }
 
-        // A null event makes SetEventOnCompletion return once the fence reaches the value.
-        _ = ((delegate* unmanaged<nint, ulong, nint, int>)ComObject.Slot(fence, SetEventOnCompletionSlot))(fence, last, 0);
+        CpuBlock.Wait(fence, last, WaitRelease.CpuBlock, "page mappings copied once the queue is idle");
     }
 }

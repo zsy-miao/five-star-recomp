@@ -20,17 +20,28 @@ namespace FiveStar.Loader.Shims.D3D12X;
 /// The desktop has no memory wait. A wait recorded after work splits the list there (<see cref="ListSplits"/>), so
 /// each wait precedes a desktop list of its own (<see cref="ListMemoryWaits"/>). At submission a segment whose waits do
 /// not all hold yet is preceded by a desktop queue Wait on that queue's fence of this class, and a watcher thread
-/// signals it once memory holds, or after <see cref="TimeoutMilliseconds"/> (logged); an address that timed out is not
-/// waited for again. Each queue's waits are released in its submission order, independently of the other queues: the
-/// writer of a cell is a bottom-of-pipe write on another queue (0x1406c6630, 0x1407d2150: the frame number into a
-/// record's +0x50 cell), and one fence for all queues held that writer behind an unrelated wait.
+/// signals it once memory holds. Each queue's waits are released in its submission order, independently of the other
+/// queues: the writer of a cell is a bottom-of-pipe write on another queue (0x1406c6630, 0x1407d2150: the frame number
+/// into a record's +0x50 cell), and one fence for all queues held that writer behind an unrelated wait.
+/// <para>
+/// A wait is never released unmet, as on the console, where a wait has no timeout and nothing but its write ends it.
+/// What the console does not have is a CPU thread blocked on GPU work: there ExecuteCommandLists, PresentX and Map
+/// return at once. Where the shim blocks one (a list submitted again while its last run is queued, a capture that
+/// waits for the presenting queue), the work it waits for may stand behind a wait whose writer that thread, or one
+/// that waits for it, submits next: a cycle of ours. So the shim's own blocks give way instead: the present recorder
+/// takes another allocator, the present throttle and the swap chain's latency wait stop waiting
+/// (<see cref="Starves"/>), and the blocks that cannot give way release the waits that starve them, logged as an
+/// error with the lists (<see cref="CpuBlocked"/>). A wait still unmet after <see cref="TimeoutMilliseconds"/> is
+/// released and logged as an error each time. <c>--release-waits</c> (<see cref="Heuristic"/>) brings back the
+/// releases by time that this replaced.
+/// </para>
 /// </summary>
 internal static unsafe class MemoryWaits
 {
     public const int Wait32Slot = 73;
     public const int Wait64Slot = 74;
 
-    /// <summary>A wait that has not held by then is released: a missing write must not hold a queue for ever.</summary>
+    /// <summary>A wait that has not held by then is released, an error: a missing write must not hold a queue for ever.</summary>
     public const long TimeoutMilliseconds = 5000;
 
     /// <summary>The default of <see cref="PresentIdleMilliseconds"/>.</summary>
@@ -48,6 +59,7 @@ internal static unsafe class MemoryWaits
     /// <summary>ID3D12CommandQueue::Wait; ID3D12Fence::Signal; ID3D12Device::CreateFence (d3d12.h).</summary>
     private const int QueueWaitSlot = 15;
     private const int FenceSignalSlot = 10;
+    private const int GetCompletedValueSlot = 8;
     private const int CreateFenceSlot = 36;
 
     private const int DwordBytes = 4;
@@ -58,12 +70,15 @@ internal static unsafe class MemoryWaits
     private const long StallMilliseconds = 1500;
     private const int StallDumps = 3;
     private const int StallFrames = 24;
+    private const int MaxChain = 8;
+    private const long ReportedInFull = 64;
 
     private static readonly Guid FenceIid = new("0a753dcf-c4d8-4b91-adf6-be5a60d95a76");
     private static readonly object Gate = new();
     private static readonly Dictionary<nint, QueueWaits> Queues = [];
     private static readonly AutoResetEvent Wake = new(false);
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<ulong, byte> GivenUp = new();
+    private static readonly List<nint> Followed = [];
+    private static readonly Dictionary<nint, QueueEdge> Edges = [];
 
     private static Thread? _watcher;
     private static LoaderLog? _log;
@@ -77,6 +92,8 @@ internal static unsafe class MemoryWaits
     private static long _writerReports;
     private static long _releasedForCpu;
     private static long _lastActivity;
+    private static int _lastSubmitter;
+    private static long _unmetReports;
     private static int _throttling;
     private static ulong _lastStallTicket;
     private static ulong _stallToDump;
@@ -102,7 +119,14 @@ internal static unsafe class MemoryWaits
     /// <summary><c>--keep-waits &lt;reason,...&gt;</c> (a test): the release paths, by <see cref="WaitRelease"/>, that keep their waits.</summary>
     public static bool[] Keep { get; } = new bool[Enum.GetValues<WaitRelease>().Length];
 
-    private static bool Keeps(WaitRelease reason) => Keep[(int)reason];
+    /// <summary>
+    /// <c>--release-waits</c>: the releases by time and place this class had before the shim's own blocks gave way
+    /// (at a present after a hold, by the throttle, before a CPU block, for the present recorder), each unless
+    /// <see cref="Keep"/> says otherwise. Off, none of them releases a wait.
+    /// </summary>
+    public static bool Heuristic { get; set; }
+
+    private static bool Keeps(WaitRelease reason) => !Heuristic || Keep[(int)reason];
 
     /// <summary>Waits recorded, met at submission, waited for on the GPU, released by the timeout, released for a CPU wait, and not kept.</summary>
     public static (long Recorded, long Held, long Deferred, long TimedOut, long ReleasedForCpu, long Dropped) Counts =>
@@ -122,7 +146,8 @@ internal static unsafe class MemoryWaits
             }
 
             Queues.Clear();
-            GivenUp.Clear();
+            Followed.Clear();
+            Edges.Clear();
         }
 
         delegate* unmanaged<XboxObject*, ulong, uint, uint, uint, uint, int> wait32 = &Wait32;
@@ -282,14 +307,9 @@ internal static unsafe class MemoryWaits
                 continue;
             }
 
-            var wait = new PendingWait(waits->Address[i], waits->Bytes[i], waits->Comparison[i], waits->Value[i], waits->Mask[i]) { Pipeline = ListActivity.Of((XboxObject*)list)->Pipeline };
+            var wait = new PendingWait(waits->Address[i], waits->Bytes[i], waits->Comparison[i], waits->Value[i], waits->Mask[i]) { Pipeline = ListActivity.Of((XboxObject*)list)->Pipeline, List = list };
 
-            if (GivenUp.ContainsKey(wait.Address))
-            {
-                Interlocked.Increment(ref _dropped);
-                MemoryWaitReleases.GivenUp();
-            }
-            else if (!wait.Resolve())
+            if (!wait.Resolve())
             {
                 Interlocked.Increment(ref _dropped);
                 MemoryWaitReleases.Unreadable();
@@ -323,7 +343,7 @@ internal static unsafe class MemoryWaits
                     return;
                 }
 
-                state = new QueueWaits(fence);
+                state = new QueueWaits(fence, (nint)queue);
                 Queues.Add((nint)queue, state);
             }
 
@@ -733,11 +753,12 @@ internal static unsafe class MemoryWaits
 
             if (!met && !state.ReleaseNow)
             {
-                TimedOut(front);
+                TimedOut(state, front);
                 MemoryWaitReleases.Unmet(WaitRelease.Timeout, front.Pipeline);
             }
             else if (!met)
             {
+                ReportUnmet(state, front);
                 MemoryWaitReleases.Unmet(state.Reason, front.Pipeline);
             }
 
@@ -792,12 +813,12 @@ internal static unsafe class MemoryWaits
     }
 
     /// <summary>
-    /// Whether the last list that writes the wait's address is already submitted with a value that meets the wait:
-    /// then the wait is kept through a release, and counted once per release that kept it.
+    /// Whether a list that writes the wait's address a value that meets the wait is already submitted: then the wait
+    /// is kept through a release, and counted once per release that kept it.
     /// </summary>
     private static bool WriterInFlight(in PendingWait wait)
     {
-        if (!MemoryWaitWriters.InFlight(wait.Address, out ulong value) || !MemoryComparison.Holds(wait.Comparison, value, wait.Value, wait.Mask))
+        if (!MemoryWaitWriters.Submitted(wait.Address, wait.Comparison, wait.Value, wait.Mask, out _))
         {
             return false;
         }
@@ -805,6 +826,215 @@ internal static unsafe class MemoryWaits
         MemoryWaitReleases.KeptForWriter();
 
         return true;
+    }
+
+    /// <summary>
+    /// A wait released before memory held, without <see cref="Heuristic"/> an error: the reader that waited runs on
+    /// memory its writer has not written. The first <see cref="ReportedInFull"/> and each power of two are logged.
+    /// </summary>
+    private static void ReportUnmet(QueueWaits state, in PendingWait wait)
+    {
+        if (Heuristic)
+        {
+            return;
+        }
+
+        long count = Interlocked.Increment(ref _unmetReports);
+
+        if (count <= ReportedInFull || (count & (count - 1)) == 0)
+        {
+            _log?.Error($"[memory wait] released unmet ({state.Reason}): {Describe(state, wait)}; {count} so far");
+        }
+    }
+
+    /// <summary>The waiting queue and list, the cell and the value it needs, and the lists that write the cell.</summary>
+    private static string Describe(QueueWaits state, in PendingWait wait)
+    {
+        int queue = ((XboxQueueObject*)state.Queue)->Number;
+        long pending = Environment.TickCount64 - (wait.Deadline - TimeoutMilliseconds);
+
+        return $"queue #{queue}'s list 0x{wait.List:x} ({QueueProgress.PipelineName(wait.Pipeline)}) has waited {pending} ms for 0x{wait.Address:x} (op {wait.Comparison}) to reach 0x{wait.Value:x}, which holds 0x{wait.Current():x}; writers: {MemoryWaitWriters.Describe(wait.Address)}";
+    }
+
+    /// <summary>A queue whose submissions are followed (its shim fence exists, <see cref="ListSubmissions"/>); added once.</summary>
+    public static void Follow(XboxQueueObject* queue)
+    {
+        lock (Gate)
+        {
+            if (!Followed.Contains((nint)queue))
+            {
+                Followed.Add((nint)queue);
+            }
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="queue"/> was made to wait on the GPU for the queue whose shim fence is <paramref name="fence"/>
+    /// to reach <paramref name="value"/> (a new recording of a list after its last run on another queue,
+    /// <see cref="ListSubmissions"/>): an order of ours between two queues, which a wait can stand behind.
+    /// </summary>
+    public static void QueueWaitsFor(XboxQueueObject* queue, nint fence, ulong value)
+    {
+        lock (Gate)
+        {
+            Edges[(nint)queue] = new QueueEdge(fence, value, Volatile.Read(ref queue->Signaled));
+        }
+    }
+
+    /// <summary>
+    /// The queues whose front wait starves <paramref name="queue"/>'s work up to <paramref name="value"/>: its own
+    /// front wait when that work is behind it and no writer is submitted, else the wait that holds the writer on the
+    /// queue the writer is on, and the same through a queue it was made to wait for (<see cref="QueueWaitsFor"/>).
+    /// </summary>
+    private static void Holders(nint queue, ulong value, List<QueueWaits> starved, int depth)
+    {
+        if (depth > MaxChain)
+        {
+            return;
+        }
+
+        if (Edges.TryGetValue(queue, out var edge) && Behind(edge.Mark, value) && Completed(edge.Fence) < edge.Value)
+        {
+            HoldersBehind(edge.Fence, edge.Value, starved, depth + 1);
+        }
+
+        if (!Queues.TryGetValue(queue, out var state) || !state.Pending.TryPeek(out var front) || !Behind(front.Mark, value) || front.Met())
+        {
+            return;
+        }
+
+        if (MemoryWaitWriters.Submitted(front.Address, front.Comparison, front.Value, front.Mask, out nint writer))
+        {
+            var submission = ListSubmission.Of(writer);
+            HoldersBehind(submission->Fence, submission->Value, starved, depth + 1);
+        }
+        else if (!starved.Contains(state))
+        {
+            starved.Add(state);
+        }
+    }
+
+    /// <summary><see cref="Holders(nint, ulong, List{QueueWaits}, int)"/> for the queue whose shim fence is <paramref name="fence"/>.</summary>
+    private static void HoldersBehind(nint fence, ulong value, List<QueueWaits> starved, int depth)
+    {
+        foreach (nint queue in Followed)
+        {
+            if (fence != 0 && ((XboxQueueObject*)queue)->Fence == fence)
+            {
+                Holders(queue, value, starved, depth);
+            }
+        }
+    }
+
+    /// <summary>The queues with a starved wait that holds <paramref name="work"/> (under <see cref="Gate"/>).</summary>
+    private static List<QueueWaits> Holders(AwaitedWork work)
+    {
+        var starved = new List<QueueWaits>();
+
+        foreach (nint followed in Followed)
+        {
+            var queue = (XboxQueueObject*)followed;
+
+            if (followed == work.Queue || (work.Inner != 0 && queue->Header.Inner == work.Inner) || (work.Fence != 0 && queue->Fence == work.Fence))
+            {
+                Holders(followed, work.Value, starved, 0);
+            }
+        }
+
+        return starved;
+    }
+
+    private static ulong Completed(nint fence)
+    {
+        return ((delegate* unmanaged<nint, ulong>)ComObject.Slot(fence, GetCompletedValueSlot))(fence);
+    }
+
+    /// <summary>A desktop queue Wait of ours on another queue's shim fence, issued when the waiting queue was submitted to <paramref name="Mark"/>.</summary>
+    private readonly record struct QueueEdge(nint Fence, ulong Value, ulong Mark);
+
+    /// <summary>
+    /// Whether <paramref name="work"/> stands behind a wait only the CPU can end (unmet, no writer submitted): a
+    /// thread of the shim's that would block on that work goes on instead (the present throttle, the swap chain's
+    /// latency wait), as the writer may be what it submits next. Nothing is released.
+    /// </summary>
+    public static bool Starves(AwaitedWork work)
+    {
+        if (Heuristic)
+        {
+            return false;
+        }
+
+        lock (Gate)
+        {
+            return Holders(work).Count != 0;
+        }
+    }
+
+    /// <summary>
+    /// A thread is blocked in the shim on <paramref name="work"/> and cannot go on without it (called while it waits).
+    /// When that work stands behind waits only the CPU can end and this is a cycle (<see cref="Cycle"/>), those waits
+    /// are released, each an error logged with its lists; returns whether any was.
+    /// </summary>
+    public static bool CpuBlocked(AwaitedWork work, WaitRelease reason, string site)
+    {
+        if (Heuristic || !Cycle(Volatile.Read(ref _lastSubmitter) == Environment.CurrentManagedThreadId, SinceActivity(), PresentIdleMilliseconds))
+        {
+            return false;
+        }
+
+        int released = 0;
+
+        lock (Gate)
+        {
+            foreach (var state in Holders(work))
+            {
+                state.ReleaseNow = true;
+                state.Reason = reason;
+                released++;
+                _log?.Error($"[memory wait] a cycle of ours: thread {Environment.CurrentManagedThreadId} is blocked in the shim ({site}) behind a wait whose writer is not submitted; {Describe(state, state.Pending.Peek())}");
+            }
+        }
+
+        if (released != 0)
+        {
+            Interlocked.Add(ref _releasedForCpu, released);
+            Wake.Set();
+        }
+
+        return released != 0;
+    }
+
+    /// <summary>
+    /// Whether a thread blocked in the shim behind a starved wait closes a cycle: it is the thread that submitted
+    /// last (the game submits from one thread, so the writer cannot come while it is blocked), or no list was
+    /// submitted for <paramref name="idleLimit"/> ms (the submitting thread waits for the blocked one).
+    /// </summary>
+    internal static bool Cycle(bool blockedThreadSubmittedLast, long idleMilliseconds, long idleLimit)
+    {
+        return blockedThreadSubmittedLast || idleMilliseconds >= idleLimit;
+    }
+
+    /// <summary>The calling thread submits a list or presents: it is the submitting thread, and the CPU is not blocked.</summary>
+    [HotPath]
+    public static void Submitting()
+    {
+        Volatile.Write(ref _lastSubmitter, Environment.CurrentManagedThreadId);
+        Activity();
+    }
+
+    /// <summary>Every queue's pending waits, the front one with its lists (for a stall or a timeout).</summary>
+    private static void LogPending(string prefix)
+    {
+        lock (Gate)
+        {
+            foreach (var state in Queues.Values)
+            {
+                if (state.Pending.TryPeek(out var front))
+                {
+                    _log?.Warn($"{prefix}{state.Pending.Count} pending; front: {Describe(state, front)}");
+                }
+            }
+        }
     }
 
     /// <summary>A wait pending for <see cref="StallMilliseconds"/>: the first <see cref="StallDumps"/> such tickets dump every thread's stack.</summary>
@@ -825,7 +1055,8 @@ internal static unsafe class MemoryWaits
         _stallToDump = 0;
         _stallDumps++;
         _stacks ??= new Diagnostics.ThreadStacks(ShimContext.Runtime.Images, StallFrames);
-        _log?.Warn($"[memory wait] 0x{address:x} still waited for after {StallMilliseconds} ms; writer: {MemoryWaitWriters.Describe(address)}; every thread:");
+        _log?.Warn($"[memory wait] 0x{address:x} still waited for after {StallMilliseconds} ms; writer: {MemoryWaitWriters.Describe(address)}; every queue's waits, then every thread:");
+        LogPending("  [memory wait stall] ");
 
         if (_log is not null)
         {
@@ -833,15 +1064,18 @@ internal static unsafe class MemoryWaits
         }
     }
 
-    /// <summary>A timed-out address is not waited for again, so a missing writer costs one timeout.</summary>
-    private static void TimedOut(in PendingWait wait)
+    /// <summary>
+    /// A timeout is an error each time (the console's waits have none): the writer was never submitted, or stands
+    /// behind this wait through an order of ours. The address is waited for again the next time.
+    /// </summary>
+    private static void TimedOut(QueueWaits state, in PendingWait wait)
     {
-        GivenUp.TryAdd(wait.Address, 0);
         long count = Interlocked.Increment(ref _timedOut);
 
-        if (count <= DetailedEvents || (count & (count - 1)) == 0)
+        if (count <= ReportedInFull || (count & (count - 1)) == 0)
         {
-            _log?.Warn($"[memory wait] 0x{wait.Address:x} (op {wait.Comparison}) did not reach 0x{wait.Value:x} in {TimeoutMilliseconds} ms (it holds 0x{wait.Current():x}): released, and not waited for again; {count} so far; writer: {MemoryWaitWriters.Describe(wait.Address)}");
+            _log?.Error($"[memory wait] timed out after {TimeoutMilliseconds} ms, released unmet: {Describe(state, wait)}; {count} so far; every queue's waits:");
+            LogPending("  [memory wait timeout] ");
         }
     }
 
@@ -853,6 +1087,9 @@ internal static unsafe class MemoryWaits
         public ulong Ticket;
         public long Deadline;
         public nint Pipeline;
+
+        /// <summary>The waiting list's wrapper, for reports.</summary>
+        public nint List;
 
         /// <summary>How far the queue was submitted when the wait was deferred: its work after the wait comes later.</summary>
         public ulong Mark;
@@ -912,9 +1149,12 @@ internal static unsafe class MemoryWaits
     }
 
     /// <summary>One queue's fence, its last ticket and its waits in submission order.</summary>
-    private sealed class QueueWaits(nint fence)
+    private sealed class QueueWaits(nint fence, nint queue)
     {
         public nint Fence { get; } = fence;
+
+        /// <summary>The queue's wrapper (an <see cref="XboxQueueObject"/>).</summary>
+        public nint Queue { get; } = queue;
 
         public ulong Tickets { get; set; }
 

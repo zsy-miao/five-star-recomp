@@ -482,6 +482,7 @@ internal sealed class LoaderHost
         ApplyBindingOptions();
 
         Shims.D3D12X.RetireWaits.Enable(_options.RetireWaitsAllQueues, _options.SerializeQueues, _log);
+        Shims.D3D12X.MemoryWaits.Heuristic = _options.ReleaseWaits;
         Shims.D3D12X.MemoryWaits.KeepAtPresent = _options.KeepWaitsAtPresent;
         Shims.D3D12X.MemoryWaits.KeepAll = _options.KeepAllWaits;
         KeepWaits(_options.KeepWaits);
