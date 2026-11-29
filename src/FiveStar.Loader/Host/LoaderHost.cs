@@ -484,6 +484,7 @@ internal sealed class LoaderHost
         Shims.D3D12X.RetireWaits.Enable(_options.RetireWaitsAllQueues, _options.SerializeQueues, _log);
         Shims.D3D12X.MemoryWaits.KeepAtPresent = _options.KeepWaitsAtPresent;
         Shims.D3D12X.MemoryWaits.KeepAll = _options.KeepAllWaits;
+        KeepWaits(_options.KeepWaits);
         Shims.D3D12X.MemoryWaits.PresentIdleMilliseconds = _options.PresentWaitIdleMilliseconds;
 
         Shims.Storage.DStorageFactory.CountedFiles = _options.LogFileReads;
@@ -816,6 +817,22 @@ internal sealed class LoaderHost
         string audio = $"audio: {_runtime.Audio.Summary}; XDsp {_runtime.XDsp.Submitted} commands";
 
         return $"DirectStorage {_runtime.Storage.Summary()}; {pipelines}; {_runtime.D3D12X.Presenter.Presents} presents, {_runtime.D3D12X.FrameThrottle.Summary}; {Shims.D3D12X.ListSubmissions.Summary}; {Shims.D3D12X.MemoryWaitReleases.Summary}; {_runtime.D3D12X.Residency?.Summary ?? "section windows resident"}; {_runtime.Input.Summary}; {audio}; {memory}; {MemorySnapshot.Summary()}; {WriteCombinedMemory.Summary()}; {Commit(pages, helpers)}; {CommandObjectCounts.Summary}; {Shims.D3D12X.Binding.RawBufferViews.Summary}; {Shims.D3D12X.Binding.RtStandIns.Summary}; {Shims.D3D12X.Resources.MapReadback.Summary}{Shims.D3D12X.IndirectGather.Summary}{Shims.D3D12X.IndirectBatch.Summary}{Shims.D3D12X.Present.GpuKeepAwake.Summary}{GpuTimes()}{ViewChecks()}{Shims.D3D12X.DebugLayer.SnapshotSelfCheck.Summary}{Shims.D3D12X.Binding.SubmissionMirror.Summary}{_runtime.D3D12X.Textures.Conversion.Summary()}{_runtime.D3D12X.Textures.Detiles.Summary()}{Shims.D3D12X.Resources.TextureRefreshCauses.Summary()}{Shims.D3D12X.Resources.TextureUploadFrames.Summary()}{Memory.MemoryCensus.Summary()}";
+    }
+
+    /// <summary><c>--keep-waits</c>: the named release paths keep their memory waits (unknown names are warned about).</summary>
+    private void KeepWaits(string? names)
+    {
+        foreach (string name in (names ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (Enum.TryParse<Shims.D3D12X.WaitRelease>(name, ignoreCase: true, out var reason))
+            {
+                Shims.D3D12X.MemoryWaits.Keep[(int)reason] = true;
+            }
+            else
+            {
+                _log.Warn($"[memory wait] --keep-waits: no release path {name}");
+            }
+        }
     }
 
     /// <summary>"; gpu over N frames: ..." with <c>--gpu-timings</c> (<see cref="Shims.D3D12X.DebugLayer.GpuTimings"/>), else empty.</summary>

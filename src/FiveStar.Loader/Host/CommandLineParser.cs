@@ -1075,6 +1075,10 @@ internal sealed class CommandLineParser
                 _options.BarGraphicsMebibytes = int.Parse(Next(), CultureInfo.InvariantCulture);
 
                 return true;
+            case "--keep-waits":
+                _options.KeepWaits = Next();
+
+                return true;
             case "--texture-state-dump":
                 _options.TextureStateDump = StateDump(Next());
 

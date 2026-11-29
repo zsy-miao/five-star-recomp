@@ -34,7 +34,7 @@ internal static unsafe class MemoryWaits
     public const long TimeoutMilliseconds = 5000;
 
     /// <summary>The default of <see cref="PresentIdleMilliseconds"/>.</summary>
-    public const long DefaultPresentIdleMilliseconds = 20;
+    public const long DefaultPresentIdleMilliseconds = 250;
 
     /// <summary>
     /// A wait held past a present goes once no list was submitted for this long (the CPU may be blocked on it;
@@ -93,7 +93,16 @@ internal static unsafe class MemoryWaits
     /// <c>--keep-all-waits</c> (a test): no release path lets a wait go unmet (present, present hold, throttle, CPU block,
     /// present recorder); only the timeout ends a cycle, and the sample line's released-unmet counts stay 0 otherwise.
     /// </summary>
-    public static bool KeepAll { get; set; }
+    public static bool KeepAll
+    {
+        get => Keep.All(kept => kept);
+        set => Array.Fill(Keep, value);
+    }
+
+    /// <summary><c>--keep-waits &lt;reason,...&gt;</c> (a test): the release paths, by <see cref="WaitRelease"/>, that keep their waits.</summary>
+    public static bool[] Keep { get; } = new bool[Enum.GetValues<WaitRelease>().Length];
+
+    private static bool Keeps(WaitRelease reason) => Keep[(int)reason];
 
     /// <summary>Waits recorded, met at submission, waited for on the GPU, released by the timeout, released for a CPU wait, and not kept.</summary>
     public static (long Recorded, long Held, long Deferred, long TimedOut, long ReleasedForCpu, long Dropped) Counts =>
@@ -348,7 +357,7 @@ internal static unsafe class MemoryWaits
     {
         int released = 0;
 
-        if (KeepAll)
+        if (Keeps(WaitRelease.CpuBlock))
         {
             return released;
         }
@@ -387,7 +396,7 @@ internal static unsafe class MemoryWaits
     {
         int released = 0;
 
-        if (KeepAll)
+        if (Keeps(reason))
         {
             return released;
         }
@@ -440,7 +449,7 @@ internal static unsafe class MemoryWaits
     {
         int released = 0;
 
-        if (KeepAll)
+        if (Keeps(WaitRelease.PresentBlock))
         {
             return released;
         }
@@ -531,7 +540,7 @@ internal static unsafe class MemoryWaits
     /// </summary>
     public static void ReleaseAhead(nint queue, ulong due)
     {
-        if (KeepAll)
+        if (Keeps(WaitRelease.Throttle))
         {
             return;
         }
@@ -750,7 +759,7 @@ internal static unsafe class MemoryWaits
     /// </summary>
     private static void EndPresentHold(QueueWaits state)
     {
-        if (KeepAll || state.ReleaseNow || !state.Pending.TryPeek(out var front) || front.Ticket > state.PresentTicket)
+        if (state.ReleaseNow || !state.Pending.TryPeek(out var front) || front.Ticket > state.PresentTicket)
         {
             return;
         }
@@ -762,8 +771,20 @@ internal static unsafe class MemoryWaits
             return;
         }
 
+        var reason = WaitRelease.Present;
+
+        if (held >= PresentHoldMilliseconds)
+        {
+            reason = WaitRelease.PresentHold;
+        }
+
+        if (Keeps(reason))
+        {
+            return;
+        }
+
         state.ReleaseNow = true;
-        state.Reason = held >= PresentHoldMilliseconds ? WaitRelease.PresentHold : WaitRelease.Present;
+        state.Reason = reason;
         state.PresentTicket = 0;
     }
 

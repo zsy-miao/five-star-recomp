@@ -396,8 +396,10 @@ into strands across the screen and the frame washed red. Holding every wait acro
 (`--keep-waits-at-present`) cycles: writers recorded but not submitted until after the present timed out (w501, the
 presenting thread blocked in the present recorder's wait for a back buffer whose copy ran behind the held queue).
 So a present now holds the pending waits on rather than releasing them, and they go only when the CPU may be blocked
-on them: once no list was submitted for 20 ms outside the present throttle (`--present-wait-idle`; 50 ms in w512
-met more, 2,063, but released more unmet, 595, with the same present interval), after 250 ms past the present, the
+on them: once no list was submitted for 250 ms outside the present throttle (`--present-wait-idle`; it was 20 ms until
+w831: then the hair lists' waits, CS_VisHair and InterpolateStrandStyle, went unmet past presents and the hair lost its
+strands in 8 and 10 of 40 frames at the prompt (w826, w829), against 1 and 0 with 250 ms (w831, w832) and 0 with no
+release at all, `--keep-all-waits` (w828, w830; no cycle, no timeout, the same present interval), after 250 ms past the present, the
 present queue's waits when the present recorder is about to block on it (17 in w512), and when the throttle is about to wait for work queued behind a held wait (the
 queue's submissions are noted with each wait). The rest of the time the presenting thread submits next frame's
 writers and the waits are met. w502, releasing at presents, let 445 waits go unmet there (meshlet_culling's
