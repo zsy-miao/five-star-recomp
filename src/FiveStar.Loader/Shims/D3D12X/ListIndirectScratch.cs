@@ -54,6 +54,9 @@ internal unsafe struct ListIndirectScratch
     /// <summary>1 once work that may write memory was recorded after the list's last barrier or cache flush (<see cref="IndirectBatch"/>).</summary>
     public int Unsynced;
 
+    /// <summary>Work that may write memory of an unknown range recorded so far in this recording (<see cref="IndirectGather"/>).</summary>
+    public int Writers;
+
     /// <summary>Memory writes of the segment with known console ranges kept apart (<see cref="IndirectGather.WroteMemory"/>), at most this many.</summary>
     public const int MaxWrites = 8;
 

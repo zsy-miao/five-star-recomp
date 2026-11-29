@@ -17,9 +17,9 @@ namespace FiveStar.Loader.Shims.D3D12X;
 /// point where arguments may change opens the batch there: one pass of <see cref="IndirectBatchProgram"/> over a job
 /// table in the user-data ring (<see cref="UserDataRing.Reserve"/>), then one barrier into the argument fetch. Later
 /// ExecuteIndirects add their records to the table on the CPU while the list is recorded (it is complete before the
-/// GPU runs the list) and execute from their slots in the batch's scratch piece. The batch ends at a barrier or cache
-/// flush after work that may write memory (as gathering does, <see cref="IndirectGather"/>, but counted from the last
-/// barrier, not the segment's start), at any memory wait and at a new segment or recording; a memory write of a known
+/// GPU runs the list) and execute from their slots in the batch's scratch piece. The batch ends at work that may
+/// write memory of an unknown range (a record it wrote is read by the console when its draw runs, after it; as
+/// gathering ends there, <see cref="IndirectGather"/>), at any memory wait and at a new segment or recording; a memory write of a known
 /// range recorded while it is open holds back only an ExecuteIndirect whose arguments may overlap it. An
 /// ExecuteIndirect opens a new batch at its own place when the table or the piece is full, or when its argument or
 /// count buffer is none of the pass's four sources. An ExecuteIndirect with a count buffer is clamped alone (the program
@@ -121,6 +121,11 @@ internal static unsafe class IndirectBatch
             }
 
             opened = true;
+        }
+
+        if (batch->Writers != ListIndirectScratch.Of(self)->Writers)
+        {
+            IndirectGather.JoinedAcrossWriter();
         }
 
         slot = Append(batch, call, arguments, offset, count, countOffset, IndirectRefusals.Tag(ListActivity.Of(self)->Pipeline));
@@ -315,6 +320,7 @@ internal static unsafe class IndirectBatch
 
         var batch = ListIndirectBatch.Of(self);
         (batch->Open, batch->Jobs, batch->WriteCount) = (1, 0, 0);
+        batch->Writers = ListIndirectScratch.Of(self)->Writers;
         (batch->Buffer, batch->BufferBytes, batch->Piece, batch->PieceUsed) = (scratch, scratchBytes, piece, 0);
         batch->Table = (nint)data;
         int kept = Bind(batch, arguments, -1);

@@ -18,8 +18,8 @@ namespace FiveStar.Loader.Shims.D3D12X;
 /// prelude on the same queue (<see cref="IndirectGatherPrelude"/>) copies and clamps every gathered record in passes of
 /// up to <see cref="IndirectGatherProgram.RecordsPerPass"/>, with the bounds and the budget of <see cref="IndirectClamp"/>.
 /// Work that may write memory (a dispatch, a copy, a memory write, a draw or ExecuteIndirect of a pipeline whose programs
-/// store, <see cref="PipelineStores"/>) marks the segment; the first barrier or cache flush after it ends gathering, as
-/// arguments that work wrote can only be read after one; a memory wait the list is not split at ends it at once. Later
+/// store, <see cref="PipelineStores"/>) ends gathering in the segment at once: the console reads a record when its
+/// draw runs, so one that work wrote must not be read before it; a memory wait the list is not split at ends it too. Later
 /// records are clamped one by one as before. Only records without a count buffer are gathered. The prelude reads the arguments when the segment is about
 /// to run, so a list submitted again clamps them anew.
 /// </summary>
@@ -49,6 +49,9 @@ internal static unsafe class IndirectGather
     private static long _clamped;
     private static long _writesKept;
     private static long _quietWork;
+    private static long _closedAtWriter;
+    private static long _behindWriter;
+    private static long _readEarly;
 
     /// <summary>Whether <c>--indirect-gather</c> is on.</summary>
     public static bool Enabled { get; set; }
@@ -58,6 +61,22 @@ internal static unsafe class IndirectGather
     /// (<see cref="WroteMemory"/>, <see cref="Dispatched"/>); every memory wait ends it either way (<see cref="WaitRecorded"/>).
     /// </summary>
     public static bool Strict { get; set; }
+
+    /// <summary>
+    /// Records read before work of their own segment that may have written them (gathered behind a writer, or joined to
+    /// a batch opened before one): 0 by the rule in <see cref="Written"/>, counted where the rule would be broken.
+    /// </summary>
+    public static long ReadEarly => Interlocked.Read(ref _readEarly);
+
+    /// <summary>ExecuteIndirects recorded behind a writer of their segment with no barrier between: read at their own place now, early before.</summary>
+    public static long BehindWriter => Interlocked.Read(ref _behindWriter);
+
+    /// <summary>A record joined a batch opened before the segment's last writer (<see cref="IndirectBatch"/>'s self-check).</summary>
+    [HotPath]
+    public static void JoinedAcrossWriter()
+    {
+        Interlocked.Increment(ref _readEarly);
+    }
 
     /// <summary>ExecuteIndirects gathered and clamped one by one while gathering was on (for the log).</summary>
     public static (long Gathered, long Alone) Counts => (Interlocked.Read(ref _gathered), Interlocked.Read(ref _clamped));
@@ -74,7 +93,7 @@ internal static unsafe class IndirectGather
 
             var (gathered, alone) = Counts;
 
-            return $"; [indirect gather] {gathered} ExecuteIndirects gathered, {alone} clamped alone ({MissSummary()}), {IndirectGatherPrelude.Count} preludes of {IndirectGatherPrelude.Passes} passes; kept gathering past {Interlocked.Read(ref _writesKept)} memory writes of known ranges and {Interlocked.Read(ref _quietWork)} dispatches that write no buffer; segments whose gathering a barrier ended: {ClosedBySummary()}; ended most by the work of {CloserSummary()}";
+            return $"; [indirect gather] {gathered} ExecuteIndirects gathered, {alone} clamped alone ({MissSummary()}), {IndirectGatherPrelude.Count} preludes of {IndirectGatherPrelude.Passes} passes; kept gathering past {Interlocked.Read(ref _writesKept)} memory writes of known ranges and {Interlocked.Read(ref _quietWork)} dispatches that write no buffer; segments whose gathering a barrier ended: {ClosedBySummary()}; ended most by the work of {CloserSummary()}; records read earlier than their draw: {ReadEarly} ({Interlocked.Read(ref _closedAtWriter)} segments ended gathering at a writer, {BehindWriter} ExecuteIndirects behind a writer without a barrier clamped at their own place)";
         }
     }
 
@@ -91,6 +110,8 @@ internal static unsafe class IndirectGather
         scratch->GatherOpen = 1;
         scratch->GatherSegment = 0;
         scratch->Unsynced = 0;
+        scratch->Writers = 0;
+
         Opened(scratch);
         IndirectBatch.Reset(self);
 
@@ -163,7 +184,7 @@ internal static unsafe class IndirectGather
             pipeline = RectangleListState.Of(self)->Pipeline;
         }
 
-        Written(ListIndirectScratch.Of(self), writer, pipeline);
+        Written(self, writer, pipeline);
     }
 
     /// <summary>
@@ -185,7 +206,7 @@ internal static unsafe class IndirectGather
 
         if (Strict || address == 0 || bytes == 0 || scratch->WriteCount >= ListIndirectScratch.MaxWrites)
         {
-            Written(scratch, writer, 0);
+            Written(self, writer, 0);
 
             return;
         }
@@ -215,7 +236,7 @@ internal static unsafe class IndirectGather
             return;
         }
 
-        Written(ListIndirectScratch.Of(self), IndirectGatherMiss.AfterDispatch, pipeline);
+        Written(self, IndirectGatherMiss.AfterDispatch, pipeline);
     }
 
     /// <summary>
@@ -304,13 +325,21 @@ internal static unsafe class IndirectGather
             writer = IndirectGatherMiss.AfterUndecodedDraw;
         }
 
-        Written(ListIndirectScratch.Of(self), writer, pipeline);
+        Written(self, writer, pipeline);
     }
 
-    /// <summary>The segment's writer noted (the first one counts), so a barrier after it ends gathering.</summary>
+    /// <summary>
+    /// Work that may write memory of an unknown range is recorded. The console reads a record when its draw runs, so
+    /// after this work: gathering ends in the segment and the open batch ends here, and no record of a later
+    /// ExecuteIndirect is read ahead of it (the prelude reads before the segment, a batch's pass at its first member).
+    /// Until 2026-11-30 both ended only at the next barrier, and a record this work wrote for a draw recorded before
+    /// that barrier was read too early.
+    /// </summary>
     [HotPath]
-    private static void Written(ListIndirectScratch* scratch, IndirectGatherMiss writer, nint pipeline)
+    private static void Written(XboxObject* self, IndirectGatherMiss writer, nint pipeline)
     {
+        var scratch = ListIndirectScratch.Of(self);
+
         if (scratch->GatherWritten == 0)
         {
             scratch->GatherWriter = (int)writer;
@@ -319,6 +348,16 @@ internal static unsafe class IndirectGather
 
         scratch->GatherWritten = 1;
         scratch->Unsynced = 1;
+        scratch->Writers++;
+        IndirectBatch.End(self);
+
+        if (scratch->GatherOpen != 0)
+        {
+            scratch->GatherOpen = 0;
+            scratch->GatherClosed = (int)writer;
+            Interlocked.Increment(ref _closedAtWriter);
+            NoteCloser(pipeline);
+        }
     }
 
     /// <summary>A segment opened for gathering: nothing written in it yet.</summary>
@@ -357,10 +396,15 @@ internal static unsafe class IndirectGather
 
         if (miss != IndirectGatherMiss.None)
         {
-            Interlocked.Increment(ref _clamped);
-            Interlocked.Increment(ref Misses[(int)miss]);
+            Missed(self, miss);
 
             return false;
+        }
+
+        // The self-check of the rule in Written: a record gathered behind a writer of its segment would be read early.
+        if (ListIndirectScratch.Of(self)->GatherWritten != 0)
+        {
+            Interlocked.Increment(ref _readEarly);
         }
 
         var batch = Batches[(nint)self];
@@ -376,6 +420,19 @@ internal static unsafe class IndirectGather
         Interlocked.Increment(ref _gathered);
 
         return true;
+    }
+
+    /// <summary>Counts an ExecuteIndirect clamped alone, and apart one that follows a writer of its segment with no barrier between.</summary>
+    [HotPath]
+    private static void Missed(XboxObject* self, IndirectGatherMiss miss)
+    {
+        Interlocked.Increment(ref _clamped);
+        Interlocked.Increment(ref Misses[(int)miss]);
+
+        if (ListIndirectScratch.Of(self)->Unsynced != 0)
+        {
+            Interlocked.Increment(ref _behindWriter);
+        }
     }
 
     /// <summary>Whether <paramref name="list"/> has gathered records to clamp before it runs.</summary>

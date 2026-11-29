@@ -5,7 +5,7 @@ namespace FiveStar.Loader.Shims.D3D12X;
 
 /// <summary>
 /// Why an ExecuteIndirect was clamped alone instead of gathered (<see cref="IndirectGather"/>). The "after" reasons name
-/// the first work of the segment that may have written memory, whose following barrier or cache flush ended gathering.
+/// the first work of the segment that may have written memory, which ended gathering there.
 /// </summary>
 internal enum IndirectGatherMiss
 {

@@ -80,7 +80,7 @@ public sealed unsafe class IndirectBatchTests
     }
 
     [Fact]
-    public void A_barrier_after_writes_a_wait_an_overlapping_write_or_a_new_source_opens_the_next_batch()
+    public void Work_that_may_write_a_wait_an_overlapping_write_or_a_new_source_opens_the_next_batch()
     {
         using var test = TestRuntime.Create();
         Enable(true);
@@ -98,13 +98,15 @@ public sealed unsafe class IndirectBatchTests
 
             Assert.True(Opens(list, call, source));
 
-            // A barrier with no write since the last one keeps the batch; one after a write ends it.
+            // A barrier keeps the batch; work that may write ends it there, so a record it wrote is read after it.
+            long early = IndirectGather.ReadEarly;
             IndirectGather.Synced(list, IndirectGatherCloser.UavBarrier);
             Assert.False(Opens(list, call, source));
+
             IndirectGather.Wrote(list, IndirectGatherMiss.AfterCopy);
-            IndirectGather.Synced(list, IndirectGatherCloser.UavBarrier);
             Assert.Equal(0, ListIndirectBatch.Of(list)->Open);
             Assert.True(Opens(list, call, source));
+            Assert.Equal(early, IndirectGather.ReadEarly);
 
             // A memory write holds back only arguments it overlaps.
             IndirectGather.WroteMemory(list, IndirectGatherMiss.AfterMemoryWrite, ArgumentsAt + 0x100, sizeof(uint));

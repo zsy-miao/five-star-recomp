@@ -34,6 +34,9 @@ internal unsafe struct ListIndirectBatch
     /// <summary>The memory writes recorded since the batch opened: <see cref="WriteCount"/> console ranges.</summary>
     public int WriteCount;
 
+    /// <summary><see cref="ListIndirectScratch.Writers"/> when the batch opened: a member joining after another writer would be read early.</summary>
+    public int Writers;
+
     /// <summary>The scratch buffer (<see cref="ListIndirectScratch.Buffer"/>) the batch's piece is in, and its size.</summary>
     public nint Buffer;
     public ulong BufferBytes;
