@@ -1196,9 +1196,7 @@ internal static unsafe class CommandListBindingMethods
 
         ReleaseOwned(self);
 
-        ListIndirectScratch.Of(self)->Used = 0;
-        ListIndirectScratch.Of(self)->Budget = 0;
-        ListIndirectScratch.Of(self)->LaunchSegment = 0;
+        IndirectClamp.Reset(self);
         ListActivity.Reset(self);
         IndirectGather.Reset(self);
         ShimContext.Runtime.D3D12X.DrawTrace?.Reset(self);

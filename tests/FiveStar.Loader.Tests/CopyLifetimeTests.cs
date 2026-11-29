@@ -216,6 +216,38 @@ public sealed unsafe class CopyLifetimeTests : IDisposable
     }
 
     [Fact]
+    public void A_list_reset_while_its_recording_runs_leaves_its_scratch_to_that_recording()
+    {
+        const nint buffer = 0x5150;
+        const ulong bytes = 65536;
+        var pool = new IndirectBufferPool();
+        var list = List();
+        var scratch = ListIndirectScratch.Of(list);
+        (scratch->Buffer, scratch->Bytes, scratch->Used) = (buffer, bytes, 512);
+
+        // Reset after a submission still in flight: the list no longer writes the buffer, and no other list gets it.
+        *ListSubmission.Of((nint)list) = new ListSubmission { Fence = (nint)_fence, Value = LastRun };
+        Assert.True(IndirectBufferPool.StillRuns(ListSubmission.Of((nint)list)));
+        long retired = IndirectBufferPool.Scratch.Retired;
+        IndirectClamp.Reset(list);
+        Assert.Equal((0, retired + 1), (scratch->Buffer, IndirectBufferPool.Scratch.Retired));
+
+        pool.Retire(buffer, bytes, (nint)_fence, LastRun);
+        Assert.Equal(0, pool.Take(bytes, out _));
+
+        // Finished: the buffer is free for any recording; a list reset then keeps its own.
+        _completed = LastRun;
+        Assert.Equal(buffer, pool.Take(bytes, out ulong size));
+        Assert.Equal(bytes, size);
+        scratch->Buffer = buffer;
+        IndirectClamp.Reset(list);
+        Assert.Equal(buffer, scratch->Buffer);
+
+        // The list's own hand-in above goes the same way (and leaves the shared pool as the test found it).
+        Assert.Equal(buffer, IndirectBufferPool.Scratch.Take(bytes, out _));
+    }
+
+    [Fact]
     public void A_mesh_draw_runs_on_the_games_own_records_only_while_no_work_was_skipped_for_a_pending_pipeline()
     {
         const nint pipeline = 0x7711;
