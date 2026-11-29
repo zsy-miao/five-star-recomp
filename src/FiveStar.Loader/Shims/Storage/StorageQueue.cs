@@ -78,6 +78,7 @@ internal sealed unsafe class StorageQueue : IDisposable
         if (!copy.SourceIsMemory && copy.Source != 0)
         {
             StorageObjects.AddRef(copy.Source);
+            StorageObjects.Owner<StorageFile>(copy.Source).Requested(copy.SourceSize);
         }
 
         Add(new QueueItem(QueueItemKind.Request, NextSequence(), copy, 0, 0));

@@ -33,8 +33,14 @@ internal static unsafe class MemoryWaits
     /// <summary>A wait that has not held by then is released: a missing write must not hold a queue for ever.</summary>
     public const long TimeoutMilliseconds = 5000;
 
-    /// <summary>A wait held past a present goes once no list was submitted for this long (the CPU may be blocked on it).</summary>
-    public const long PresentIdleMilliseconds = 20;
+    /// <summary>The default of <see cref="PresentIdleMilliseconds"/>.</summary>
+    public const long DefaultPresentIdleMilliseconds = 20;
+
+    /// <summary>
+    /// A wait held past a present goes once no list was submitted for this long (the CPU may be blocked on it;
+    /// <c>--present-wait-idle</c>).
+    /// </summary>
+    public static long PresentIdleMilliseconds { get; set; } = DefaultPresentIdleMilliseconds;
 
     /// <summary>A wait held past a present goes after this long however busy the submitting threads are.</summary>
     public const long PresentHoldMilliseconds = 250;
@@ -367,6 +373,39 @@ internal static unsafe class MemoryWaits
             Wake.Set();
 
             return released;
+        }
+
+        if (released != 0)
+        {
+            Interlocked.Add(ref _releasedForCpu, released);
+            Wake.Set();
+        }
+
+        return released;
+    }
+
+    /// <summary>
+    /// The present recorder is about to block until desktop queue <paramref name="inner"/> runs its last copy, which is
+    /// queued behind that queue's held waits: those are released (the writers may come from the presenting thread);
+    /// other queues' waits stay. Returns how many were pending.
+    /// </summary>
+    public static int ReleaseOn(nint inner)
+    {
+        int released = 0;
+
+        lock (Gate)
+        {
+            foreach (var (queue, state) in Queues)
+            {
+                if (((XboxQueueObject*)queue)->Header.Inner != inner || state.Pending.Count == 0)
+                {
+                    continue;
+                }
+
+                released += state.Pending.Count;
+                state.ReleaseNow = true;
+                state.Reason = WaitRelease.PresentBlock;
+            }
         }
 
         if (released != 0)

@@ -396,8 +396,9 @@ into strands across the screen and the frame washed red. Holding every wait acro
 (`--keep-waits-at-present`) cycles: writers recorded but not submitted until after the present timed out (w501, the
 presenting thread blocked in the present recorder's wait for a back buffer whose copy ran behind the held queue).
 So a present now holds the pending waits on rather than releasing them, and they go only when the CPU may be blocked
-on them: once no list was submitted for 20 ms outside the present throttle, after 250 ms past the present, when the
-present recorder is about to block, and when the throttle is about to wait for work queued behind a held wait (the
+on them: once no list was submitted for 20 ms outside the present throttle (`--present-wait-idle`; 50 ms in w512
+met more, 2,063, but released more unmet, 595, with the same present interval), after 250 ms past the present, the
+present queue's waits when the present recorder is about to block on it (17 in w512), and when the throttle is about to wait for work queued behind a held wait (the
 queue's submissions are noted with each wait). The rest of the time the presenting thread submits next frame's
 writers and the waits are met. w502, releasing at presents, let 445 waits go unmet there (meshlet_culling's
 `PackInstances` 142, `VisHair` 116, `InterpolateStrandStyle` 40), their writers recorded but not yet submitted;

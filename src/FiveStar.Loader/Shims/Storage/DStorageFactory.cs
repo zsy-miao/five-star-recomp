@@ -18,9 +18,11 @@ namespace FiveStar.Loader.Shims.Storage;
 internal sealed unsafe class DStorageFactory : IDisposable
 {
     private const string OverlayFunction = "DStorageOpenFile";
+    private const int MebibyteShift = 20;
 
     private readonly object _gate = new();
     private readonly List<StorageQueue> _queues = [];
+    private readonly List<StorageFile> _counted = [];
     private readonly UnresolvedStubs _stubs;
     private readonly CodeHeap _heap;
     private readonly FileOverlay _overlay;
@@ -39,6 +41,12 @@ internal sealed unsafe class DStorageFactory : IDisposable
         _log = log;
         BcPack = new BcPackPages(log);
     }
+
+    /// <summary>
+    /// Comma-separated texts: the files opened whose path holds one show their requests in <see cref="Summary"/>
+    /// (<c>--log-file-reads</c>; the ped decoration packs never feeding their atlas, for example).
+    /// </summary>
+    public static string? CountedFiles { get; set; }
 
     /// <summary>The BCPack page decoder every queue shares, with its placeholder switch and totals.</summary>
     public BcPackPages BcPack { get; }
@@ -84,6 +92,14 @@ internal sealed unsafe class DStorageFactory : IDisposable
         if (file is null)
         {
             return opened;
+        }
+
+        if (CountedFiles is not null && CountedFiles.Split(',', StringSplitOptions.RemoveEmptyEntries).Any(part => target.Contains(part, StringComparison.OrdinalIgnoreCase)))
+        {
+            lock (_gate)
+            {
+                _counted.Add(file);
+            }
         }
 
         *result = StorageObjects.Create(_vtables!.File, file, 0);
@@ -162,7 +178,27 @@ internal sealed unsafe class DStorageFactory : IDisposable
         long failed = queues.Sum(q => q.RequestsFailed);
         long bytes = queues.Sum(q => q.BytesDelivered);
 
-        return $"{queues.Length} queues: {enqueued} entries enqueued, {submitted} submitted, {run} requests run ({failed} failed), 0x{bytes:x} bytes delivered; {BcPack.Summary()}";
+        return $"{queues.Length} queues: {enqueued} entries enqueued, {submitted} submitted, {run} requests run ({failed} failed), 0x{bytes:x} bytes delivered; {BcPack.Summary()}{CountedSummary()}";
+    }
+
+    /// <summary>"; reads of counted files: name n requests (m MiB), ..." for <see cref="CountedFiles"/>; empty without.</summary>
+    private string CountedSummary()
+    {
+        StorageFile[] files;
+
+        lock (_gate)
+        {
+            files = [.. _counted];
+        }
+
+        if (files.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        var parts = files.Select(file => $"{System.IO.Path.GetFileName(file.Path)} {file.Requests} requests ({file.BytesRequested >> MebibyteShift} MiB)");
+
+        return "; reads of counted files: " + string.Join(", ", parts);
     }
 
     /// <summary>Stops every queue; the native objects the game still holds are left to the process exit.</summary>

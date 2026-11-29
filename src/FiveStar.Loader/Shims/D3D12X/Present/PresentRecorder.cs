@@ -47,6 +47,7 @@ internal sealed unsafe class PresentRecorder : IDisposable
     private readonly nint _device;
     private readonly nint[] _allocators = new nint[DxgiSwapChain.BufferCount];
     private readonly ulong[] _retire = new ulong[DxgiSwapChain.BufferCount];
+    private readonly nint[] _retireQueue = new nint[DxgiSwapChain.BufferCount];
     private nint _list;
     private nint _fence;
     private nint _heap;
@@ -111,7 +112,7 @@ internal sealed unsafe class PresentRecorder : IDisposable
     [HotPath]
     public void Begin(uint index)
     {
-        WaitFor(_retire[index]);
+        WaitFor(_retire[index], _retireQueue[index]);
         nint allocator = _allocators[index];
         _ = ((delegate* unmanaged<nint, int>)ComObject.Slot(allocator, AllocatorResetSlot))(allocator);
         _ = ((delegate* unmanaged<nint, nint, nint, int>)ComObject.Slot(_list, ListResetSlot))(_list, allocator, 0);
@@ -142,12 +143,13 @@ internal sealed unsafe class PresentRecorder : IDisposable
         nint list = _list;
         ((delegate* unmanaged<nint, uint, nint*, void>)ComObject.Slot(queue, ExecuteCommandListsSlot))(queue, 1, &list);
         _retire[index] = Signal(queue);
+        _retireQueue[index] = queue;
     }
 
     /// <summary>Waits until the GPU has finished everything submitted on <paramref name="queue"/> so far.</summary>
     public void WaitIdle(nint queue)
     {
-        WaitFor(Signal(queue));
+        WaitFor(Signal(queue), queue);
     }
 
     public void Dispose()
@@ -177,7 +179,7 @@ internal sealed unsafe class PresentRecorder : IDisposable
     }
 
     [HotPath]
-    private void WaitFor(ulong value)
+    private void WaitFor(ulong value, nint queue)
     {
         ulong done = ((delegate* unmanaged<nint, ulong>)ComObject.Slot(_fence, GetCompletedValueSlot))(_fence);
 
@@ -186,9 +188,9 @@ internal sealed unsafe class PresentRecorder : IDisposable
             return;
         }
 
-        // The back buffer's last copy runs after the present queue's held waits, whose writers this thread may submit
-        // only after the present (w501 sat here for 5 s with the waits kept across presents).
-        MemoryWaits.ReleaseAll(WaitRelease.CpuBlock);
+        // The back buffer's last copy runs after its queue's held waits, whose writers this thread may submit only
+        // after the present (w501 sat here for 5 s with the waits kept across presents).
+        MemoryWaits.ReleaseOn(queue);
         _ = ((delegate* unmanaged<nint, ulong, nint, int>)ComObject.Slot(_fence, SetEventOnCompletionSlot))(_fence, value, _event);
         using var wait = BlockingWaits.Enter("present recorder fence");
         _ = PresentNative.WaitForSingleObject(_event, PresentNative.Infinite);

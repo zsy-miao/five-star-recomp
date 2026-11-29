@@ -24,6 +24,23 @@ internal sealed class StorageFile : IDisposable
 
     public string Path { get; }
 
+    /// <summary>Requests enqueued that read this file.</summary>
+    public long Requests => Interlocked.Read(ref _requests);
+
+    /// <summary>The bytes those requests read from the file.</summary>
+    public long BytesRequested => Interlocked.Read(ref _bytes);
+
+    private long _requests;
+    private long _bytes;
+
+    /// <summary>A request for <paramref name="bytes"/> of this file was enqueued.</summary>
+    [HotPath]
+    public void Requested(uint bytes)
+    {
+        Interlocked.Increment(ref _requests);
+        Interlocked.Add(ref _bytes, bytes);
+    }
+
     /// <summary>The Win32 handle, or 0 after Close.</summary>
     public nint Handle => Volatile.Read(ref _handle);
 

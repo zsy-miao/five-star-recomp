@@ -21,6 +21,9 @@ internal enum WaitRelease
     /// <summary>The CPU was about to block on the waiting queue (<see cref="ListSubmissions"/>).</summary>
     CpuBlock,
 
+    /// <summary>The present recorder was about to block on the present queue (<see cref="Present.PresentRecorder"/>).</summary>
+    PresentBlock,
+
     /// <summary>The 5 s timeout (<see cref="MemoryWaits.TimeoutMilliseconds"/>); the address is not waited for again.</summary>
     Timeout,
 }

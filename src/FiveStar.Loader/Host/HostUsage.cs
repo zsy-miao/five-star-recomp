@@ -212,6 +212,8 @@ internal static class HostUsage
           --retire-waits-all-queues  a submission holding the game's retire write waits for every other queue
           --serialize-queues     every submission waits for every other queue's submitted work (cross-queue ordering test)
           --keep-waits-at-present  a present does not release the queues' pending memory waits (the 250 ms throttle still does)
+          --present-wait-idle <ms>  memory waits held past a present go once no list was submitted this long (20)
+          --log-file-reads <text,...>  the sample line counts the DirectStorage requests of files whose path holds a text
           --no-window-guard      programs' stores and atomics through 32-bit pointers reach the descriptor window (by
                                  default they are dropped and counted per program at each captured present)
           --buffer-records-heap-index  buffer descriptor records hold the desktop heap index where the console has the

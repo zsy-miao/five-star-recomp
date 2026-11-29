@@ -166,6 +166,8 @@ internal sealed class CommandLineParser
                 return SetWatch(option);
             case "--watch-4g-lines":
                 return SetFourGiBLines();
+            case "--present-wait-idle" or "--log-file-reads":
+                return SetWaitIdleOrFileReads(option);
             case "--watch-movies" or "--break-line-writes":
                 return SetMoviesOrLineBreaks(option);
             case "--screens":
@@ -1191,6 +1193,21 @@ internal sealed class CommandLineParser
         {
             _options.BreakLineWrites = true;
         }
+
+        return true;
+    }
+
+    /// <summary><c>--present-wait-idle &lt;ms&gt;</c> or <c>--log-file-reads &lt;text,...&gt;</c>.</summary>
+    private bool SetWaitIdleOrFileReads(string option)
+    {
+        if (option == "--log-file-reads")
+        {
+            _options.LogFileReads = Next();
+
+            return true;
+        }
+
+        _options.PresentWaitIdleMilliseconds = int.TryParse(Next(), NumberStyles.None, CultureInfo.InvariantCulture, out int idle) && idle > 0 ? idle : throw new CommandLineException("--present-wait-idle takes a positive number of milliseconds");
 
         return true;
     }

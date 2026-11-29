@@ -78,6 +78,15 @@ public sealed unsafe class D3D12XMemoryWaitTests
     }
 
     [Fact]
+    public void Present_wait_idle_takes_positive_milliseconds_and_defaults_to_20()
+    {
+        Assert.Equal(20, new FiveStar.Loader.Host.CommandLineParser([]).Parse().PresentWaitIdleMilliseconds);
+        Assert.Equal(60, new FiveStar.Loader.Host.CommandLineParser(["--present-wait-idle", "60"]).Parse().PresentWaitIdleMilliseconds);
+        Assert.Throws<FiveStar.Loader.Host.CommandLineException>(() => new FiveStar.Loader.Host.CommandLineParser(["--present-wait-idle", "0"]).Parse());
+        Assert.Equal("decorations_", new FiveStar.Loader.Host.CommandLineParser(["--log-file-reads", "decorations_"]).Parse().LogFileReads);
+    }
+
+    [Fact]
     public void The_throttle_releases_a_queues_waits_only_for_work_queued_behind_them()
     {
         // A wait deferred with the queue submitted to 10: execute 11 on runs after it, 10 and before did not wait.

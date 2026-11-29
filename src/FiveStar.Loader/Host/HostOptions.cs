@@ -435,6 +435,12 @@ internal sealed record HostOptions
     /// <summary>A present leaves the queues' memory waits held (<c>--keep-waits-at-present</c>).</summary>
     public bool KeepWaitsAtPresent { get; set; }
 
+    /// <summary>Texts naming the DirectStorage files whose requests the sample line counts (<c>--log-file-reads</c>).</summary>
+    public string? LogFileReads { get; set; }
+
+    /// <summary>Milliseconds without a submission after which waits held past a present go (<c>--present-wait-idle</c>).</summary>
+    public int PresentWaitIdleMilliseconds { get; set; } = (int)Shims.D3D12X.MemoryWaits.DefaultPresentIdleMilliseconds;
+
     /// <summary>A memory wait recorded after work splits its list there; <c>--no-split-at-waits</c> turns it off.</summary>
     public bool SplitAtWaits { get; set; } = true;
 
