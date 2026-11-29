@@ -255,6 +255,7 @@ internal static class HostComposition
 
         Shims.D3D12X.Resources.GpuDetiles.Enabled = options.GpuDetile;
         Shims.D3D12X.BarHeapMemory.Enabled = options.BarGraphicsMemory;
+        Shims.D3D12X.BarHeapMemory.Limit(options.BarGraphicsMebibytes);
     }
 
     /// <summary>

@@ -270,6 +270,8 @@ internal static class HostUsage
           --texture-state-dump <file>@<present>  every texture's state (converted, or why polled) at that present
           --bar-graphics-memory  graphics memory the game commits write-combined (its 2.2 GiB graphics heap) lives in
                                  video memory the CPU writes through the resizable BAR, mapped at the game's address
+          --bar-graphics-memory-mib <n>  the same for only the first n MiB of each such allocation, the rest system
+                                 memory right after it as before (a bisect by range)
           --d3d12-describe-views <index,...>  at each captured present, the view the trace saw written at these
                                  desktop heap indices (decimal or 0x hex): resource, size, format
           --d3d12-watch-target WxH:format  with the draw trace, every pass that renders into a target of this shape

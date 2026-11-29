@@ -87,6 +87,13 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
             result = Allocate(address, size, allocationType, protect, census is not null || D3D12X.Resources.TextureConversion.Enabled);
             PlainAllocations.Add(result);
             Graphics.Add(result, size, allocationType, protect);
+
+            // --bar-graphics-memory-mib: the system memory after the heap is an allocation of its own, the same kind.
+            if (D3D12X.BarHeapMemory.Active?.TryGet(result, out _, out ulong heapBytes) == true && heapBytes < size)
+            {
+                Graphics.Add(result + (nint)heapBytes, size - heapBytes, allocationType, protect);
+            }
+
             census?.Allocations.Add((ulong)result, size, "commit", allocationType, xmemFlags, protect);
         }
 

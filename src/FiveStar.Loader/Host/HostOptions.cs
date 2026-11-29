@@ -531,6 +531,9 @@ internal sealed record HostOptions
     /// <summary>Write-combined graphics memory the game commits lives in GPU upload heaps at its address (<c>--bar-graphics-memory</c>).</summary>
     public bool BarGraphicsMemory { get; set; }
 
+    /// <summary>With it, only the first this many MiB of each such allocation are a GPU upload heap (<c>--bar-graphics-memory-mib</c>); 0 for all.</summary>
+    public int BarGraphicsMebibytes { get; set; }
+
     /// <summary>The texture states are written to this file at this present (<c>--texture-state-dump &lt;file&gt;@&lt;present&gt;</c>); null when off.</summary>
     public (string Path, long Present)? TextureStateDump { get; set; }
 
