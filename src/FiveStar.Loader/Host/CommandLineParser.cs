@@ -843,10 +843,6 @@ internal sealed class CommandLineParser
                 _options.NoShaderTableGuard = true;
 
                 return true;
-            case "--pipeline-shader-budget":
-                _options.PipelineShaderBudget = int.Parse(Next(), System.Globalization.CultureInfo.InvariantCulture);
-
-                return true;
             default:
                 return false;
         }
