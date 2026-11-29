@@ -89,10 +89,15 @@ internal sealed unsafe class GpuTextures : IDisposable
         Registry.Retiring = NullViews;
         Registry.Unviewing = Unviewing;
         Registry.Held = texture => Views.Of(texture).Count > 0;
+
+        Detiles = new GpuDetiles(this, log);
     }
 
     /// <summary>Which textures are converted once and which are polled (<c>--texture-convert-once</c>).</summary>
     public TextureConversion Conversion { get; }
+
+    /// <summary>The CPU-mapped textures that change every frame, detiled on the GPU from game memory (<c>--no-gpu-detile</c> turns it off).</summary>
+    public GpuDetiles Detiles { get; }
 
     /// <summary>The views of textures about to be released, written again first (<see cref="ReleasedTextureViews"/>).</summary>
     public ReleasedTextureViews ReleasedViews { get; }
@@ -835,7 +840,17 @@ internal sealed unsafe class GpuTextures : IDisposable
             }
         }
 
-        Parallel.ForEach(textures, new ParallelOptions { MaxDegreeOfParallelism = TextureRefreshWorker.SettleThreads }, texture => Writes.RefreshNow(device, texture));
+        // Streams (new bytes at every check: a video plane) are filled on the GPU from game memory; the rest are read here.
+        var onCpu = Detiles.Refresh(device, textures);
+        Parallel.ForEach(onCpu, new ParallelOptions { MaxDegreeOfParallelism = TextureRefreshWorker.SettleThreads }, texture => CheckOnCpu(device, texture));
+    }
+
+    /// <summary>A frame check on the CPU, its outcome noted for <see cref="Detiles"/>: whether it uploaded new bytes.</summary>
+    private void CheckOnCpu(nint device, GpuTexture texture)
+    {
+        int before = Volatile.Read(ref texture.Uploads);
+        Writes.RefreshNow(device, texture);
+        GpuDetiles.Checked(texture, Volatile.Read(ref texture.Uploads) != before);
     }
 
     /// <summary>

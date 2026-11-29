@@ -220,7 +220,7 @@ flowchart LR
 
 ### Converted once
 
-`--texture-convert-once` (`TextureConversion`, off by default) replaces the view check for read-only textures over XMem
+Convert-once (`TextureConversion`, on by default; `--no-texture-convert-once` turns it off) replaces the view check for read-only textures over XMem
 pages. A texture is either converted (filled when made, refreshed only when a write is reported or caught) or polled
 (the paths above), and the class decides every change with a reason (`TextureFillReason`). The writes it follows:
 
@@ -245,7 +245,16 @@ pages. A texture is either converted (filled when made, refreshed only when a wr
 
 - **CPU-mapped textures outside XMem pages** (a glyph cache, small tables) are read at the frame check only when write
   watch saw a page of them written since the last check (`WatchedUnwritten` otherwise): the game's commits are made
-  with MEM_WRITE_WATCH with the option, and textures sharing a page are asked in one read-and-reset of their pages.
+  with MEM_WRITE_WATCH while convert-once is on, and textures sharing a page are asked in one read-and-reset of their pages.
+- **Video planes detiled on the GPU** (`GpuDetiles`, on by default; `--no-gpu-detile` turns it off): a CPU-mapped
+  texture whose frame check uploaded new bytes twice in a row is a stream from then on. At each frame check the GPU
+  reads its pages where the address map has them (`GameMemoryViews.Locate`, runs of pages joined per view), a compute
+  program places each dword at its texel (the block swizzle turned round) in a scratch buffer in video memory, and a
+  copy puts that in the texture, on the uploader's queue, which the game's submissions wait for. The CPU no longer
+  reads, hashes, detiles or uploads the plane (about 6 MB a frame for a 1080p video). Every 64 checks a stream is
+  checked twice on the CPU; one that did not change stops being a stream. The program takes 2D textures of one mip
+  and one slice, linear or block-swizzled with 1- to 16-byte elements; anything else, or a page outside the map,
+  stays on the CPU. The sample line counts the fills (`GPU detiles: ...`).
 - **One upload a frame**: a partial refresh of a texture already uploaded by one in this frame waits for the next,
   its marks kept (`UploadDeferred`), so a stream written in chunks costs one upload a frame.
 

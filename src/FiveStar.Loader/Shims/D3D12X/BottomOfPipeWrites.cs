@@ -106,6 +106,7 @@ internal static unsafe class BottomOfPipeWrites
     {
         Memory.MemoryCensus.Gpu(address, (ulong)count * sizeof(uint), write: true);
         Resources.TextureConversion.GpuWrote(address, (ulong)count * sizeof(uint));
+        BarHeapMemory.FrontEndWrite(address);
         var memory = ShimContext.Runtime.D3D12X.GameMemory;
         var parameters = stackalloc WriteParameter[count];
 

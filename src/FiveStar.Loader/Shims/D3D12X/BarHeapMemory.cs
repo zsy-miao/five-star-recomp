@@ -45,6 +45,9 @@ internal sealed unsafe class BarHeapMemory
 
     private const int MebibyteShift = 20;
 
+    /// <summary>PAGE_READWRITE | PAGE_WRITECOMBINE, as the game commits this memory.</summary>
+    private const uint WriteCombinedReadWrite = 0x404;
+
     /// <summary>Copies touching a GPU upload heap logged in full.</summary>
     private const long LoggedCopies = 64;
 
@@ -59,6 +62,7 @@ internal sealed unsafe class BarHeapMemory
     private (nint Base, ulong Bytes)[] _ranges = [];
     private nint[] _buffers = [];
     private long _copies;
+    private long _frontEndWrites;
 
     /// <summary><paramref name="device"/> gives the desktop device, making it when the game has not yet; 0 when there is none.</summary>
     public BarHeapMemory(Func<nint> device, LoaderLog log)
@@ -69,6 +73,15 @@ internal sealed unsafe class BarHeapMemory
 
     /// <summary>Whether such memory lives in GPU upload heaps (<c>--bar-graphics-memory</c>).</summary>
     public static bool Enabled { get; set; }
+
+    /// <summary>The bytes of an allocation that live in its heap (<c>--bar-graphics-memory-mib</c>), the rest system memory after it; 0 for all.</summary>
+    public static ulong MostBytes { get; private set; }
+
+    /// <summary>Sets <see cref="MostBytes"/> to <paramref name="mebibytes"/> MiB (<c>--bar-graphics-memory-mib</c>); 0 or less for all.</summary>
+    public static void Limit(int mebibytes)
+    {
+        MostBytes = (ulong)Math.Max(0, mebibytes) << MebibyteShift;
+    }
 
     /// <summary>The runtime's heaps, for the texture reads (<see cref="Contains"/>); null when off.</summary>
     public static BarHeapMemory? Active { get; private set; }
@@ -141,6 +154,47 @@ internal sealed unsafe class BarHeapMemory
         }
     }
 
+    /// <summary>
+    /// A bottom-of-pipe write the lists record (WriteBufferImmediate, the GPU's front end): the first
+    /// <see cref="LoggedCopies"/> into a GPU upload heap are logged with their offset there, then their count at every
+    /// power of two (w813's page fault was such a write, not translated at heap offset 0x4565f000).
+    /// </summary>
+    [HotPath]
+    public static void FrontEndWrite(ulong address)
+    {
+        var active = Active;
+
+        if (active is null || !Contains((nint)address, sizeof(uint)))
+        {
+            return;
+        }
+
+        long count = Interlocked.Increment(ref active._frontEndWrites);
+
+        if (count <= LoggedCopies || (count & (count - 1)) == 0)
+        {
+            active.LogFrontEndWrite(count, address);
+        }
+    }
+
+    private void LogFrontEndWrite(long count, ulong address)
+    {
+        _log.Info($"  [d3d12_xs] --bar-graphics-memory: bottom-of-pipe write {count} to 0x{address:x} (+0x{Offset(address):x} in its heap)");
+    }
+
+    private ulong Offset(ulong address)
+    {
+        foreach (var (start, length) in Volatile.Read(ref _ranges))
+        {
+            if (address >= (ulong)start && address < (ulong)start + length)
+            {
+                return address - (ulong)start;
+            }
+        }
+
+        return address;
+    }
+
     private void LogCopy(long count, string kind, nint destination, ulong destinationOffset, nint source, ulong sourceOffset, ulong bytes)
     {
         _log.Info($"  [d3d12_xs] --bar-graphics-memory: copy {count} ({kind}): 0x{bytes:x} bytes from 0x{source:x}+0x{sourceOffset:x}{Side(source)} to 0x{destination:x}+0x{destinationOffset:x}{Side(destination)}");
@@ -189,12 +243,20 @@ internal sealed unsafe class BarHeapMemory
             return 0;
         }
 
-        ulong bytes = ((ulong)size + Alignment - 1) & ~(Alignment - 1);
+        ulong whole = ((ulong)size + Alignment - 1) & ~(Alignment - 1);
+        ulong bytes = whole;
+
+        // --bar-graphics-memory-mib: the first part only; the rest is system memory right after it.
+        if (MostBytes != 0 && MostBytes < whole)
+        {
+            bytes = Math.Max(MinimumBytes, MostBytes & ~(Alignment - 1));
+        }
+
         var watch = System.Diagnostics.Stopwatch.StartNew();
 
         lock (_gate)
         {
-            nint target = Target(bytes);
+            nint target = Target(whole);
 
             if (target == 0)
             {
@@ -206,7 +268,7 @@ internal sealed unsafe class BarHeapMemory
             nint mapped = Create(device, bytes, out nint heap, out nint buffer);
             AddressSpaceHolds.Release(held);
 
-            if (mapped != target)
+            if (mapped != target || !Rest(target, bytes, whole))
             {
                 Discard(mapped, buffer, heap, bytes, target, holds);
 
@@ -217,10 +279,31 @@ internal sealed unsafe class BarHeapMemory
             Volatile.Write(ref _ranges, [.. _heaps.Select(h => (h.Key, h.Value.Bytes))]);
             Volatile.Write(ref _buffers, [.. _heaps.Values.Select(h => h.Buffer)]);
             Interlocked.Add(ref _bytes, (long)bytes);
-            _log.Info($"  [d3d12_xs] --bar-graphics-memory: {bytes >> MebibyteShift} MiB of write-combined graphics memory at 0x{target:x} live in video memory (a GPU upload heap mapped there; {holds} holds, {watch.ElapsedMilliseconds} ms; device 0x{device:x})");
+            _log.Info($"  [d3d12_xs] --bar-graphics-memory: {bytes >> MebibyteShift} of {whole >> MebibyteShift} MiB of write-combined graphics memory at 0x{target:x} live in video memory (a GPU upload heap mapped there; {holds} holds, {watch.ElapsedMilliseconds} ms; device 0x{device:x})");
 
             return target;
         }
+    }
+
+    /// <summary>With <see cref="MostBytes"/>: the allocation's bytes past the heap, committed right after it as before; true when there are none.</summary>
+    private bool Rest(nint target, ulong bytes, ulong whole)
+    {
+        if (bytes >= whole)
+        {
+            return true;
+        }
+
+        nint rest = target + (nint)bytes;
+        nint made = Kernel32.VirtualAlloc(rest, (nuint)(whole - bytes), Win32Constants.MemReserve | Win32Constants.MemCommit, WriteCombinedReadWrite);
+
+        if (made != rest)
+        {
+            _log.Warn($"[d3d12_xs] --bar-graphics-memory-mib: the rest of the allocation (0x{whole - bytes:x} bytes at 0x{rest:x}) could not be committed: system memory instead");
+
+            return false;
+        }
+
+        return true;
     }
 
     /// <summary>The place the plain allocation would get: a 4 GiB line, reserved and freed again at once.</summary>
@@ -242,6 +325,10 @@ internal sealed unsafe class BarHeapMemory
         if (mapped != 0)
         {
             ((delegate* unmanaged<nint, uint, void*, void>)ComObject.Slot(buffer, UnmapSlot))(buffer, 0, null);
+        }
+
+        if (mapped != 0 && mapped != target)
+        {
             _log.Warn($"[d3d12_xs] --bar-graphics-memory: the heap of 0x{bytes:x} bytes was mapped at 0x{mapped:x}, not 0x{target:x} ({holds} holds): system memory instead");
         }
 

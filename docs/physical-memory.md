@@ -358,7 +358,13 @@ list of the game's queue done but one with no draw or dispatch). lane-drvheap's 
 died the same way 20 s in. In w489 the one buffer copy into the heap (68 bytes from a buffer over XMem pages) was
 recorded right before the removal, but the same copy (sizes, offsets, a 2.2 GiB upload heap, a buffer over an imported
 section view) completes standalone, as do copies within one such buffer, copies to and from imported memory and marker
-writes the CPU reads back through the BAR. Parked until the cause is found. Not yet: write-combined XMem frames (the 1.6 GiB
+writes the CPU reads back through the BAR. Aftermath (w813) names the fault: a write by the GPU's front end
+(Graphics engine, client Front End) that failed to translate the virtual address, at the same page as w488/w489
+(heap offset 0x4565f000), right after the game's 0x44-byte copy into a record there. With only the first 1 GiB in the
+heap (`--bar-graphics-memory-mib 1024`, w815) the game laid that record inside the heap (offset 0x1250b290) and the
+device was lost again right after the same 0x44-byte copy, about 60 s in. Standalone, a 2.2 GiB upload heap (steered
+or not, write-watched or not) takes that copy on direct and compute queues, and WriteBufferImmediate at offsets from
+0x100 to 0x89600000, without a fault; so does a CUSTOM heap. Parked until the cause is found. Not yet: write-combined XMem frames (the 1.6 GiB
 range, the GPU pool's pieces), which need the page store to give such a reservation's frames from a GPU upload heap
 mapped at the reservation (in w481 each of its frames was mapped once).
 

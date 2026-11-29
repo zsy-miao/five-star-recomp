@@ -1040,8 +1040,21 @@ internal sealed class CommandLineParser
                 _options.TextureConvertOnce = true;
 
                 return true;
+            case "--no-texture-convert-once":
+                _options.TextureConvertOnce = false;
+
+                return true;
+            case "--no-gpu-detile":
+                _options.GpuDetile = false;
+
+                return true;
             case "--bar-graphics-memory":
                 _options.BarGraphicsMemory = true;
+
+                return true;
+            case "--bar-graphics-memory-mib":
+                _options.BarGraphicsMemory = true;
+                _options.BarGraphicsMebibytes = int.Parse(Next(), CultureInfo.InvariantCulture);
 
                 return true;
             case "--texture-state-dump":

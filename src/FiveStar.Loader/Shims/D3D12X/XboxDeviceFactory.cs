@@ -91,6 +91,9 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
         PlacedResources.Addresses.Observe(MemoryViews.Add, MemoryViews.Remove);
         memory.ObservePages(MemoryViews.PageChanged);
 
+        // The GPU detile of video planes reads game memory through the address map.
+        Textures.Detiles.Views = MemoryViews;
+
         var hooks = new TitleMemoryHooks(images);
         Bindings = new XboxBindings(log, Warnings);
         DescriptorHeaps = new XboxDescriptorHeaps(Objects, hooks, Bindings.Window, MemoryViews, log, Warnings);

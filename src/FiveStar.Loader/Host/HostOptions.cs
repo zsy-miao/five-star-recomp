@@ -522,11 +522,17 @@ internal sealed record HostOptions
     /// <summary>With the census, one mapped XMem page in this many is guarded at a time (<c>--memory-census-guards</c>); 0 guards none.</summary>
     public int MemoryCensusGuards { get; set; } = Memory.CensusGuards.DefaultStride;
 
-    /// <summary>Read-only textures over XMem pages are converted once and refreshed only at reported or guarded writes (<c>--texture-convert-once</c>).</summary>
-    public bool TextureConvertOnce { get; set; }
+    /// <summary>Read-only textures over XMem pages are converted once and refreshed only at reported or guarded writes (on by default; <c>--no-texture-convert-once</c> turns it off).</summary>
+    public bool TextureConvertOnce { get; set; } = true;
+
+    /// <summary>CPU-mapped textures that change every frame are detiled on the GPU from game memory (on by default; <c>--no-gpu-detile</c> turns it off).</summary>
+    public bool GpuDetile { get; set; } = true;
 
     /// <summary>Write-combined graphics memory the game commits lives in GPU upload heaps at its address (<c>--bar-graphics-memory</c>).</summary>
     public bool BarGraphicsMemory { get; set; }
+
+    /// <summary>With it, only the first this many MiB of each such allocation are a GPU upload heap (<c>--bar-graphics-memory-mib</c>); 0 for all.</summary>
+    public int BarGraphicsMebibytes { get; set; }
 
     /// <summary>The texture states are written to this file at this present (<c>--texture-state-dump &lt;file&gt;@&lt;present&gt;</c>); null when off.</summary>
     public (string Path, long Present)? TextureStateDump { get; set; }
