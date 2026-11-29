@@ -1176,19 +1176,26 @@ internal static unsafe class CommandListBindingMethods
     {
         var bindings = CommandListBindings.Of(self);
         var layout = Bindings.Layouts.Find(rootSignature);
+        RootLayout* previous = compute ? bindings->ComputeLayout : bindings->GraphicsLayout;
         bool same;
 
         if (compute)
         {
-            same = bindings->ComputeLayout == layout && bindings->ComputeDesktopRoot == CommandListBindings.BindlessRoot;
+            same = previous == layout && bindings->ComputeDesktopRoot == CommandListBindings.BindlessRoot;
             bindings->ComputeLayout = layout;
             bindings->ComputeRoot = 1;
         }
         else
         {
-            same = bindings->GraphicsLayout == layout && bindings->GraphicsDesktopRoot == CommandListBindings.BindlessRoot;
+            same = previous == layout && bindings->GraphicsDesktopRoot == CommandListBindings.BindlessRoot;
             bindings->GraphicsLayout = layout;
             bindings->GraphicsRoot = 1;
+        }
+
+        // Another root signature: the arguments set under the last one are gone, as on the desktop.
+        if (previous != layout)
+        {
+            UserData.Forget(bindings, compute);
         }
 
         if (bindings->HeapsBound == 0)

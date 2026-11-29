@@ -93,6 +93,18 @@ internal static unsafe class UserData
         return used;
     }
 
+    /// <summary>
+    /// A bind point takes another root signature: its SGPRs read zero until the game sets their arguments again. Left as
+    /// they were, a parameter the game did not set again kept what the last root signature's parameter at that SGPR held
+    /// (a table pointer read as a constant, half of a root address).
+    /// </summary>
+    [HotPath]
+    public static void Forget(CommandListBindings* bindings, bool compute)
+    {
+        uint* data = compute ? bindings->Compute : bindings->Graphics;
+        new Span<uint>(data, CommandListBindings.UserDataDwords).Clear();
+    }
+
     /// <summary>Writes a 64-bit address to the two SGPRs of a root descriptor.</summary>
     [HotPath]
     public static void WriteAddress(CommandListBindings* bindings, bool compute, uint parameter, ulong address)
