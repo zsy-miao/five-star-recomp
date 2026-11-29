@@ -764,8 +764,8 @@ internal sealed class CommandLineParser
                 return SetViewLiveness();
             case "--snapshot-self-check":
                 return SetSnapshotSelfCheck();
-            case "--mirror-at-submission":
-                _options.MirrorAtSubmission = true;
+            case "--mirror-at-submission" or "--no-mirror-at-submission":
+                _options.MirrorAtSubmission = option == "--mirror-at-submission";
 
                 return true;
             case "--indirect-work-budget":
