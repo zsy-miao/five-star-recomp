@@ -14,6 +14,8 @@ public sealed unsafe class D3D12XObjectTests
     private const uint Marker = 0x12345678;
     private const int NotImplemented = unchecked((int)0x80004001);
     private const int HandlerResult = 0x5A5A;
+    private const nint SummaryFirst = 7;
+    private const nint SummarySecond = 9;
 
     [Fact]
     public void A_list_records_and_runs_through_the_xbox_queue_slots()
@@ -51,10 +53,10 @@ public sealed unsafe class D3D12XObjectTests
         var device = new XboxDevice(test);
         nint list = device.DirectList();
         // Slot 130: no handler (131 and 132, the cache flushes, have one now).
-        var unknown = (delegate* unmanaged<nint, int>)XboxDevice.Vtable(list)[130];
+        var unknown = (delegate* unmanaged<nint, nint, nint, int>)XboxDevice.Vtable(list)[130];
 
-        Assert.Equal(NotImplemented, unknown(list));
-        Assert.Equal(NotImplemented, unknown(list));
+        Assert.Equal(NotImplemented, unknown(list, SummaryFirst, SummarySecond));
+        Assert.Equal(NotImplemented, unknown(list, SummaryFirst, SummarySecond));
         delegate* unmanaged<nint, int> handler = &Handler;
         test.Runtime.D3D12X.Objects.SetHandler(XboxInterfaceKind.Device, 55, (nint)handler);
         int handled = ((delegate* unmanaged<nint, int>)XboxDevice.Vtable(device.Device)[55])(device.Device);
@@ -62,8 +64,85 @@ public sealed unsafe class D3D12XObjectTests
         string text = log.ToString();
         string name = "d3d12_xs.dll!ID3D12GraphicsCommandList.X::Slot130";
         Assert.Equal(2, test.Runtime.Stubs.CallsTo(name));
+
+        // The end-of-run summary names it with its calls and the two arguments after the object.
+        Assert.Contains($"{name} x2 (not implemented; from ", test.Runtime.Stubs.Summary(), StringComparison.Ordinal);
+        Assert.Contains("arguments 0x7/0x9)", test.Runtime.Stubs.Summary(), StringComparison.Ordinal);
         Assert.Single(text.Split('\n'), line => line.Contains(name, StringComparison.Ordinal));
         Assert.Equal(HandlerResult, handled);
+    }
+
+    /// <summary>
+    /// List slots 28 to 30 (BeginQuery, EndQuery, ResolveQueryData) reach the desktop list: an occlusion query around
+    /// no draw resolves to 0 over the marker in the game's result buffer, and none of the three hits a stub.
+    /// </summary>
+    [Fact]
+    public void A_query_begun_ended_and_resolved_through_the_list_slots_writes_its_result()
+    {
+        const int CreateQueryHeapSlot = 39;
+        const int BeginQuerySlot = 28;
+        const int ResolveQueryDataSlot = 30;
+        const int Queries = 4;
+        const int ListCloseSlot = 9;
+
+        using var test = TestRuntime.Create();
+        var device = new XboxDevice(test);
+        int* description = stackalloc int[] { 0, Queries, 0 };
+        Guid iid = new("0d9658ae-ed45-469e-a61d-970ec583cab4");
+        nint heap = 0;
+        Assert.Equal(0, ((delegate* unmanaged<nint, int*, Guid*, nint*, int>)XboxDevice.Vtable(device.Device)[CreateQueryHeapSlot])(device.Device, description, &iid, &heap));
+
+        nint results = device.Buffer(XboxDevice.ReadbackHeap, 256, XboxDevice.CopyDest);
+        XboxDevice.WriteFirst(results, Marker);
+        nint list = device.DirectList();
+        var mark = (delegate* unmanaged<nint, nint, uint, uint, void>)XboxDevice.Vtable(list)[BeginQuerySlot];
+        var end = (delegate* unmanaged<nint, nint, uint, uint, void>)XboxDevice.Vtable(list)[BeginQuerySlot + 1];
+
+        mark(list, heap, 0, 1);
+        end(list, heap, 0, 1);
+        ((delegate* unmanaged<nint, nint, uint, uint, uint, nint, ulong, void>)XboxDevice.Vtable(list)[ResolveQueryDataSlot])(list, heap, 0, 1, 1, results, 0);
+
+        Assert.Equal(0, ((delegate* unmanaged<nint, int>)XboxDevice.Vtable(list)[ListCloseSlot])(list));
+        device.Run(list);
+
+        Assert.Equal(0u, XboxDevice.ReadFirst(results));
+        Assert.Equal(0, test.Runtime.Stubs.NotImplementedCallCount);
+        Assert.Equal(0, Shims.D3D12X.ListQuerySlots.Dropped);
+    }
+
+    /// <summary>
+    /// The hint slots (list 75, 101, 126, 142 and allocator 9) are accepted without a stub; a shading rate or a quad
+    /// sample mask the desktop list is not given is warned about once.
+    /// </summary>
+    [Fact]
+    public void The_hint_slots_are_accepted_and_a_value_that_is_not_set_is_warned_about_once()
+    {
+        const uint CoarseRate = 5;
+        const ulong HalfMask = 0x00FF00FF00FF00FF;
+
+        var log = new StringWriter();
+        using var test = TestRuntime.Create(log: log);
+        var device = new XboxDevice(test);
+        nint list = device.DirectList();
+        nint allocator = device.Allocator(XboxDevice.DirectType);
+
+        var rate =(delegate* unmanaged<nint, uint, void*, void>)XboxDevice.Vtable(list)[Shims.D3D12X.AcceptedHintSlots.ShadingRateSlot];
+        var mask = (delegate* unmanaged<nint, ulong, void>)XboxDevice.Vtable(list)[Shims.D3D12X.AcceptedHintSlots.QuadSampleMaskSlot];
+
+        ((delegate* unmanaged<nint, int, void>)XboxDevice.Vtable(list)[Shims.D3D12X.AcceptedHintSlots.ForceDepthOrderSlot])(list, 1);
+        ((delegate* unmanaged<nint, uint, uint, void>)XboxDevice.Vtable(list)[Shims.D3D12X.AcceptedHintSlots.DriverHintSlot])(list, 2, 1);
+        ((delegate* unmanaged<nint, nint, nint, void>)XboxDevice.Vtable(allocator)[Shims.D3D12X.AcceptedHintSlots.AllocatorCallbackSlot])(allocator, 0, 0);
+        rate(list, 0, null);
+        mask(list, ulong.MaxValue);
+        Assert.DoesNotContain("is not set on the desktop list", log.ToString(), StringComparison.Ordinal);
+
+        rate(list, CoarseRate, null);
+        rate(list, CoarseRate, null);
+        mask(list, HalfMask);
+
+        Assert.Equal(0, test.Runtime.Stubs.NotImplementedCallCount);
+        Assert.Single(log.ToString().Split('\n'), line => line.Contains("a shading rate of 0x5", StringComparison.Ordinal));
+        Assert.Single(log.ToString().Split('\n'), line => line.Contains("a quad sample mask of 0xff00ff00ff00ff", StringComparison.Ordinal));
     }
 
     [Fact]

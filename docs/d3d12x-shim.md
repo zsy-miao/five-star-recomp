@@ -101,7 +101,7 @@ should create. From slot 44 on the order is not desktop's.
 | 78 | 0x270 | 1 | X: SetFrameIntervalX (*inferred*) | (null, interval µs, period, 0) ([Present](#present)) |
 | 79 | 0x278 | 3 | X: ScheduleFrameEventX (*inferred*) | (type, offset µs, null, 0) |
 | 80 | 0x280 | 3 | X: WaitFrameEventX (*inferred*) | (type, timeout, null, flags, UINT64* token in/out) |
-| 81 | | 1 | X | |
+| 81 | | 1 | X: frame statistics | (frame token, 0x11100, a count of 6 in and out, 56-byte records) (0x142482710), once a frame for an earlier frame; left unbound (E_NOTIMPL): the game then skips its missed-frame bookkeeping (0x140a1c290, kinds 9 and 10) |
 | 101 | 0x328 | 1 | X: create state object | state-object IID |
 | 108 | 0x360 | 1 | X: GetResourceAllocationInfo1 (*inferred*) | struct return, mask, count, descs, per-desc infos |
 | 119, 132 | | 1-2 each | X | |
@@ -148,7 +148,7 @@ method follows from the arguments and from the inline packet written instead:
 | 20 to 24 | 20 to 24 | IASetPrimitiveTopology ([Boot](#boot)), RSSetViewports, RSSetScissorRects, OMSetBlendFactor, OMSetStencilRef | (1, rects), float*, one dword |
 | 25 | 25 | SetPipelineState | PSO; caches PSO state at +0x544 |
 | 26 | 26 | ResourceBarrier (*inferred*: desktop order of 0 to 25) | not called in boot |
-| 28, 29, 30 | 52 to 54 | BeginQuery, EndQuery, ResolveQueryData (*inferred*) | (heap, type, index) from a record's +0x58 and +0x68 and an index allocator (0x142474f50, 0x142475010, 0x142482b99); 30 has 7 arguments (0x1424843b0) |
+| 28, 29, 30 | 52 to 54 | BeginQuery, EndQuery, ResolveQueryData | (heap, type, index) from a record's +0x58 and +0x68 and an index allocator (0x142474f50, 0x142475010, 0x142482b99); 30 has 7 arguments (0x1424843b0). About twelve occlusion queries a frame around proxy shapes (0x1432597f0), resolved once a frame set into a buffer the game reads later (0x142484330); timestamps take slot 72. Forwarded with the heap unwrapped and the destination's desktop buffer (`ListQuerySlots`); unbound until then, no result was ever written |
 | 32 | 28 | SetDescriptorHeaps | (2, {main view heap, sampler heap}) at 0x144e4cac2, when a context takes a new list |
 | 33, 34 | 29, 30 | SetCompute/GraphicsRootSignature | root signature from the PSO (+0x80) |
 | 35, 36 | 31, 32 | SetCompute/GraphicsRootDescriptorTable | (index, GPU handle); inline dword + low dword |
@@ -167,7 +167,8 @@ method follows from the arguments and from the inline packet written instead:
 | 72 | | X: Write64BitValueBottomOfPipeX (address, value, flush, flags); flags 1 or 2 write the GPU timestamp | (address in a type-2 query record's result array, 0, 0, 1) (0x142482b31) |
 | 73 | | X: Wait32BitValueX (address, comparison, value, mask, flags) (*inferred*, no call site identified) | |
 | 74 | | X: Wait64BitValueX (address, comparison, value, flags) | (address, 7 = GREATER_EQUAL, qword, 1) (0x142484b0c): wait until a pending record's +0x50 cell reaches the frame number (0x144e39e77), or until the cell at [0x1475E75D0] reaches the counter 0x146891a00 that the CPU writes there itself (0x14044b6c3) |
-| 75, 126, 142 | | X: state writes (*inferred*) | one byte (0x14003281a); (byte, packed dword pair) (0x140032638); one qword (0x1400329e3) |
+| 75, 126, 142 | | X: forced pixel-shader depth order (one byte from the pipeline, 0x14003281a); RSSetShadingRate (rate, two combiners; 0x140032638); a 64-bit sample mask for a pixel quad (0x1400329e3) | accepted and not set (`AcceptedHintSlots`): the desktop takes the depth order from the shader, every rate seen is 0 (one sample a pixel); the mask is mostly all ones, but the game also masks whole pixels of the quad (16 bits a pixel: 0xffff000000000000, 0x0000ffff00000000 and four more seen), a stipple the desktop has no state for, so those draws cover every pixel. Another rate or mask is warned about once |
+| 101 | | X: driver hint | (2, 1) and (2, 0) around three or more clears (0x1450a6651); accepted, nothing to do |
 | 129 | 79 | DispatchMesh | (groups, 1, 1) (0x14555E640): the mesh draw 0x14325B4F0 records an ExecuteIndirect only inside a draw-list walk (thread flag byte +2208 bits 0 and 1); outside one it draws directly, as the skinned batch flushed after a list does (0x1427C23C0) when no entry of the list changed state (a cutscene camera outside every room volume). Unbound until then: those people had depth and no colour |
 | 146 | | X: Barrier (ID3D12GraphicsCommandList7) | (group count, D3D12_BARRIER_GROUP*) (0x14003210d, 0x144da61d1), below |
 | 148 | | X: upload allocation | (size, alignment) returns a pointer the caller also uses as a GPU address; XboxBvhBuilder.dll only (0x180020ed6), no call in the exe |

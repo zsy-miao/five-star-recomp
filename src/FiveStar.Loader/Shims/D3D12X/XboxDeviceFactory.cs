@@ -741,6 +741,8 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
         BottomOfPipeWrites.Bind(Objects);
         MemoryWaits.Bind(Objects, _log);
         ListStateSlots.Register(Objects);
+        ListQuerySlots.Register(Objects);
+        AcceptedHintSlots.Register(Objects);
     }
 
     private void BindInputBuffers()

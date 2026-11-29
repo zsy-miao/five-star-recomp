@@ -76,6 +76,8 @@ internal sealed class X64Emitter
     private static readonly byte[] MovRaxFromRcxEncoding = [0x48, 0x8B, 0x01];
     private static readonly byte[] MovRaxFromRdxEncoding = [0x48, 0x8B, 0x02];
     private static readonly byte[] XchgRcxRdxEncoding = [0x48, 0x87, 0xCA];
+    private static readonly byte[] MovR9R8Encoding = [0x4D, 0x89, 0xC1];
+    private static readonly byte[] MovR8RdxEncoding = [0x49, 0x89, 0xD0];
     private static readonly byte[] JmpRaxDisp32Encoding = [0xFF, 0xA0];
     private static readonly byte[] MovR10Imm64 = [0x49, 0xBA];
     private static readonly byte[] MovR11dImm32 = [0x41, 0xBB];
@@ -328,6 +330,13 @@ internal sealed class X64Emitter
     public void PatchJumpHere(int patch)
     {
         _code[patch] = (byte)(_code.Count - (patch + 1));
+    }
+
+    /// <summary><c>mov r9,r8; mov r8,rdx</c>: the second and third integer arguments move one register up.</summary>
+    public void RaiseSecondAndThirdArguments()
+    {
+        Emit(MovR9R8Encoding);
+        Emit(MovR8RdxEncoding);
     }
 
     /// <summary><c>mov rcx,rdx; mov rdx,r8; mov r8,r9</c>: shifts the first integer arguments one register down.</summary>
