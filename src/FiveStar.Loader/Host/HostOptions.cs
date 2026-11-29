@@ -288,6 +288,9 @@ internal sealed record HostOptions
     /// <summary>Mesh draws launched by an amplification stage of ours instead of clamped by a compute pass (<c>--mesh-launch</c>).</summary>
     public bool MeshLaunch { get; set; }
 
+    /// <summary>Pixel programs (name parts) whose pipelines run an empty pixel shader instead (<c>--pixel-stand-in</c>, diagnostic).</summary>
+    public IReadOnlyList<string> PixelStandIn { get; set; } = [];
+
     /// <summary>
     /// Enhanced barriers on the indirect-argument scratch instead of three transitions per ExecuteIndirect, where the
     /// device has them; on by default (<c>--no-clamp-enhanced-barriers</c> turns it off).

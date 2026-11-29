@@ -99,6 +99,7 @@ internal static class HostComposition
     private static void ApplyBindingSwitches(HostOptions options)
     {
         Shims.D3D12X.MeshLaunch.Enabled = options.MeshLaunch;
+        Shims.D3D12X.PixelStandIn.Parts = options.PixelStandIn;
         Shims.D3D12X.ClampBarriers.Requested = options.ClampEnhancedBarriers;
 
         Shims.D3D12X.IndirectGather.Enabled = options.IndirectGather;

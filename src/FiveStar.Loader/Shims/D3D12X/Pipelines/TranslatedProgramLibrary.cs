@@ -146,6 +146,7 @@ internal sealed class TranslatedProgramLibrary : IProgramLibrary
             }
 
             var program = new TranslatedProgram(name, stage, ProgramCode.Read(path));
+            MeshForms.Note(name, path);
             _loaded[name] = _recent.AddFirst(program);
 
             // A program made since (here or by the compile host) may name static samplers not made yet.
