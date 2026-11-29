@@ -5,6 +5,7 @@ using System.Diagnostics;
 using FiveStar.Graphics.Pipelines;
 using FiveStar.Loader.Shims.D3D12X.Binding;
 using FiveStar.Loader.Tests.Support;
+using FiveStar.Shaders.Compilation;
 using FiveStar.Shaders.Translation;
 using Vortice.Direct3D12;
 using Xunit;
@@ -34,6 +35,10 @@ public sealed unsafe class D3D12XBindingTests
     private const int ListSetHeapsSlot = 32;
     private const int ListSetComputeRootSlot = 33;
     private const int ListSetComputeTableSlot = 35;
+    private const int ListSetGraphicsRootSlot = 34;
+    private const int ListSetGraphicsTableSlot = 36;
+    private const int ListDispatchMeshSlot = 129;
+    private const uint MeshGroups = 5;
     private const int QueueExecuteSlot = 35;
     private const int QueueSignalSlot = 16;
     private const int FenceWaitSlot = 9;
@@ -80,6 +85,23 @@ public sealed unsafe class D3D12XBindingTests
             ByteAddressBuffer source = ResourceDescriptorHeap[window.Load(table)];
             RWByteAddressBuffer destination = ResourceDescriptorHeap[window.Load(table + 32)];
             destination.Store(0, source.Load(0) + 1);
+        }
+        """;
+
+    /// <summary>A mesh program that outputs nothing and counts its groups in the UAV at entry 1 of the graphics table (user dword 8).</summary>
+    private const string MeshProgram = """
+        cbuffer UserData : register(b0) { uint4 g_user4[32]; };
+        struct Vertex { float4 position : SV_Position; };
+        [numthreads(1, 1, 1)]
+        [outputtopology("triangle")]
+        void main(uint thread : SV_GroupIndex, out vertices Vertex outputs[1], out indices uint3 triangles[1])
+        {
+            SetMeshOutputCounts(0, 0);
+            if (thread == 1u) { outputs[0].position = 0; }
+            uint table = g_user4[2].x;
+            ByteAddressBuffer window = ResourceDescriptorHeap[0];
+            RWByteAddressBuffer groups = ResourceDescriptorHeap[window.Load(table + 32)];
+            groups.InterlockedAdd(0, 1u);
         }
         """;
 
@@ -435,6 +457,40 @@ public sealed unsafe class D3D12XBindingTests
         Assert.Equal(Marker + 1, Dispatch(test, device, heap, 0, 1, heap.Gpu));
     }
 
+    /// <summary>
+    /// List slot 129, DispatchMesh, the game's direct mesh draw: the groups run with the list's graphics table, which the
+    /// mesh program reads through the window to count them.
+    /// </summary>
+    [DxcFact]
+    public void A_direct_mesh_draw_through_the_game_slot_runs_its_groups()
+    {
+        using var test = TestRuntime.Create();
+        var device = new XboxDevice(test);
+        nint desktop = test.Runtime.D3D12X.Objects.DesktopDevice;
+
+        if (!Shims.D3D12X.Pipelines.DesktopAdapter.Describe(desktop).MeshShaders)
+        {
+            return;
+        }
+
+        var heap = ViewHeap(device, SmallHeap);
+        nint counter = Buffer(desktop, new HeapProperties { Type = HeapProperties.Custom, CpuPageProperty = WriteBack, MemoryPool = HeapProperties.SystemPool }, DesktopCalls.UnorderedAccessFlag, 0);
+        var store = BufferViewDescription.RawUnorderedAccess(1);
+        ((delegate* unmanaged<nint, nint, nint, BufferViewDescription*, nint, void>)XboxDevice.Vtable(device.Device)[CreateUnorderedAccessViewSlot])(device.Device, counter, 0, &store, heap.Cpu + (nint)heap.Increment);
+
+        nint list = device.DirectList();
+        nint* heaps = stackalloc nint[] { heap.Heap };
+        ((delegate* unmanaged<nint, uint, nint*, void>)XboxDevice.Vtable(list)[ListSetHeapsSlot])(list, 1, heaps);
+        ((delegate* unmanaged<nint, nint, void>)XboxDevice.Vtable(list)[ListSetPipelineSlot])(list, MeshPipeline(desktop, test.Runtime.D3D12X.Bindings.Root));
+
+        ((delegate* unmanaged<nint, nint, void>)XboxDevice.Vtable(list)[ListSetGraphicsRootSlot])(list, GameRootSignature(device));
+        ((delegate* unmanaged<nint, uint, ulong, void>)XboxDevice.Vtable(list)[ListSetGraphicsTableSlot])(list, 0, heap.Gpu);
+        ((delegate* unmanaged<nint, uint, uint, uint, void>)XboxDevice.Vtable(list)[ListDispatchMeshSlot])(list, MeshGroups, 1, 1);
+        Run(device, list);
+
+        Assert.Equal(MeshGroups, *(uint*)DesktopCalls.Map(counter));
+    }
+
     [Fact]
     public void User_data_as_root_constants_fits_the_root_signature_and_the_prelude_reads_as_many()
     {
@@ -778,6 +834,35 @@ public sealed unsafe class D3D12XBindingTests
         finally
         {
             folder.Delete(recursive: true);
+        }
+    }
+
+    /// <summary><see cref="MeshProgram"/> compiled with dxc, as a mesh pipeline without targets on the bindless root signature.</summary>
+    private static nint MeshPipeline(nint device, nint root)
+    {
+        var compiler = new DxcLibraryCompiler(DxcOptions.Defaults(DxcLibraryCompiler.LibraryPath(PipelineFactAttribute.Dxc), retry: false));
+        var (mesh, messages) = compiler.CompileBytes(new CompileRequest(Path.Combine(Path.GetTempPath(), "direct_mesh.hlsl"), MeshProgram, "ms", DisableOptimizations: false));
+        Assert.True(mesh is not null, messages);
+
+        var desktop = new ID3D12Device(device);
+        desktop.AddRef();
+
+        using (desktop)
+        {
+            using var stream = new PipelineSubobjects();
+            stream.AddPointer(PipelineStateSubObjectType.RootSignature, root);
+            stream.AddShader(PipelineStateSubObjectType.MeshShader, mesh!);
+
+            stream.Add(PipelineStateSubObjectType.Rasterizer, RasterizerDescription.CullNone);
+            stream.Add(PipelineStateSubObjectType.DepthStencil, DepthStencilDescription.None);
+            stream.AddWords(PipelineStateSubObjectType.RenderTargetFormats, new int[9]);
+            stream.AddWords(PipelineStateSubObjectType.DepthStencilFormat, [0]);
+            stream.Add(PipelineStateSubObjectType.SampleDescription, new Vortice.DXGI.SampleDescription(1, 0));
+
+            using var state = stream.Create(desktop);
+            state.AddRef();
+
+            return state.NativePointer;
         }
     }
 

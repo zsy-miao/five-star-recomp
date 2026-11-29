@@ -168,6 +168,7 @@ method follows from the arguments and from the inline packet written instead:
 | 73 | | X: Wait32BitValueX (address, comparison, value, mask, flags) (*inferred*, no call site identified) | |
 | 74 | | X: Wait64BitValueX (address, comparison, value, flags) | (address, 7 = GREATER_EQUAL, qword, 1) (0x142484b0c): wait until a pending record's +0x50 cell reaches the frame number (0x144e39e77), or until the cell at [0x1475E75D0] reaches the counter 0x146891a00 that the CPU writes there itself (0x14044b6c3) |
 | 75, 126, 142 | | X: state writes (*inferred*) | one byte (0x14003281a); (byte, packed dword pair) (0x140032638); one qword (0x1400329e3) |
+| 129 | 79 | DispatchMesh | (groups, 1, 1) (0x14555E640): the mesh draw 0x14325B4F0 records an ExecuteIndirect only inside a draw-list walk (thread flag byte +2208 bits 0 and 1); outside one it draws directly, as the skinned batch flushed after a list does (0x1427C23C0) when no entry of the list changed state (a cutscene camera outside every room volume). Unbound until then: those people had depth and no colour |
 | 146 | | X: Barrier (ID3D12GraphicsCommandList7) | (group count, D3D12_BARRIER_GROUP*) (0x14003210d, 0x144da61d1), below |
 | 148 | | X: upload allocation | (size, alignment) returns a pointer the caller also uses as a GPU address; XboxBvhBuilder.dll only (0x180020ed6), no call in the exe |
 
