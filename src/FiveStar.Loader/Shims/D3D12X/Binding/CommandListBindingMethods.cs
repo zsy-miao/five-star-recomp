@@ -499,8 +499,7 @@ internal static unsafe class CommandListBindingMethods
             NoteIndirect(self, signature, maxCount, arguments, argumentOffset, stride, count != 0, dispatch);
 
             var indirect = new IndirectCall(signature, kind, stride, maxCount, ArgumentAddress(arguments, argumentOffset));
-            Memory.MemoryCensus.Gpu(indirect.ArgumentsAt, (ulong)stride * maxCount, write: false);
-            Memory.MemoryCensus.Gpu(BufferCopies.GameAddress(count, countOffset), sizeof(uint), write: false);
+            NoteReads(indirect.ArgumentsAt, (ulong)stride * maxCount, BufferCopies.GameAddress(count, countOffset));
 
             if (dispatch && DispatchCaptures.Enabled)
             {
@@ -528,6 +527,16 @@ internal static unsafe class CommandListBindingMethods
         {
             UnmanagedGuard.Caught(exception, "CommandListBindingMethods.ExecuteIndirect");
         }
+    }
+
+    /// <summary>An ExecuteIndirect's reads of game memory: the memory census, and those from a GPU upload heap (<see cref="BarHeapMemory"/>).</summary>
+    [HotPath]
+    private static void NoteReads(ulong arguments, ulong bytes, ulong count)
+    {
+        Memory.MemoryCensus.Gpu(arguments, bytes, write: false);
+        Memory.MemoryCensus.Gpu(count, sizeof(uint), write: false);
+        BarHeapMemory.IndirectRead(false, arguments, bytes);
+        BarHeapMemory.IndirectRead(true, count, sizeof(uint));
     }
 
     /// <summary>After a draw that <see cref="Pipelines.ClassDepthBounds"/> set depth bounds for: the game's bounds again.</summary>
