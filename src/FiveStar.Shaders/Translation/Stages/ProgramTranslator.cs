@@ -68,7 +68,7 @@ internal static partial class ProgramTranslator
             Run(state);
         }
 
-        state = Exchanged(state, () => create(mixed));
+        state = Exchanged(state, () => create(mixed), options.AnyLaneExchange);
 
         if (state.Supersteps)
         {
@@ -119,7 +119,7 @@ internal static partial class ProgramTranslator
     /// in one round is kept: each step costs more at run time (a group barrier per exchange), so a program that passes
     /// earlier keeps the cheaper form.
     /// </summary>
-    private static TranslationState Exchanged(TranslationState state, Func<TranslationState> create)
+    private static TranslationState Exchanged(TranslationState state, Func<TranslationState> create, bool anyLaneExchange)
     {
         if (!FirstLaneExchange.Applies(state) || new WindowAnalysis(state.Blocks, state.Prologue, state.MeshThreads).Check() is null)
         {
@@ -141,6 +141,11 @@ internal static partial class ProgramTranslator
         if (loops.Count > 0 && Retranslated(create, new ExchangeSites(outside, direct, none), waterfalls: true) is TranslationState waterfalls)
         {
             return waterfalls;
+        }
+
+        if (!anyLaneExchange)
+        {
+            return state;
         }
 
         var any = AnyLaneExchange.Sites(state.Blocks, state.Prologue, state.MeshThreads, state.Instructions);

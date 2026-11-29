@@ -462,6 +462,9 @@ internal sealed record HostOptions
     /// <summary>Log the ped decoration atlas manager's state (<c>--watch-decorations</c>).</summary>
     public bool WatchDecorations { get; set; }
 
+    /// <summary>Mesh programs made without any-lane exchanges (<c>--no-any-lane-exchange</c>, a test).</summary>
+    public bool NoAnyLaneExchange { get; set; }
+
     /// <summary>Texts naming the DirectStorage files whose requests the sample line counts (<c>--log-file-reads</c>).</summary>
     public string? LogFileReads { get; set; }
 
