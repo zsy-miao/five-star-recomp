@@ -42,7 +42,7 @@ public sealed unsafe class IndirectBatchTests
             ClampBarriers.Attach(objects.DesktopDevice);
 
             nint upload = device.Buffer(XboxDevice.UploadHeap, 256, XboxDevice.GenericRead);
-            uint[] asked = [4, 5, 6, uint.MaxValue, uint.MaxValue, uint.MaxValue, 70000, 2, 1, 7, 8, 9, 1, 1, 1, 2, 2, 2, 1];
+            uint[] asked = [4, 5, 6, uint.MaxValue, uint.MaxValue, uint.MaxValue, 2_000_000, 2, 1, 7, 8, 9, 1, 1, 1, 2, 2, 2, 1];
             asked.CopyTo(new Span<uint>(Map(upload), asked.Length));
             nint source = objects.Unwrap(upload);
 

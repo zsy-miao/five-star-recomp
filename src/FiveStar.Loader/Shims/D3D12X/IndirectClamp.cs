@@ -16,7 +16,8 @@ namespace FiveStar.Loader.Shims.D3D12X;
 /// vertices or a dispatch of 0xFFFFFFFF groups runs until the driver resets the device. Before an ExecuteIndirect with a
 /// one-argument signature (all of the game's), a compute program of ours copies the records into the list's scratch
 /// buffer (<see cref="ListIndirectScratch"/>) and clamps them, and the list executes the copy; the game's buffers are
-/// not touched. Bounds: 2^24 vertices and 2^26 vertex instances per draw, 65,535 groups per dimension and 2^20 per
+/// not touched. Bounds: 2^24 vertices and 2^26 vertex instances per draw, 65,535 groups per dimension (in x up to 2^20
+/// on cards that run them, <see cref="IndirectWidth"/>) and 2^20 per
 /// dispatch (more runs nothing), mesh dispatches one-dimensional with a first dimension over 65,535 run empty (a record
 /// the game did not fill). A recording also has a budget of 2^27 work items (a vertex instance 1, a compute group
 /// 64, a mesh group 128): records past it run empty. Each record alone stays within the bounds, but a list of
@@ -78,6 +79,7 @@ internal static unsafe class IndirectClamp
         static const uint MaxVertices = 1u << 24;
         static const uint MaxVertexInstances = 1u << 26;
         static const uint MaxGroupsPerDimension = 65535u;
+        static const uint WidestGroups = 65535u;
         static const uint MaxGroups = 1u << 20;
         static const uint ListBudget = 1u << 27;
         static const uint ZeroKind = 255u;
@@ -119,7 +121,8 @@ internal static unsafe class IndirectClamp
                 if (!Charge(vertices * instances)) { Refuse(0u, tag, vertices * instances); instances = 0u; }
                 clamped.Store2(at, uint2(vertices, instances));
             } else if (kind == 2u) {
-                uint3 groups = min(arguments.Load3(at), uint3(MaxGroupsPerDimension, MaxGroupsPerDimension, MaxGroupsPerDimension));
+                uint3 wanted = arguments.Load3(at);
+                uint3 groups = min(wanted, uint3(wanted.x <= WidestGroups ? WidestGroups : MaxGroupsPerDimension, MaxGroupsPerDimension, MaxGroupsPerDimension));
                 if (groups.z != 0u && groups.x * groups.y > MaxGroups / groups.z) { Refuse(1u, tag, groups.x * groups.y); groups = uint3(0u, 0u, 0u); }
                 if (!Charge(groups.x * groups.y * groups.z * 64u)) { Refuse(0u, tag, groups.x * groups.y * groups.z); groups = uint3(0u, 0u, 0u); }
                 clamped.Store3(at, groups);
@@ -154,10 +157,10 @@ internal static unsafe class IndirectClamp
     /// </summary>
     public static uint WorkBudget { get; set; } = DefaultWorkBudget;
 
-    /// <summary>A clamp program's source with <see cref="WorkBudget"/> as its budget.</summary>
+    /// <summary>A clamp program's source with <see cref="WorkBudget"/> as its budget and the card's widest dispatch (<see cref="IndirectWidth"/>).</summary>
     public static string WithBudget(string source)
     {
-        return source.Replace(BudgetLine, $"static const uint ListBudget = {WorkBudget}u;", StringComparison.Ordinal);
+        return IndirectWidth.Apply(source.Replace(BudgetLine, $"static const uint ListBudget = {WorkBudget}u;", StringComparison.Ordinal));
     }
 
     /// <summary>ExecuteIndirect calls whose arguments were clamped.</summary>

@@ -578,7 +578,7 @@ internal static unsafe class CommandListBindingMethods
         *count++ = y;
         *count = z;
 
-        MeshLaunch.Record(inner, MeshLaunch.ClampedRecord, ring.Upload(record, MeshRecordDwords), budget);
+        MeshLaunch.Record(inner, MeshLaunch.ClampedRecord, ring.Upload(self, record, MeshRecordDwords), budget);
     }
 
     /// <summary>Slot 61: (signature, max count, argument buffer, offset, count buffer, offset) with wrapped objects.</summary>
@@ -1142,6 +1142,15 @@ internal static unsafe class CommandListBindingMethods
         return true;
     }
 
+    /// <summary>A new recording: the last one's user-data blocks and upload pieces are free once its last submission has finished, and its quad mask is gone.</summary>
+    [HotPath]
+    private static void ReleaseOwned(XboxObject* self)
+    {
+        *ListQuadMask.Of(self) = default;
+        Bindings.Ring?.Release(self);
+        ShimContext.Runtime.D3D12X.Uploads.Release(self);
+    }
+
     [HotPath]
     private static int ResetList(XboxObject* self, nint allocator, nint pipelineState)
     {
@@ -1153,6 +1162,8 @@ internal static unsafe class CommandListBindingMethods
         ListSegments.Of(self)->Reset(ShimContext.Runtime.D3D12X.Objects.Unwrap(allocator));
         ListReplayState.Of(self)->Set = 0;
         ListReplayState.Of(self)->VertexMask = 0;
+
+        ReleaseOwned(self);
 
         ListIndirectScratch.Of(self)->Used = 0;
         ListIndirectScratch.Of(self)->Budget = 0;
@@ -1467,7 +1478,7 @@ internal static unsafe class CommandListBindingMethods
         }
         else
         {
-            ulong address = ring!.Upload(data, used);
+            ulong address = ring!.Upload(self, data, used);
 
             if (NullAddressCheck.DropsRing(self, address))
             {
@@ -1506,6 +1517,11 @@ internal static unsafe class CommandListBindingMethods
         if (!compute && TargetClears.Census)
         {
             TargetClears.Drew(self->Inner, pipeline);
+        }
+
+        if (!compute)
+        {
+            QuadSampleMasks.Drew(self, pipeline);
         }
 
         // Every table the programs read, also one a bind mirrored whole (the tiled lighting's material-mask pass binds

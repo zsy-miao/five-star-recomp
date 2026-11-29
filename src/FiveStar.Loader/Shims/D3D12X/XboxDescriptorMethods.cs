@@ -134,8 +134,8 @@ internal static unsafe class XboxDescriptorMethods
     /// <summary>
     /// The address a constant-buffer view reads: the game's own where a desktop buffer covers it; else, for game memory
     /// the CPU can read (XMem pages of the game's constant pools, which it remaps under any buffer thousands of times
-    /// in the story load), a copy made now in the upload ring (<see cref="UploadArena"/>), which the address table
-    /// covers. The game writes the constants before it creates the view.
+    /// in the story load), a copy made now (<see cref="ConstantCopies"/>), which the address table covers and every
+    /// submission reads again.
     /// </summary>
     [HotPath]
     private static ulong ConstantSource(ulong address, uint size)
@@ -145,23 +145,15 @@ internal static unsafe class XboxDescriptorMethods
             return address;
         }
 
-        byte* source = D3D12X.MemorySource.Find(address, size);
-        ulong rounded = (size + ConstantBufferViewDescription.Alignment - 1) & ~(ulong)(ConstantBufferViewDescription.Alignment - 1);
-        byte* copy = null;
+        uint rounded = (size + ConstantBufferViewDescription.Alignment - 1) & ~(ConstantBufferViewDescription.Alignment - 1);
+        ulong copy = D3D12X.ConstantCopies.Copy(address, size, rounded, D3D12X.Presenter.Presents);
 
-        if (source != null)
-        {
-            copy = D3D12X.Uploads.Allocate(rounded, ConstantBufferViewDescription.Alignment);
-        }
-
-        if (copy == null)
+        if (copy == 0)
         {
             return address;
         }
 
-        Buffer.MemoryCopy(source, copy, rounded, size);
-
-        return (ulong)copy;
+        return copy;
     }
 
     /// <summary>

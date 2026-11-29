@@ -32,7 +32,8 @@ public sealed unsafe class D3D12XIndirectClampTests
 
         nint upload = device.Buffer(XboxDevice.UploadHeap, 256, XboxDevice.GenericRead);
         uint* args = Map(upload);
-        uint[] asked = [4, 5, 6, uint.MaxValue, uint.MaxValue, uint.MaxValue, 70000, 2, 1];
+        // The last asks for more in x than any card is given (IndirectWidth): 65,535 of them run.
+        uint[] asked = [4, 5, 6, uint.MaxValue, uint.MaxValue, uint.MaxValue, 2_000_000, 2, 1];
         asked.CopyTo(new Span<uint>(args, asked.Length));
 
         nint list = device.DirectList();
@@ -49,6 +50,18 @@ public sealed unsafe class D3D12XIndirectClampTests
         Assert.Equal([4u, 5u, 6u], new Span<uint>(clamped, 3).ToArray());
         Assert.Equal([0u, 0u, 0u], new Span<uint>(clamped + 3, 3).ToArray());
         Assert.Equal([65535u, 2u, 1u], new Span<uint>(clamped + 6, 3).ToArray());
+    }
+
+    [Fact]
+    public void A_dispatch_of_more_than_65535_groups_in_x_runs_whole_on_amd_and_nvidia_cards_only()
+    {
+        const uint amd = 0x1002;
+        const uint nvidia = 0x10DE;
+        const uint intel = 0x8086;
+
+        Assert.Equal(IndirectWidth.Wide, IndirectWidth.Widest(amd));
+        Assert.Equal(IndirectWidth.Wide, IndirectWidth.Widest(nvidia));
+        Assert.Equal(IndirectWidth.Narrow, IndirectWidth.Widest(intel));
     }
 
     [Fact]

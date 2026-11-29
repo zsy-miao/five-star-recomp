@@ -18,13 +18,34 @@ internal static unsafe class UserData
     /// <summary>System SGPRs before the user data of merged (mesh, geometry) programs.</summary>
     private const uint MergedShift = 8;
 
+    /// <summary>Dropped writes logged in full; the rest are only counted.</summary>
+    private const long DropsLogged = 16;
+
+    private static readonly long[] Drops = new long[(int)UserDataDrop.PastUserData + 1];
+
+    /// <summary>Root arguments dropped because they had no SGPR to go to, over all reasons: 0 for a game that sets a root signature first.</summary>
+    public static long Dropped => DroppedFor(UserDataDrop.NoLayout) + DroppedFor(UserDataDrop.NoParameter) + DroppedFor(UserDataDrop.NoDword) + DroppedFor(UserDataDrop.PastUserData);
+
+    /// <summary>"N root arguments dropped (...)" for the sample line and the stability report.</summary>
+    public static string Summary => $"{Dropped} root arguments dropped (no root signature layout {DroppedFor(UserDataDrop.NoLayout)}, no such parameter {DroppedFor(UserDataDrop.NoParameter)}, no such dword {DroppedFor(UserDataDrop.NoDword)}, past the user data {DroppedFor(UserDataDrop.PastUserData)})";
+
+    /// <summary>Root arguments dropped for <paramref name="reason"/>.</summary>
+    public static long DroppedFor(UserDataDrop reason)
+    {
+        return Interlocked.Read(ref Drops[(int)reason]);
+    }
+
     /// <summary>Dwords per 16 bytes, the unit of the upload.</summary>
     private const uint DwordsPerVector = 4;
 
     /// <summary>Bits of the low dword of an address.</summary>
     private const int HighShift = 32;
 
-    /// <summary>Writes dword <paramref name="dword"/> of root parameter <paramref name="parameter"/>; ignored when the parameter has no such dword.</summary>
+    /// <summary>
+    /// Writes dword <paramref name="dword"/> of root parameter <paramref name="parameter"/>. A write that has no place
+    /// (no root signature with a known layout on the bind point, no such parameter, no such dword of it, or an SGPR
+    /// past the user data) is dropped and counted (<see cref="Dropped"/>): the program then reads what the SGPR held.
+    /// </summary>
     [HotPath]
     public static void Write(CommandListBindings* bindings, bool compute, uint parameter, uint dword, uint value)
     {
@@ -32,6 +53,22 @@ internal static unsafe class UserData
 
         if (layout == null || parameter >= (uint)layout->Count || dword >= layout->Sizes[parameter])
         {
+            Drop(Missing(layout, parameter), compute, parameter, dword);
+
+            return;
+        }
+
+        uint first = GraphicsBase;
+
+        if (compute)
+        {
+            first = ComputeBase;
+        }
+
+        if (first + layout->Offsets[parameter] + dword >= CommandListBindings.UserDataDwords)
+        {
+            Drop(UserDataDrop.PastUserData, compute, parameter, dword);
+
             return;
         }
 
@@ -103,6 +140,34 @@ internal static unsafe class UserData
     {
         uint* data = compute ? bindings->Compute : bindings->Graphics;
         new Span<uint>(data, CommandListBindings.UserDataDwords).Clear();
+    }
+
+    /// <summary>What a write lacks that found no dword of a parameter.</summary>
+    private static UserDataDrop Missing(RootLayout* layout, uint parameter)
+    {
+        if (layout == null)
+        {
+            return UserDataDrop.NoLayout;
+        }
+
+        if (parameter >= (uint)layout->Count)
+        {
+            return UserDataDrop.NoParameter;
+        }
+
+        return UserDataDrop.NoDword;
+    }
+
+    /// <summary>Counts a dropped write and logs the first few.</summary>
+    private static void Drop(UserDataDrop reason, bool compute, uint parameter, uint dword)
+    {
+        Interlocked.Increment(ref Drops[(int)reason]);
+
+        if (Dropped <= DropsLogged)
+        {
+            string point = compute ? "compute" : "graphics";
+            ShimContext.ActiveRuntime?.Log.Warn($"[d3d12_xs] root argument dropped ({reason}): {point} parameter {parameter}, dword {dword}, thread {Environment.CurrentManagedThreadId}");
+        }
     }
 
     /// <summary>Writes a 64-bit address to the two SGPRs of a root descriptor.</summary>

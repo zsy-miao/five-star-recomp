@@ -84,7 +84,9 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
         memory.ObservePages((address, _, frame) => UnmappedTextures(memory, address, frame));
         memory.ObserveWrites((address, bytes) => WrittenTextures(memory, address, bytes));
 
-        Uploads = new UploadArena(Objects, PlacedResources.Addresses, log);
+        Uploads = new UploadArena(() => (nint)UploadBuffers.Create(Objects, PlacedResources.Addresses, log, UploadArena.Capacity, "list slot 148: upload ring"));
+
+        ConstantCopies = new ConstantCopies(() => (nint)UploadBuffers.Create(Objects, PlacedResources.Addresses, log, ConstantCopies.Capacity, "constant copies"), (address, size) => (nint)MemorySource.Find(address, size));
         AddressBuffers = new AddressBufferViews(GameMemory);
         AddressViews = new AddressShaderViews(Textures, AddressBuffers, Warnings, log);
         MemoryViews = new GameMemoryViews(memory, SectionHeaps, Warnings, log);
@@ -174,6 +176,9 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
 
     /// <summary>The memory of list slot 148.</summary>
     public UploadArena Uploads { get; }
+
+    /// <summary>The copies of constants no desktop buffer covers.</summary>
+    public ConstantCopies ConstantCopies { get; }
 
     /// <summary>Queue slot 32 on a swap chain on the game's window.</summary>
     public Presenter Presenter { get; }

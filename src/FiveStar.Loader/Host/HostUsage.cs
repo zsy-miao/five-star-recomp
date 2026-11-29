@@ -191,8 +191,8 @@ internal static class HostUsage
                                  stretch between barriers after writes (a job table filled while recording)
           --no-indirect-batch    with --indirect-gather: a clamp pass for each ExecuteIndirect not gathered, as before
           --check-view-liveness  before each draw and dispatch, check the bound tables' views: released resources, wrong kinds
-          --ring-pinning         a test: do not hand a desktop descriptor behind a CPU-only view heap out again while the
-                                 record it was written for still names it
+          --ring-pinning         accepted and ignored: a desktop descriptor behind a CPU-only view heap is never handed
+                                 out again while its record names it or a submission that read it is in flight
           --mirror-whole-heap    a test: every submission also mirrors the next part of the whole view heap
           --no-mirror-at-submission  do not mirror the descriptor tables a recording's draws and dispatches read again
                                  when it is submitted (the game fills some after recording the work that reads them)

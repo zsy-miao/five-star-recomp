@@ -404,6 +404,35 @@ internal sealed unsafe class ShaderVisibleHeap
         return index * _layout.RecordBytes;
     }
 
+    /// <summary>
+    /// Submission <paramref name="epoch"/> reads the <paramref name="count"/> records from <paramref name="index"/>:
+    /// the descriptors of <paramref name="ring"/> they name are not handed out again before it has finished. A record
+    /// with a console base is read through the address map, not through its descriptor.
+    /// </summary>
+    [HotPath]
+    public void Touch(uint index, uint count, DescriptorRing ring, ulong epoch)
+    {
+        if (_ring is not null || index >= Count)
+        {
+            return;
+        }
+
+        if (count > Count - index)
+        {
+            count = Count - index;
+        }
+
+        byte* record = (byte*)Record(index);
+
+        for (uint i = 0; i < count; i++, record += Increment)
+        {
+            if ((((uint*)record)[StrideDword] & HighMask) == 0)
+            {
+                ring.Touch(*(uint*)record, epoch);
+            }
+        }
+    }
+
     [HotPath]
     private uint DesktopIndex(uint index)
     {

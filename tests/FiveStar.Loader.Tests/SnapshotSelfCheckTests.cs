@@ -95,7 +95,7 @@ public sealed unsafe class SnapshotSelfCheckTests
             buffer.CopyTo(new Span<uint>((void*)(cpu + (nint)increment), buffer.Length));
             Assert.Equal(1u, views.Stale(0, Views, out _));
 
-            SubmissionMirror.Submitted((nint)list);
+            SubmissionMirror.Submitted((nint)list, 0);
             Assert.Equal(0u, views.Stale(0, Views, out _));
         }
         finally
@@ -104,46 +104,36 @@ public sealed unsafe class SnapshotSelfCheckTests
         }
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void A_ring_descriptor_still_named_by_its_record_is_kept_when_the_ring_comes_round(bool pinning)
+    [Fact]
+    public void A_ring_descriptor_still_named_by_its_record_is_kept_when_the_ring_comes_round()
     {
         using var test = TestRuntime.Create();
-        DescriptorRing.Pinning = pinning;
 
-        try
+        var device = new XboxDevice(test);
+        var (_, table, _, increment) = ViewHeap(device, count: GameViews);
+        var (_, staging, _, _) = ViewHeap(device, shaderVisible: false);
+
+        nint desktop = test.Runtime.D3D12X.Objects.DesktopDevice;
+        nint buffer = DesktopCalls.CreateBuffer(desktop, new FiveStar.Loader.Shims.D3D12X.Binding.HeapProperties { Type = FiveStar.Loader.Shims.D3D12X.Binding.HeapProperties.Upload }, 256, 0, XboxDevice.GenericRead);
+        var view = BufferViewDescription.RawShaderResource(4);
+        var create = (delegate* unmanaged<nint, nint, BufferViewDescription*, nint, void>)XboxDevice.Vtable(device.Device)[CreateShaderResourceViewSlot];
+
+        // A material's view, written once into a CPU-only heap; the game copies its record into a table each frame.
+        create(device.Device, buffer, &view, staging);
+        System.Buffer.MemoryCopy((void*)staging, (void*)table, increment, increment);
+
+        // The views of 70,000 draws go through another record: more than the ring holds.
+        for (int draw = 0; draw < RingAndMore; draw++)
         {
-            var device = new XboxDevice(test);
-            var (_, table, _, increment) = ViewHeap(device, count: GameViews);
-            var (_, staging, _, _) = ViewHeap(device, shaderVisible: false);
-
-            nint desktop = test.Runtime.D3D12X.Objects.DesktopDevice;
-            nint buffer = DesktopCalls.CreateBuffer(desktop, new FiveStar.Loader.Shims.D3D12X.Binding.HeapProperties { Type = FiveStar.Loader.Shims.D3D12X.Binding.HeapProperties.Upload }, 256, 0, XboxDevice.GenericRead);
-            var view = BufferViewDescription.RawShaderResource(4);
-            var create = (delegate* unmanaged<nint, nint, BufferViewDescription*, nint, void>)XboxDevice.Vtable(device.Device)[CreateShaderResourceViewSlot];
-
-            // A material's view, written once into a CPU-only heap; the game copies its record into a table each frame.
-            create(device.Device, buffer, &view, staging);
-            System.Buffer.MemoryCopy((void*)staging, (void*)table, increment, increment);
-
-            // The views of 70,000 draws go through another record: more than the ring holds.
-            for (int draw = 0; draw < RingAndMore; draw++)
-            {
-                create(device.Device, buffer, &view, staging + (nint)increment);
-            }
-
-            // Without pinning the material's descriptor went to one of those views, and the table's copy names that.
-            Assert.Equal(!pinning, test.Runtime.D3D12X.DescriptorHeaps.Views!.Recycled(0, test.Runtime.D3D12X.DescriptorHeaps.ViewRing!));
+            create(device.Device, buffer, &view, staging + (nint)increment);
         }
-        finally
-        {
-            DescriptorRing.Pinning = false;
-        }
+
+        // The material's descriptor went to none of those views: the table's copy still names its own.
+        Assert.False(test.Runtime.D3D12X.DescriptorHeaps.Views!.Recycled(0, test.Runtime.D3D12X.DescriptorHeaps.ViewRing!));
     }
 
     [Fact]
-    public void A_user_data_block_the_ring_wrote_over_before_submission_is_found()
+    public void A_user_data_block_is_its_recordings_own_however_many_blocks_other_lists_take()
     {
         using var test = TestRuntime.Create();
         Begin();
@@ -157,22 +147,23 @@ public sealed unsafe class SnapshotSelfCheckTests
             var ring = test.Runtime.D3D12X.Bindings.Ring!;
 
             bindings->Compute[UserData.ComputeBase + 1] = 0x1234;
-            SnapshotSelfCheck.Uploaded(list, true, ring.Upload(bindings->Compute, UserData.Used(bindings, true)), ring);
+            SnapshotSelfCheck.Uploaded(list, true, ring.Upload(list, bindings->Compute, UserData.Used(bindings, true)), ring);
             SnapshotSelfCheck.Work(list, compute: true);
             Assert.Equal(0, SnapshotFindings.Total(SnapshotCopy.UserDataAtDraw));
 
-            // Other lists take every block of the ring before this recording is submitted.
-            uint* other = stackalloc uint[CommandListBindings.UserDataDwords];
-            new Span<uint>(other, CommandListBindings.UserDataDwords).Fill(uint.MaxValue);
+            // Another list takes as many blocks as a buffer holds before this recording is submitted.
+            var other = (XboxObject*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(XboxInterfaces.CommandListObjectSize);
+            uint* filler = stackalloc uint[CommandListBindings.UserDataDwords];
+            new Span<uint>(filler, CommandListBindings.UserDataDwords).Fill(uint.MaxValue);
 
             for (uint block = 0; block < UserDataRing.Blocks; block++)
             {
-                ring.Upload(other, CommandListBindings.UserDataDwords);
+                ring.Upload(other, filler, CommandListBindings.UserDataDwords);
             }
 
+            System.Runtime.InteropServices.NativeMemory.Free(other);
             SnapshotSelfCheck.Submitted((nint)list, (XboxQueueObject*)device.Queue());
-            Assert.Equal(1, SnapshotFindings.Total(SnapshotCopy.UserDataAtSubmission));
-            Assert.Equal(1, SnapshotFindings.Total(SnapshotCopy.RingDistance));
+            Assert.Equal(0, SnapshotFindings.Total(SnapshotCopy.UserDataAtSubmission));
         }
         finally
         {

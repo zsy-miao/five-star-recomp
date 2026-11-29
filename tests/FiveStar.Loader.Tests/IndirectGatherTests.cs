@@ -37,7 +37,7 @@ public sealed unsafe class IndirectGatherTests
             var device = new XboxDevice(test);
             var objects = ShimContext.Runtime.D3D12X.Objects;
             nint upload = device.Buffer(XboxDevice.UploadHeap, 256, XboxDevice.GenericRead);
-            uint[] asked = [4, 5, 6, uint.MaxValue, uint.MaxValue, uint.MaxValue, 70000, 2, 1];
+            uint[] asked = [4, 5, 6, uint.MaxValue, uint.MaxValue, uint.MaxValue, 2_000_000, 2, 1];
             asked.CopyTo(new Span<uint>(Map(upload), asked.Length));
 
             nint list = device.DirectList();

@@ -304,7 +304,13 @@ internal static unsafe class IndirectBatch
             return false;
         }
 
-        ulong table = ring.Reserve(TableBlocks, out byte* data);
+        ulong table = ring.Reserve(self, TableBlocks, out byte* data);
+
+        if (data == null)
+        {
+            return false;
+        }
+
         *(uint*)data = 0;
 
         var batch = ListIndirectBatch.Of(self);

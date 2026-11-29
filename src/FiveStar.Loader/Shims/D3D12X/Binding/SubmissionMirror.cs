@@ -36,13 +36,13 @@ internal static unsafe class SubmissionMirror
         {
             if (!Enabled)
             {
-                return string.Empty;
+                return CopyLifetimes.Summary;
             }
 
             double noting = Stopwatch.GetElapsedTime(0, Interlocked.Read(ref _noteTicks)).TotalMilliseconds;
             double mirroring = Stopwatch.GetElapsedTime(0, Interlocked.Read(ref _mirrorTicks)).TotalMilliseconds;
 
-            return string.Create(CultureInfo.InvariantCulture, $"; {Interlocked.Read(ref _mirrored)} table ranges mirrored again at submission in {mirroring:F0} ms, noted at the work in {noting:F0} ms");
+            return string.Create(CultureInfo.InvariantCulture, $"; {Interlocked.Read(ref _mirrored)} table ranges mirrored again at submission in {mirroring:F0} ms, noted at the work in {noting:F0} ms{CopyLifetimes.Summary}");
         }
     }
 
@@ -96,8 +96,12 @@ internal static unsafe class SubmissionMirror
         Interlocked.Add(ref _noteTicks, Stopwatch.GetTimestamp() - started);
     }
 
-    /// <summary><paramref name="list"/> (a wrapper) is about to be submitted: its ranges are mirrored as title memory holds them now.</summary>
-    public static void Submitted(nint list)
+    /// <summary>
+    /// <paramref name="list"/> (a wrapper) is about to be submitted as part of submission <paramref name="epoch"/>
+    /// (<see cref="SubmissionEpochs"/>): its ranges are mirrored as title memory holds them now, and the ring descriptors
+    /// their records name are kept until that submission has finished.
+    /// </summary>
+    public static void Submitted(nint list, ulong epoch)
     {
         var heaps = ShimContext.Runtime.D3D12X.DescriptorHeaps;
 
@@ -112,7 +116,7 @@ internal static unsafe class SubmissionMirror
         {
             foreach (ulong range in ranges)
             {
-                heaps.MirrorTable((uint)(range >> IndexShift) * DescriptorWindow.ViewRecordBytes, (uint)range);
+                heaps.MirrorTable((uint)(range >> IndexShift) * DescriptorWindow.ViewRecordBytes, (uint)range, epoch);
             }
 
             Interlocked.Add(ref _mirrored, ranges.Count);

@@ -192,10 +192,11 @@ internal sealed unsafe class XboxDescriptorHeaps
 
     /// <summary>
     /// Mirrors <paramref name="records"/> view records from the table at window offset <paramref name="windowOffset"/>
-    /// (a user SGPR's table pointer, <see cref="Binding.TableReaches"/>); ignored outside the view records.
+    /// (a user SGPR's table pointer, <see cref="Binding.TableReaches"/>); ignored outside the view records. For a
+    /// submission (<paramref name="epoch"/> not 0) the ring descriptors the records name are kept until it has finished.
     /// </summary>
     [HotPath]
-    public void MirrorTable(uint windowOffset, uint records)
+    public void MirrorTable(uint windowOffset, uint records, ulong epoch = 0)
     {
         var views = _views;
 
@@ -210,6 +211,11 @@ internal sealed unsafe class XboxDescriptorHeaps
         {
             views.Table(index, records);
             Interlocked.Increment(ref _reachMirrors);
+
+            if (epoch != 0 && _ring is not null)
+            {
+                views.Touch(index, records, _ring, epoch);
+            }
         }
     }
 

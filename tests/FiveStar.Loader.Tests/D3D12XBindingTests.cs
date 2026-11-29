@@ -196,6 +196,32 @@ public sealed unsafe class D3D12XBindingTests
         System.Runtime.InteropServices.NativeMemory.Free(bindings);
     }
 
+    /// <summary>A root argument that has no SGPR to go to is counted by reason, not lost silently.</summary>
+    [Fact]
+    public void A_root_argument_without_a_place_is_dropped_and_counted()
+    {
+        var layout = default(RootLayout);
+        layout.Count = 1;
+        layout.Kinds[0] = (byte)RootParameterKind.Constants;
+        layout.Sizes[0] = 2;
+
+        var bindings = (CommandListBindings*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)sizeof(CommandListBindings));
+        bindings->GraphicsLayout = &layout;
+        long none = UserData.DroppedFor(UserDataDrop.NoLayout);
+        long parameter = UserData.DroppedFor(UserDataDrop.NoParameter);
+        long dword = UserData.DroppedFor(UserDataDrop.NoDword);
+
+        UserData.Write(bindings, true, 0, 0, 7);
+        UserData.Write(bindings, false, 1, 0, 7);
+        UserData.Write(bindings, false, 0, 2, 7);
+        UserData.Write(bindings, false, 0, 1, 7);
+
+        Assert.Equal((none + 1, parameter + 1, dword + 1), (UserData.DroppedFor(UserDataDrop.NoLayout), UserData.DroppedFor(UserDataDrop.NoParameter), UserData.DroppedFor(UserDataDrop.NoDword)));
+        Assert.Equal(7u, bindings->Graphics[UserData.GraphicsBase + 1]);
+        Assert.Equal(0u, bindings->Compute[UserData.ComputeBase]);
+        System.Runtime.InteropServices.NativeMemory.Free(bindings);
+    }
+
     /// <summary>A root argument set again to the value its SGPRs hold leaves the bind point clean: the next draw uploads nothing.</summary>
     [Fact]
     public void A_root_argument_set_again_unchanged_does_not_dirty_the_user_data()
