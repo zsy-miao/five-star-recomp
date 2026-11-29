@@ -14,6 +14,9 @@ internal sealed class StorageFile : IDisposable
 {
     private const nint InvalidHandle = -1;
 
+    /// <summary>A counted file's first requests that name the game frames.</summary>
+    private const long FramesLogged = 3;
+
     private nint _handle;
 
     private StorageFile(string path, nint handle)
@@ -37,8 +40,21 @@ internal sealed class StorageFile : IDisposable
     [HotPath]
     public void Requested(uint bytes)
     {
-        Interlocked.Increment(ref _requests);
+        long count = Interlocked.Increment(ref _requests);
         Interlocked.Add(ref _bytes, bytes);
+
+        if (Counted && count <= FramesLogged)
+        {
+            LogFrames(count, bytes);
+        }
+    }
+
+    /// <summary>Whether <c>--log-file-reads</c> counts this file: its first requests name the game code that made them.</summary>
+    public bool Counted { get; set; }
+
+    private void LogFrames(long count, uint bytes)
+    {
+        ShimContext.Log?.Info($"  [file reads] request {count} of {System.IO.Path.GetFileName(Path)} (0x{bytes:x} bytes); game frames {D3D12X.Resources.AddressWatch.GameFrames()}");
     }
 
     /// <summary>The Win32 handle, or 0 after Close.</summary>

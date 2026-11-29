@@ -34,6 +34,7 @@ internal static unsafe class AddressWatch
     private const int TextureParts = 3;
     private const string DropWord = "drop";
     private const string SlotsWord = "slots";
+    private const int GameFramesShown = 16;
     private const int FormatPart = 2;
 
     /// <summary>D3D12_PLACED_SUBRESOURCE_FOOTPRINT within a copy location: format, width, height, then (past depth) row pitch.</summary>
@@ -206,6 +207,12 @@ internal static unsafe class AddressWatch
             dropped = $" (replaced by slot colour 0x{AtlasSlotColours.Colour(x, y):x4})";
         }
 
+        // The first copy names the game code that records it: where to read the atlas's owner from.
+        if (Interlocked.Read(ref _events) == 0)
+        {
+            dropped += "; game frames " + GameFrames();
+        }
+
         Note($"a GPU copy into range {index} at ({x},{y},{z}) subresource {destination->Subresource}{region}, from {Origin(objects, textures, source)}{dropped}", range.Address, range.Bytes);
 
         return DropCopies;
@@ -221,6 +228,20 @@ internal static unsafe class AddressWatch
             var range = Volatile.Read(ref _ranges)[index];
             Note($"a GPU copy of the whole texture in range {index} (CopyResource), from {Origin(objects, textures, source)}", range.Address, range.Bytes);
         }
+    }
+
+    /// <summary>Return addresses into the game above this shim on the calling thread (a stack scan), innermost first.</summary>
+    internal static string GameFrames()
+    {
+        var images = ShimContext.Runtime.Images;
+        var frames = ReturnAddresses.Scan(images, GameFramesShown);
+
+        if (frames.Length == 0)
+        {
+            return "none found";
+        }
+
+        return string.Join(" <- ", frames.Select(images.Describe));
     }
 
     /// <summary>Whether <paramref name="resource"/> (a game wrapper) is a watched texture.</summary>
