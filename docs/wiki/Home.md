@@ -16,9 +16,9 @@ flowchart LR
     data["archives, textures, models, audio"]
   end
   code -->|"runs unchanged, mapped by the loader"| pc["Windows PC"]
-  shaders -->|"translated to HLSL, compiled by dxc"| pc
+  shaders -->|"translated to HLSL, compiled to DXIL"| pc
   runtime -->|"loader shims"| pc
-  gfx -->|"D3D12, device shim in progress"| pc
+  gfx -->|"D3D12.X layer on D3D12"| pc
   data -->|"format readers"| pc
 ```
 
@@ -35,5 +35,6 @@ flowchart LR
 | [Console runtime](Console-Runtime.md) | the loader and the GDK runtime replacement |
 | [Related projects](Related-Projects.md) | other work on the same game |
 
-Format specifications that the code implements live in the repository's `docs/` folder. This wiki holds research,
-findings and status.
+Format specifications that the code implements live in the repository's `docs/` folder; start at the
+[architecture overview](https://github.com/ThatRecompDev/five-star-recomp/blob/main/docs/architecture.md). This wiki
+holds research, findings and status.
