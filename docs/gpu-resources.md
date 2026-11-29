@@ -403,7 +403,7 @@ flowchart LR
 | Log | the first 32 preludes and every 1000th: `[d3d12_xs] depth twins: prelude N ...` with the totals of both directions |
 
 The design follows VIctory's depth twins (facts only); recording the copies within a list where they are needed
-follows Kelvaroq's fork of it (GPL-3.0-or-later, facts only).
+follows Kelvaroq's fork of it (GPL-3.0-or-later).
 
 **Class depth bounds.** The tiled lighting draws each material class with depth EQUAL against the value it wrote.
 Against the twin's copy of that float EQUAL fails for most pixels, so a pipeline of `VS_TiledLighting` with depth on,
