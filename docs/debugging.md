@@ -225,6 +225,44 @@ buffer's address and size) and makes `GetPageFaultInformation` answer; `--afterm
 
 Open the dump in Nsight Graphics (File > Open, `.nv-gpudmp`). Add the dump folder to its shader debug info search
 paths (Tools > Options) so it finds the `.nvdbg` files; the shaders then show at the faulting instruction.
+## Stability report
+
+Every fault of the picture found so far had one shape: the port read or wrote title data at another time, or through
+another copy, than the console. The stability report counts each known way that can happen. A row is a count that
+stays 0 while its invariant holds; a hard row above 0 fails a boot. `StabilityReport` holds the rows and
+`StabilitySources` reads each from the counter its owner keeps, so a new counter gets its row there with one line.
+
+| # | Invariant | Rows | Hard |
+|---|---|---|---|
+| I1 | no memory wait is released unmet, dropped or timed out (a reader would run before its writer) | released unmet past a present, after the present hold, by the throttle, for a CPU block, for the present recorder, by the timeout; not waited for: unreadable, not kept | yes |
+| I2 | every copy of title data is as title memory holds it when the GPU reads it | table records, user data, ring distance, recycled descriptors (counted by `--snapshot-self-check`), constants rewritten after their view | no |
+| I3 | no indirect record is emptied by the argument clamp | emptied by the budget (hard), by a size cap (counted by `--snapshot-self-check`) | budget |
+| I4 | no title page keeps a protection the game did not ask for | guard hits without a bit, lost, refused (counted with `--texture-convert-once`) | yes |
+| I5 | every call the game makes is implemented | D3D12.X slots (hard), other stubs, each with the most called; root arguments dropped (hard), draws under a sample mask not honoured | slots, arguments |
+| I6 | no completion is visible to the game before the GPU finished the work | cpu timestamps, bottom-of-pipe writes to an unknown address, dropped | yes |
+| I7 | a resolved address names the same frame when its reader runs | remaps under buffers, held frames mapped again, cover misses, resolved elsewhere at submission (the last by `--snapshot-self-check`) | no |
+| I8 | no ring of ours is reused before the GPU passed its last reader | reused early (hard), upload allocations refused, submissions dropped unproven | reuse |
+| I9 | the work the game recorded runs | draws and dispatches skipped for a stand-in, after a skipped one of their list, writes of lost lists landed from the CPU | no |
+| I10 | the picture is still where the scene is | the frame metric of `fivestar stability` | yes |
+
+The report shows in three places:
+
+- the sample line (`--sample-threads`) has one part, `stability: I1 0 I2 - I4 0 I5 14471! I7 0 I9 470461`: per
+  invariant the sum of its rows, `-` while nothing counts them, `!` when a hard row is above 0;
+- every boot started with `--run` ends with a block, next to the line that names the called stubs, at a normal end
+  and at a timed-out or requested one:
+
+```
+[stability] I1 waits: released unmet past a present 0, after the present hold 0, by the throttle 0, ...
+[stability] I5 unbound calls: D3D12.X slots 14471 (d3d12_xs.dll!Device.X::Slot71 x14471), other stubs 0
+[stability] => FAIL: I5 D3D12.X slots 14471
+```
+
+- with `--capture-dir`, the same rows are written to `stability.json` in that folder at every sample line
+  (`"ended": false`) and at the end (`"ended": true`), so a boot that died leaves a file that says so.
+
+`--stability-gate` turns a hard row above 0 into exit code 4 for a boot that otherwise ended as asked (0 or 3).
+
 ## Unknown
 
 - Aftermath: the summary's struct offsets are those of SDK 2026.3 (API version 0x21B); a release that reorders them

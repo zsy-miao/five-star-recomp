@@ -15,6 +15,9 @@ internal sealed class CoverAttempts
     private readonly object _gate = new();
     private readonly ConcurrentDictionary<nint, bool> _covered = new();
 
+    /// <summary>The allocations and windows no buffer could cover.</summary>
+    public long Failed => _covered.Count(pair => !pair.Value);
+
     /// <summary>Whether <paramref name="key"/> was tried before, and whether a buffer covers it since.</summary>
     [HotPath]
     public bool TryGet(nint key, out bool covered)

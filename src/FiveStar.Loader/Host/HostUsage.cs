@@ -203,6 +203,8 @@ internal static class HostUsage
                                  name holds a text: compare the loader's copies of title data (mirrored descriptor
                                  records, user-data blocks, resolved addresses) with title memory at the work and at
                                  submission, and count the indirect records the argument clamp ran empty
+          --stability-gate       exit code 4 when the boot ends with a hard row of the stability report above 0 (the
+                                 [stability] lines at the end; stability.json in --capture-dir holds the same rows)
           --d3d12-nan-scan <t>   read back the inputs of draws whose pipeline contains t (comma-separated texts) and log
                                  those holding NaN or Inf
           --d3d12-nan-scan-dwords <offset>:<n>  also show n floats of every scanned buffer and CBV from that byte offset

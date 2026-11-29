@@ -50,6 +50,15 @@ internal sealed unsafe class UnresolvedStubs
         }
     }
 
+    /// <summary>Every stub that was called with its calls, most calls first.</summary>
+    public IReadOnlyList<(string Name, int Calls)> Called()
+    {
+        lock (_gate)
+        {
+            return _stubs.Where(stub => stub.Calls > 0).OrderByDescending(stub => stub.Calls).ThenBy(stub => stub.Name, StringComparer.Ordinal).Select(stub => (stub.Name, stub.Calls)).ToList();
+        }
+    }
+
     /// <summary>
     /// Every stub that was called, most calls first, as one line for the end of a run: its name, its calls, its first
     /// distinct callers and the first distinct pairs of the two arguments after the first (an object's method: the two

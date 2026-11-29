@@ -23,10 +23,14 @@ internal sealed class LoaderHost
     public const int Failure = 1;
     public const int UsageError = 2;
 
+    /// <summary>With <c>--stability-gate</c>: a boot that ended with a hard row of the stability report above 0.</summary>
+    public const int Unstable = 4;
+
     private readonly HostOptions _options;
     private readonly LoaderRuntime _runtime;
     private readonly LoaderLog _log;
     private readonly int _processId;
+    private readonly StabilityReport _stability;
 
     public LoaderHost(HostOptions options, LoaderRuntime runtime, LoaderLog log, int processId)
     {
@@ -34,6 +38,7 @@ internal sealed class LoaderHost
         _runtime = runtime;
         _log = log;
         _processId = processId;
+        _stability = StabilitySources.Create(runtime);
     }
 
     public int Run()
@@ -79,6 +84,7 @@ internal sealed class LoaderHost
         }
 
         Finish();
+        rc = EndStability(rc);
         _log.Info($"done, exit code {rc}");
 
         return rc;
@@ -821,7 +827,7 @@ internal sealed class LoaderHost
 
         string audio = $"audio: {_runtime.Audio.Summary}; XDsp {_runtime.XDsp.Submitted} commands";
 
-        return $"DirectStorage {_runtime.Storage.Summary()}; {pipelines}; {_runtime.D3D12X.Presenter.Presents} presents, {_runtime.D3D12X.FrameThrottle.Summary}; {Shims.D3D12X.ListSubmissions.Summary}; {Shims.D3D12X.MemoryWaitReleases.Summary}; {_runtime.D3D12X.Residency?.Summary ?? "section windows resident"}; {_runtime.Input.Summary}; {audio}; {memory}; {MemorySnapshot.Summary()}; {WriteCombinedMemory.Summary()}; {Commit(pages, helpers)}; {CommandObjectCounts.Summary}; {Shims.D3D12X.Binding.RawBufferViews.Summary}; {Shims.D3D12X.Binding.RtStandIns.Summary}; {Shims.D3D12X.Resources.MapReadback.Summary}{Shims.D3D12X.IndirectGather.Summary}{Shims.D3D12X.IndirectBatch.Summary}{Shims.D3D12X.Present.GpuKeepAwake.Summary}{GpuTimes()}{ViewChecks()}{Shims.D3D12X.DebugLayer.SnapshotSelfCheck.Summary}{Shims.D3D12X.Binding.SubmissionMirror.Summary}{_runtime.D3D12X.DescriptorHeaps.WholeHeapSummary}{_runtime.D3D12X.Textures.Conversion.Summary()}{_runtime.D3D12X.Textures.Detiles.Summary()}{Shims.D3D12X.Resources.TextureRefreshCauses.Summary()}{Shims.D3D12X.Resources.TextureUploadFrames.Summary()}{Memory.MemoryCensus.Summary()}";
+        return $"DirectStorage {_runtime.Storage.Summary()}; {pipelines}; {_runtime.D3D12X.Presenter.Presents} presents, {_runtime.D3D12X.FrameThrottle.Summary}; {Shims.D3D12X.ListSubmissions.Summary}; {Shims.D3D12X.MemoryWaitReleases.Summary}; {Stability()}; {_runtime.D3D12X.Residency?.Summary ?? "section windows resident"}; {_runtime.Input.Summary}; {audio}; {memory}; {MemorySnapshot.Summary()}; {WriteCombinedMemory.Summary()}; {Commit(pages, helpers)}; {CommandObjectCounts.Summary}; {Shims.D3D12X.Binding.RawBufferViews.Summary}; {Shims.D3D12X.Binding.RtStandIns.Summary}; {Shims.D3D12X.Resources.MapReadback.Summary}{Shims.D3D12X.IndirectGather.Summary}{Shims.D3D12X.IndirectBatch.Summary}{Shims.D3D12X.Present.GpuKeepAwake.Summary}{GpuTimes()}{ViewChecks()}{Shims.D3D12X.DebugLayer.SnapshotSelfCheck.Summary}{Shims.D3D12X.Binding.SubmissionMirror.Summary}{_runtime.D3D12X.DescriptorHeaps.WholeHeapSummary}{_runtime.D3D12X.Textures.Conversion.Summary()}{_runtime.D3D12X.Textures.Detiles.Summary()}{Shims.D3D12X.Resources.TextureRefreshCauses.Summary()}{Shims.D3D12X.Resources.TextureUploadFrames.Summary()}{Memory.MemoryCensus.Summary()}";
     }
 
     /// <summary><c>--keep-waits</c>: the named release paths keep their memory waits (unknown names are warned about).</summary>
@@ -872,10 +878,11 @@ internal sealed class LoaderHost
         SavePipelineCache();
         Memory.MemoryCensus.WriteNow();
         LogStubs();
+        int rc = EndStability(ExecutableRunner.TimedOut);
 
-        _log.Info($"done, exit code {ExecutableRunner.TimedOut} (the game's threads are still running: the process ends without cleanup)");
+        _log.Info($"done, exit code {rc} (the game's threads are still running: the process ends without cleanup)");
         Console.Out.Flush();
-        _ = Kernel32.TerminateProcess(Kernel32.GetCurrentProcess(), (uint)ExecutableRunner.TimedOut);
+        _ = Kernel32.TerminateProcess(Kernel32.GetCurrentProcess(), (uint)rc);
     }
 
     /// <summary>Writes the pipelines built so far to the disk cache, as the process ends without cleanup.</summary>
@@ -900,6 +907,71 @@ internal sealed class LoaderHost
         if (summary is not null)
         {
             _log.Warn(summary);
+        }
+    }
+
+    /// <summary>The sample line's stability part; with a capture folder the rows so far go into its stability.json too.</summary>
+    private string Stability()
+    {
+        WriteStability(ended: false);
+
+        return _stability.Compact();
+    }
+
+    /// <summary>
+    /// The end of a boot (<c>--run</c>): the stability block and stability.json. With <c>--stability-gate</c> a hard row
+    /// above 0 turns a boot that ended as asked into <see cref="Unstable"/>.
+    /// </summary>
+    private int EndStability(int rc)
+    {
+        if (!_options.RunMain)
+        {
+            return rc;
+        }
+
+        // The wait table is otherwise logged when the device is disposed, which a boot ended on request never reaches.
+        foreach (string line in Shims.D3D12X.MemoryWaitTable.Lines())
+        {
+            _log.Info($"  [memory wait table] {line}");
+        }
+
+        foreach (string line in _stability.Block())
+        {
+            _log.Info(line);
+        }
+
+        WriteStability(ended: true);
+
+        if (_options.StabilityGate && _stability.Fails() && (rc == Success || rc == ExecutableRunner.TimedOut))
+        {
+            return Unstable;
+        }
+
+        return rc;
+    }
+
+    /// <summary>stability.json in <c>--capture-dir</c>; nothing without one.</summary>
+    private void WriteStability(bool ended)
+    {
+        string? folder = _options.CaptureDirectory;
+
+        if (folder is null)
+        {
+            return;
+        }
+
+        try
+        {
+            // The sampler and the hang watch both ask for the sample line.
+            lock (_stability)
+            {
+                Directory.CreateDirectory(folder);
+                _stability.Write(Path.Combine(folder, StabilityReport.FileName), ended, _runtime.D3D12X.Presenter.Presents);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _log.Warn($"[stability] {StabilityReport.FileName} not written: {e.Message}");
         }
     }
 

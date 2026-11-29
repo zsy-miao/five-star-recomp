@@ -176,10 +176,8 @@ internal sealed class CommandLineParser
                 return SetAudioCapture();
             case "--record-audio":
                 return SetRecordAudio();
-            case "--desktop-timers":
-                _options.DesktopTimers = true;
-
-                return true;
+            case "--desktop-timers" or "--stability-gate":
+                return SetTimersOrGate(option);
             case "--bcpack-missing":
                 return SetBcPackMissing();
             case "--bcpack-tables":
@@ -1272,6 +1270,15 @@ internal sealed class CommandLineParser
         }
 
         _options.PresentWaitIdleMilliseconds = int.TryParse(Next(), NumberStyles.None, CultureInfo.InvariantCulture, out int idle) && idle > 0 ? idle : throw new CommandLineException("--present-wait-idle takes a positive number of milliseconds");
+
+        return true;
+    }
+
+    /// <summary><c>--desktop-timers</c> or <c>--stability-gate</c>.</summary>
+    private bool SetTimersOrGate(string option)
+    {
+        _options.DesktopTimers |= option == "--desktop-timers";
+        _options.StabilityGate |= option == "--stability-gate";
 
         return true;
     }
