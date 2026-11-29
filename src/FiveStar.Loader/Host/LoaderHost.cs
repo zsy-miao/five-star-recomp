@@ -502,8 +502,6 @@ internal sealed class LoaderHost
         Shims.D3D12X.ListSplits.Enabled = _options.SplitAtWaits;
         Diagnostics.UnmanagedGuard.LogTo(_log.Error);
 
-        StartPageWatches();
-
         if (_options.SectionHeapBudget != 0)
         {
             _runtime.D3D12X.SectionHeaps.Cap = _options.SectionHeapBudget;
@@ -614,15 +612,6 @@ internal sealed class LoaderHost
         if (_options.WatchMovies)
         {
             GameMovieWatch.Start(_log);
-        }
-    }
-
-    /// <summary><c>--watch-pool-pages</c>.</summary>
-    private void StartPageWatches()
-    {
-        if (_options.WatchPoolPages)
-        {
-            Shims.D3D12X.DebugLayer.PoolPageWatch.Start(_log);
         }
     }
 

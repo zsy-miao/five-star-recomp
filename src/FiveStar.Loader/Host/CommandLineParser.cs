@@ -164,7 +164,7 @@ internal sealed class CommandLineParser
     {
         switch (option)
         {
-            case "--watch-transient" or "--watch-hang" or "--skip-compute-chains" or "--empty-indirect-after-skip" or "--retire-waits-all-queues" or "--serialize-queues" or "--keep-waits-at-present" or "--keep-all-waits" or "--no-split-at-waits" or "--user-data-constants" or "--typed-buffer-views" or "--check-null-addresses" or "--no-window-guard" or "--trace-pool-stores" or "--watch-pool-pages":
+            case "--watch-transient" or "--watch-hang" or "--skip-compute-chains" or "--empty-indirect-after-skip" or "--retire-waits-all-queues" or "--serialize-queues" or "--keep-waits-at-present" or "--keep-all-waits" or "--no-split-at-waits" or "--user-data-constants" or "--typed-buffer-views" or "--check-null-addresses" or "--no-window-guard" or "--trace-pool-stores":
                 return SetWatch(option);
             case "--present-wait-idle" or "--log-file-reads" or "--watch-decorations" or "--no-any-lane-exchange" or "--release-waits" or "--watch-all-waits":
                 return SetWaitIdleOrFileReads(option);
@@ -1253,10 +1253,6 @@ internal sealed class CommandLineParser
             _options.SerializeQueues |= option == "--serialize-queues";
             _options.KeepWaitsAtPresent |= option == "--keep-waits-at-present";
             _options.KeepAllWaits |= option == "--keep-all-waits";
-        }
-        else if (option == "--watch-pool-pages")
-        {
-            _options.WatchPoolPages = true;
         }
         else if (option == "--no-split-at-waits")
         {
