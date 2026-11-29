@@ -9,6 +9,46 @@ Four tools find faults. Each one sees a different set of them.
 | `--d3d12-debug`, `--d3d12-gpu-validation` ([d3d12x-shim.md](d3d12x-shim.md#debug-layer)) | D3D12 API misuse and GPU faults: debug-layer messages and the DRED report after a device removal | `DXGI_ERROR_DEVICE_REMOVED`, hangs on the GPU, wrong descriptors or barriers |
 | `--aftermath [dir]` ([below](#aftermath)) | GPU faults on NVIDIA as the driver saw them: faulting GPU address and resource, the shaders running, event markers | a removal DRED and the debug layer say nothing about |
 
+## Running the executable
+
+`--run` runs the main executable after loading: its TLS callbacks already ran when its TLS host loaded, then the
+entry point (the CRT startup, the static initializers, then `main`) runs on a thread with the image's
+`SizeOfStackReserve`. Before anything is loaded it turns on two diagnostics:
+
+- **Call trace.** Imports bound to a shim or an unresolved stub go through a thunk that adds the import's id to a
+  256-entry ring (`lock xadd`, only r10 and r11 touched) and jumps on.
+- **Fault reporter.** A first vectored exception handler. For a hardware exception (NTSTATUS severity error, not a
+  customer code) or a breakpoint whose first 12 stack frames include a mapped image, it logs the code (and the access
+  and address of an access violation), the image RVA, the `.pdata` function around it, 16 code bytes, the registers, the 48 bytes around each register that points at readable memory with its allocation (a pointer read from overwritten memory shows what overwrote it),
+  the stack and the last 24 traced calls; after 3 such records one line per fault, at most 64. It always continues the
+  search, so the game's own handlers still run. Its native entry skips threads without a TLS array (exiting ones):
+  managed code cannot run there. Faults it cannot see (inside coreclr or the heap manager) need `fivestar-dbg`
+  ([debugging.md](debugging.md)).
+- **AMD-only instructions.** Before it reports, the handler emulates an illegal-instruction fault at SSE4a, CLZERO,
+  MONITORX/MWAITX or CLWB, which a CPU without them (Intel) raises, and continues the thread ([cpu.md](cpu.md)). The
+  loader logs at start which of them the host lacks; `--cpu intel` reports all four missing and runs the emulation
+  self-test through the handler.
+
+`--run-timeout <s>` suspends the main thread if the entry point has not returned after s seconds, logs the same
+record for it and ends the process with code 3 (TerminateProcess, no cleanup: the game's threads still use the shims,
+and disposing the swap chain under the presenting thread crashed in dxgi). `--trace-system` also traces imports bound to System32 (the ring then covers far\nless time). Run boots in a child process: the CRT ends the process through `exit`.
+
+**Thread sampler.** `--sample-threads` takes a snapshot of each other thread in turn (`ThreadSnapshot`: a generated native routine
+suspends it, reads its context, copies its stack and resumes it without returning to managed code, so a garbage
+collection never waits on a suspended thread; holding it across our own P/Invokes froze a whole run once), then
+unwinds the copy through `.pdata`; the hang watch reads its fence-wait registers the same way. The routine runs on a worker and a snapshot that does not come back in 250 ms is skipped (`[sample] stack capture stuck on thread N`), its worker, handle and buffers abandoned, so the sampler and the hang watch go on (w83's stopped for good in one capture); the copy is skipped when rsp lies below the stack's committed limit (a stack the game switched to), which could fault the thread suspended.
+The calling thread is
+never captured: suspending itself, it would never resume.
+The walk stops at the first address outside a module (JIT code). `--cpu-sample` uses the same snapshot (64 KiB of
+stack at most) and, when the walk ends in managed code, scans the copy above it for the first return address into a
+mapped image with a call before it: the game's call into our shim, named from its IAT slot (the call-trace thunk or
+the bound address). A sample is `blocked` when its innermost frame is a waiting system call (the stubs
+`--profile-threads` uses), so the bucket is the wait itself rather than the OS's wait reason; samples are kept as
+addresses and named once per report. Threads with the same stack are grouped;
+mapped frames print as `image+0xrva (fn 0xstart)`. The call counts come from the call-trace thunks, which also count
+calls (`lock inc`) and, under `--run`, wrap the GDK thunk-ABI slots. `OutputDebugString{A,W}` from mapped code is
+logged as `[debug]` (first 4096 messages).
+
 ## fivestar-dbg
 
 ```powershell
@@ -152,6 +192,27 @@ was given before that Signal, newest first, each with its last pipeline and whet
 fence among them; or, when no queue was asked yet, the fence's last Signal. The queues keep their last 1,024 calls in
 any case (`QueueProgress`), so this costs nothing until a stall. The game's code is read, never changed.
 
+### What the game's watchdog checks
+
+The game starts a watchdog thread early in its startup (thread function RVA 0x2215a60). Every second it sleeps
+1000 ms and reads `QueryPerformanceCounter`; a global heartbeat timestamp, set by the game's main loops, must change
+at least once in 30 rounds. If it does not, the watchdog calls an optional crash callback and writes to address 0: an
+access violation at **RVA 0x2215c35** (0x2215da9 in its second loop variant). It is a hang detector, not a protection:
+
+| Condition | Effect |
+|---|---|
+| one round took more than 2 s (the process was suspended, a debugger stopped it) | the count restarts |
+| a game event pauses it, another resumes it | no check while paused |
+| the game has open "long operation" scopes | each scope's start time is checked against 300 s instead (behind a game setting) |
+
+So everything the game's startup waits on, up to its first heartbeat, has about 30 s in total, however slow the PC.
+A shim must not spend long on the game's threads during startup. The program index of `--shader-dir` (25 884
+programs in the dump) is the known case: device creation used to open every program, which under file-system load
+(other processes reading the folders, on-access scanning) took over 30 s. The loader now starts the index on a worker
+thread when it reads the command line, waits for it before running the entry point, and `ProgramIndex` saves it in
+the folder as `programs.fspx` (name, stage and hash prefix per program, stamped with every program's name, length and
+write time), so later loads open one file.
+
 ## Memory map
 
 `fivestar-loader --memory-map <s>` walks the address space (VirtualQueryEx) every s seconds and logs `[memory]` lines:
@@ -226,13 +287,6 @@ buffer's address and size) and makes `GetPageFaultInformation` answer; `--afterm
 Open the dump in Nsight Graphics (File > Open, `.nv-gpudmp`). Add the dump folder to its shader debug info search
 paths (Tools > Options) so it finds the `.nvdbg` files; the shaders then show at the faulting instruction.
 
-## Unknown
-
-- Aftermath: the summary's struct offsets are those of SDK 2026.3 (API version 0x21B); a release that reorders them
-  garbles that log line, not the dump.
-- Whether ntdll keeps honouring `PEB.NtGlobalFlag` set at the create-process event in later Windows releases (checked
-  on Windows 11 build 26200).
-
 ## Option details
 
 What the loader options of this page do in full; [loader.md](loader.md#running-it) lists every option in one line.
@@ -267,64 +321,9 @@ What the loader options of this page do in full; [loader.md](loader.md#running-i
 | `--hold-passes <consumer=producer|...;...>` | the draws and dispatches of pipelines whose name holds the consumer text are skipped, their targets kept as they are, while a producer's work was skipped (a stand-in or a failed pipeline) in this frame or has not run yet: `ApplyCombinedDeferred=ReconstructRaymarch|SortRayTiles|Gather` keeps the fog apply from multiplying the lit HDR by inputs nobody wrote (VIctory #2045) |
 | `--check-null-addresses` | debug: at record time, a root view (the user-data ring, the argument clamp's views) below 64 KiB, an ExecuteIndirect whose argument or count buffer is missing or read past its end, a bottom-of-pipe write below 64 KiB and a buffer copy with a side missing or past its end are logged (the first 8 of each kind, with list and pipeline) and dropped; names the operation behind a page fault at GPU VA 0, which DRED does not. Always, not only with the flag: an index or vertex buffer view is cut to the desktop buffer its console address lands in (past it the GPU reads unmapped memory), and the game's command signatures carry no addresses (draw, indexed draw, dispatch, mesh and the Xbox dispatch, one argument each), so ExecuteIndirect arguments hold none to translate. An empty DRED page-fault output (address 0, no allocations) is reported as no fault, not as a fault at VA 0 |
 
-## Running the executable
+## Unknown
 
-`--run` runs the main executable after loading: its TLS callbacks already ran when its TLS host loaded, then the
-entry point (the CRT startup, the static initializers, then `main`) runs on a thread with the image's
-`SizeOfStackReserve`. Before anything is loaded it turns on two diagnostics:
-
-- **Call trace.** Imports bound to a shim or an unresolved stub go through a thunk that adds the import's id to a
-  256-entry ring (`lock xadd`, only r10 and r11 touched) and jumps on.
-- **Fault reporter.** A first vectored exception handler. For a hardware exception (NTSTATUS severity error, not a
-  customer code) or a breakpoint whose first 12 stack frames include a mapped image, it logs the code (and the access
-  and address of an access violation), the image RVA, the `.pdata` function around it, 16 code bytes, the registers, the 48 bytes around each register that points at readable memory with its allocation (a pointer read from overwritten memory shows what overwrote it),
-  the stack and the last 24 traced calls; after 3 such records one line per fault, at most 64. It always continues the
-  search, so the game's own handlers still run. Its native entry skips threads without a TLS array (exiting ones):
-  managed code cannot run there. Faults it cannot see (inside coreclr or the heap manager) need `fivestar-dbg`
-  ([debugging.md](debugging.md)).
-- **AMD-only instructions.** Before it reports, the handler emulates an illegal-instruction fault at SSE4a, CLZERO,
-  MONITORX/MWAITX or CLWB, which a CPU without them (Intel) raises, and continues the thread ([cpu.md](cpu.md)). The
-  loader logs at start which of them the host lacks; `--cpu intel` reports all four missing and runs the emulation
-  self-test through the handler.
-
-`--run-timeout <s>` suspends the main thread if the entry point has not returned after s seconds, logs the same
-record for it and ends the process with code 3 (TerminateProcess, no cleanup: the game's threads still use the shims,
-and disposing the swap chain under the presenting thread crashed in dxgi). `--trace-system` also traces imports bound to System32 (the ring then covers far\nless time). Run boots in a child process: the CRT ends the process through `exit`.
-
-**Thread sampler.** `--sample-threads` takes a snapshot of each other thread in turn (`ThreadSnapshot`: a generated native routine
-suspends it, reads its context, copies its stack and resumes it without returning to managed code, so a garbage
-collection never waits on a suspended thread; holding it across our own P/Invokes froze a whole run once), then
-unwinds the copy through `.pdata`; the hang watch reads its fence-wait registers the same way. The routine runs on a worker and a snapshot that does not come back in 250 ms is skipped (`[sample] stack capture stuck on thread N`), its worker, handle and buffers abandoned, so the sampler and the hang watch go on (w83's stopped for good in one capture); the copy is skipped when rsp lies below the stack's committed limit (a stack the game switched to), which could fault the thread suspended.
-The calling thread is
-never captured: suspending itself, it would never resume.
-The walk stops at the first address outside a module (JIT code). `--cpu-sample` uses the same snapshot (64 KiB of
-stack at most) and, when the walk ends in managed code, scans the copy above it for the first return address into a
-mapped image with a call before it: the game's call into our shim, named from its IAT slot (the call-trace thunk or
-the bound address). A sample is `blocked` when its innermost frame is a waiting system call (the stubs
-`--profile-threads` uses), so the bucket is the wait itself rather than the OS's wait reason; samples are kept as
-addresses and named once per report. Threads with the same stack are grouped;
-mapped frames print as `image+0xrva (fn 0xstart)`. The call counts come from the call-trace thunks, which also count
-calls (`lock inc`) and, under `--run`, wrap the GDK thunk-ABI slots. `OutputDebugString{A,W}` from mapped code is
-logged as `[debug]` (first 4096 messages).
-
-## What the game's hang watchdog checks
-
-
-The game starts a watchdog thread early in its startup (thread function RVA 0x2215a60). Every second it sleeps
-1000 ms and reads `QueryPerformanceCounter`; a global heartbeat timestamp, set by the game's main loops, must change
-at least once in 30 rounds. If it does not, the watchdog calls an optional crash callback and writes to address 0: an
-access violation at **RVA 0x2215c35** (0x2215da9 in its second loop variant). It is a hang detector, not a protection:
-
-| Condition | Effect |
-|---|---|
-| one round took more than 2 s (the process was suspended, a debugger stopped it) | the count restarts |
-| a game event pauses it, another resumes it | no check while paused |
-| the game has open "long operation" scopes | each scope's start time is checked against 300 s instead (behind a game setting) |
-
-So everything the game's startup waits on, up to its first heartbeat, has about 30 s in total, however slow the PC.
-A shim must not spend long on the game's threads during startup. The program index of `--shader-dir` (25 884
-programs in the dump) is the known case: device creation used to open every program, which under file-system load
-(other processes reading the folders, on-access scanning) took over 30 s. The loader now starts the index on a worker
-thread when it reads the command line, waits for it before running the entry point, and `ProgramIndex` saves it in
-the folder as `programs.fspx` (name, stage and hash prefix per program, stamped with every program's name, length and
-write time), so later loads open one file.
+- Aftermath: the summary's struct offsets are those of SDK 2026.3 (API version 0x21B); a release that reorders them
+  garbles that log line, not the dump.
+- Whether ntdll keeps honouring `PEB.NtGlobalFlag` set at the create-process event in later Windows releases (checked
+  on Windows 11 build 26200).
