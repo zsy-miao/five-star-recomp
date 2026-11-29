@@ -1177,6 +1177,7 @@ internal static unsafe class CommandListBindingMethods
     private static void ReleaseOwned(XboxObject* self)
     {
         *ListQuadMask.Of(self) = default;
+        OpenRecordings.Reset((nint)self);
         Bindings.Ring?.Release(self);
         ShimContext.Runtime.D3D12X.Uploads.Release(self);
     }

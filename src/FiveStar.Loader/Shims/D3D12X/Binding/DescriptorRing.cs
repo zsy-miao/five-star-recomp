@@ -8,11 +8,11 @@ namespace FiveStar.Loader.Shims.D3D12X.Binding;
 /// CPU-only view heaps. Every write takes fresh descriptors, so a record the game copied earlier keeps naming the view
 /// it copied (the console copies descriptor bytes) until the ring comes round to its descriptor again, about every 18
 /// presents in the world. A descriptor is passed over then while it may still be read: while its own record in a
-/// CPU-only heap names it (w991: 59,565 runs of 5.7 million taken), for <see cref="HoldPresents"/> presents after the
-/// ring first found that record written over (recordings made before may hold copies of it), and until the last
+/// CPU-only heap names it (w991: 59,565 runs of 5.7 million taken), while a recording opened before the ring first
+/// found that record written over is not yet submitted (it may hold a copy, <see cref="OpenRecordings"/>), and until the last
 /// submission that read a table record naming it (<see cref="Touch"/>) has passed its queue's fence
-/// (<see cref="SubmissionEpochs"/>). When a whole lap is held only by the presents (a load writes more views than the
-/// ring holds between two presents) that hold is given up for its length and the runs taken so are counted apart. A
+/// (<see cref="SubmissionEpochs"/>). When a whole lap is held only by such recordings that hold is given up for
+/// <see cref="HoldPresents"/> presents and the runs taken so are counted apart. A
 /// run taken although its record names it or a submission in flight reads it is counted in <see cref="ReusedEarly"/>,
 /// which must stay 0. Each descriptor handed out gets a generation, which the record carries (<see cref="ShaderVisibleHeap"/>),
 /// so a copy that outlived its descriptor can be told. Lock-free.
@@ -25,13 +25,13 @@ internal sealed class DescriptorRing
     private readonly uint[] _ownerIndices;
     private readonly uint[] _generations;
 
-    /// <summary>One past the present at which the ring found the slot's record written over; 0 while it is not known to be.</summary>
-    private readonly long[] _released;
+    /// <summary>One past the submission number at which the ring found the slot's record written over; 0 while it is not known to be.</summary>
+    private readonly ulong[] _released;
 
     /// <summary>The last submission that read a record naming the slot (<see cref="SubmissionEpochs"/>).</summary>
     private readonly ulong[] _read;
 
-    /// <summary>The present up to which the presents' hold is not kept: a whole lap was held by it.</summary>
+    /// <summary>The present up to which open recordings do not hold descriptors: a whole lap was held by them.</summary>
     private long _relaxedUntil;
     private long _heldShort;
     private uint _next;
@@ -51,18 +51,18 @@ internal sealed class DescriptorRing
         _ownerIndices = new uint[size];
         _generations = new uint[size];
 
-        _released = new long[size];
+        _released = new ulong[size];
         _read = new ulong[size];
     }
 
-    /// <summary>Presents a descriptor is kept after its record was found written over: recordings open then are submitted by the next present.</summary>
+    /// <summary>Presents for which the hold for open recordings is given up once a whole lap was held by it.</summary>
     public const long HoldPresents = 2;
 
     /// <summary>Runs taken although a record or a submission in flight might still read them, over every ring: 0 unless the ring is too small.</summary>
     public static long ReusedEarly => Interlocked.Read(ref _reusedEarly);
 
     /// <summary>"N descriptors taken (L laps), P passed over as still read, F taken although read" for the sample line.</summary>
-    public string Summary => $"descriptor ring: {Interlocked.Read(ref _taken)} taken ({Interlocked.Read(ref _taken) / _size} laps of {_size}), {Interlocked.Read(ref _passedOver)} runs passed over as still named or read, {Interlocked.Read(ref _heldShort)} taken inside the {HoldPresents} presents' hold (a lap of views within it), {Interlocked.Read(ref _forced)} taken before their fence";
+    public string Summary => $"descriptor ring: {Interlocked.Read(ref _taken)} taken ({Interlocked.Read(ref _taken) / _size} laps of {_size}), {Interlocked.Read(ref _passedOver)} runs passed over as still named or read, {Interlocked.Read(ref _heldShort)} taken although a recording opened before their record was written over was not yet submitted (a whole lap held so), {Interlocked.Read(ref _forced)} taken before their fence";
 
     /// <summary>
     /// A submission of epoch <paramref name="epoch"/> reads a table record that names desktop descriptor
@@ -136,7 +136,7 @@ internal sealed class DescriptorRing
         }
     }
 
-    /// <summary>Counts a run taken although held (<paramref name="forced"/>) or inside the presents' hold (<paramref name="relaxed"/>).</summary>
+    /// <summary>Counts a run taken although held (<paramref name="forced"/>) or with the hold for open recordings given up (<paramref name="relaxed"/>).</summary>
     [HotPath]
     private void Taken(bool forced, bool relaxed)
     {
@@ -175,15 +175,21 @@ internal sealed class DescriptorRing
     }
 
     /// <summary>
-    /// Whether one of the slots may still be read: its record names it, was first found written over less than
-    /// <see cref="HoldPresents"/> presents ago (now, when not seen before; not looked at when <paramref name="relaxed"/>),
+    /// Whether one of the slots may still be read: its record names it, a recording opened before it was first found
+    /// written over (now, when not seen before) is not yet submitted (not looked at when <paramref name="relaxed"/>),
     /// or a submission that read it is in flight.
     /// </summary>
     [HotPath]
     private bool Held(uint begin, uint count, bool relaxed)
     {
-        long present = SubmissionEpochs.Present + 1;
         ulong passed = SubmissionEpochs.Passed;
+        ulong oldest = ulong.MaxValue;
+
+        if (!relaxed)
+        {
+            oldest = OpenRecordings.Oldest();
+        }
+
         bool held = false;
 
         for (uint slot = begin; slot < begin + count; slot++)
@@ -202,15 +208,16 @@ internal sealed class DescriptorRing
                 continue;
             }
 
-            long released = Volatile.Read(ref _released[slot]);
+            ulong released = Volatile.Read(ref _released[slot]);
 
             if (released == 0)
             {
-                released = present;
-                Volatile.Write(ref _released[slot], present);
+                released = SubmissionEpochs.Begun + 1;
+                Volatile.Write(ref _released[slot], released);
             }
 
-            held |= (!relaxed && present < released + HoldPresents) || Volatile.Read(ref _read[slot]) > passed;
+            // A recording opened before the record was found written over and not yet submitted may hold a copy.
+            held |= oldest < released || Volatile.Read(ref _read[slot]) > passed;
         }
 
         return held;

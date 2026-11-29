@@ -41,6 +41,7 @@ public sealed unsafe class CopyLifetimeTests : IDisposable
         *_fence = (nint)_vtable;
         _completed = 0;
         SubmissionEpochs.Reset();
+        OpenRecordings.Clear();
     }
 
     public void Dispose()
@@ -169,16 +170,18 @@ public sealed unsafe class CopyLifetimeTests : IDisposable
             Assert.Equal(RingFirst + i, ring.Next(1, owner, i));
         }
 
-        // A submission reads a table record that still names the second one.
+        // A recording is open; a submission reads a table record that still names the second one.
+        const nint recording = 0x1234;
+        OpenRecordings.Reset(recording);
         ulong epoch = SubmissionEpochs.Begin();
         ring.Touch(RingFirst + 1, epoch);
         SubmissionEpochs.End(epoch, (nint)_fence, LastRun);
 
-        // The ring comes round and finds the records written over: recordings open now may still hold copies.
+        // The ring comes round and finds the records written over: the open recording may still hold copies.
         Assert.DoesNotContain(Sweep(ring), desktop => desktop < RingFirst + Views);
 
-        // Presents later the descriptors are free, but for the one the unfinished submission reads.
-        SubmissionEpochs.Present += DescriptorRing.HoldPresents;
+        // Once it is submitted the descriptors are free, but for the one the unfinished submission reads.
+        OpenRecordings.Submitted(recording);
         var taken = Sweep(ring);
         Assert.Contains(RingFirst, taken);
         Assert.DoesNotContain(RingFirst + 1, taken);
