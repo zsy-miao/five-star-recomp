@@ -396,9 +396,8 @@ internal sealed unsafe class GpuTextures : IDisposable
     /// A texture made for a view is placed inside a read-only one that starts before <paramref name="address"/> and whose
     /// views are held: the game gave that one's large levels up (it streams them out and packs the next texture there),
     /// so it keeps the levels before the address in a smaller texture, which its views are written over when it is
-    /// released (<see cref="ReleasedTextureViews"/>). The new one used to retire it and its views went null: w180's
-    /// albedo read 0 where w182, keeping every overlapped texture whole (--stale-in-first-page), drew the materials
-    /// at 20 GiB of video memory.
+    /// released (<see cref="ReleasedTextureViews"/>). The new one used to retire it and its views went null: the
+    /// albedo read 0.
     /// </summary>
     private void Shrink(nint device, ulong address)
     {

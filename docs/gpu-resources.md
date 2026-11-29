@@ -57,20 +57,15 @@ flowchart LR
   A view's MostDetailedMip follows the levels in memory (w182's census: 0 to 3 of 9 mips). When the game streams the
   large levels out it packs the next texture inside the old range: the texture there, if views of it are held, is
   shrunk to the levels before the new one (counted as TextureShrunk) and its views are written over the smaller one,
-  where the new one used to retire it (w180: albedo 0) or, with --stale-in-first-page, all were kept whole (w182:
-  20 GiB of video memory).
+  where the new one used to retire it and the albedo read 0.
   A read-only texture whose views descriptors still hold is never retired by one that starts at another address
   (w186: views of all levels are made at packed addresses too, and 107,000 small textures behind them were retired
   and nulled); the new one's view reads the levels that lie before the first such texture inside its range (counted
   as ViewFitted). One with no views held, or replaced at its own address, is retired as before.
   --trace-views also logs a census of the texture views by levels and outcome (ViewCensus) and, per traced draw, the
   views its material names in the bindless table (MaterialViewTrace).
-  --stale-in-first-page (off by default) retires an older read-only texture only when the new one starts in its first
-  4 KiB: the game keeps a streamed texture's small levels, which come first, and places the next texture over the large
-  ones. Replaying w126's registrations it cuts them from 264,000 to 133,000 (the same desc made again at the same address
-  from 132,000 to 8,000) but keeps 61,000 textures alive instead of 21,600 (18.8 GB of console bytes instead of 9.8),
-  each with all its levels. Ranges may then overlap; a lookup takes the texture that starts last. A texture the CPU maps
-  (a Bink plane) is never retired by one that starts before it and ends inside it, whatever the flag: in w165/w166 a
+  Ranges may overlap; a lookup takes the texture that starts last. A texture the CPU maps
+  (a Bink plane) is never retired by one that starts before it and ends inside it: in w165/w166 a
   streamed texture's missing large levels retired playing credits videos' chroma planes, their views went null and the
   cards drew green. Of those over the same range (other
   views of the same memory, or a streaming slot reused) the newest keeps its reference until shutdown, since
