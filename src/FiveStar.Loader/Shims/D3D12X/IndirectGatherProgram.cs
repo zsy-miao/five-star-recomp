@@ -46,7 +46,7 @@ internal static unsafe class IndirectGatherProgram
         static const uint MaxGroups = 1u << 20;
         static const uint ListBudget = 1u << 27;
         static const uint ZeroKind = 255u;
-        static const uint Tries = 64u;
+        static const uint Tries = 1u << 20;
         bool Charge(uint work) {
             if (work == 0u) return true;
             if (work > ListBudget) return false;

@@ -18,8 +18,8 @@ namespace FiveStar.Loader.Shims.D3D12X;
 /// overwritten in the ring (a list run again long after it was recorded) can only clamp wrong records, never read or
 /// write outside the buffers. A job's first word: source (bits 0-1), kind (2-5), count source (6-7), whether counted
 /// (8), the record's index in its ExecuteIndirect (9-15), its stride in words (16-31); then its offset in the source,
-/// its slot's offset in the scratch, the count's offset in the count source (an uncounted job's last word is its pipeline's tag,
-/// <see cref="DebugLayer.IndirectRefusals"/>).
+/// its slot's offset in the scratch, the count's offset in the count source (an uncounted job's last word is its
+/// pipeline's tag, <see cref="DebugLayer.IndirectRefusals"/>).
 /// </summary>
 internal static unsafe class IndirectBatchProgram
 {
@@ -70,7 +70,7 @@ internal static unsafe class IndirectBatchProgram
         static const uint MaxGroupsPerDimension = 65535u;
         static const uint MaxGroups = 1u << 20;
         static const uint ListBudget = 1u << 27;
-        static const uint Tries = 64u;
+        static const uint Tries = 1u << 20;
         bool Charge(uint work) {
             if (work == 0u) return true;
             if (work > ListBudget) return false;

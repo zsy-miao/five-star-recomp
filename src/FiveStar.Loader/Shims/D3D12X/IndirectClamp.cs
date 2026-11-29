@@ -63,7 +63,11 @@ internal static unsafe class IndirectClamp
 
     // Work is counted as victory-gta6 does: a vertex instance is 1, a compute group 64, a mesh group 128. A record
     // whose work does not fit what is left of the list's budget runs empty and charges nothing; the charge is a
-    // compare-exchange so the count never wraps. Kind 255 zeroes the list's counter.
+    // compare-exchange so the count never wraps. A thread loses an exchange only to another record that wins one, and
+    // each record wins once, so the tries are bounded by the records charging the counter at that time, not by a
+    // number of ours: the loop's 2^20 only ends it. With 64 tries the records of more threads than that ran empty with
+    // most of the budget left: the batch passes hold up to 255 records, and a gather prelude's passes run side by side
+    // (w980: about 1,000 a present, the counter never past 2 million of 2^27). Kind 255 zeroes the list's counter.
     private const string Source = """
         #define RS "RootConstants(num32BitConstants=5, b0), SRV(t0), SRV(t1), UAV(u0), UAV(u1)"
         cbuffer Clamp : register(b0) { uint kind; uint stride; uint records; uint counted; uint tag; };
@@ -77,7 +81,7 @@ internal static unsafe class IndirectClamp
         static const uint MaxGroups = 1u << 20;
         static const uint ListBudget = 1u << 27;
         static const uint ZeroKind = 255u;
-        static const uint Tries = 64u;
+        static const uint Tries = 1u << 20;
         bool Charge(uint work) {
             if (work == 0u) return true;
             if (work > ListBudget) return false;

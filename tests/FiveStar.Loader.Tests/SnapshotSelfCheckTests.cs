@@ -29,6 +29,8 @@ public sealed unsafe class SnapshotSelfCheckTests
     private const int MapSlot = 8;
     private const uint Views = 64;
     private const uint Stride = 12;
+    private const int FullPass = 254;
+    private const int GatheredCalls = 20;
 
     [Fact]
     public void A_record_written_after_its_table_was_bound_is_stale_at_the_work_and_at_submission()
@@ -157,6 +159,57 @@ public sealed unsafe class SnapshotSelfCheckTests
             End();
             (IndirectGather.Enabled, IndirectBatch.Enabled) = (false, false);
             (ClampBarriers.Requested, ClampBarriers.Enhanced) = (false, before);
+            IndirectGatherPrelude.Detach();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Every_record_is_charged_while_the_budget_has_room_however_many_charge_at_once(bool gathered)
+    {
+        using var test = TestRuntime.Create();
+        Begin();
+        (IndirectGather.Enabled, IndirectBatch.Enabled) = (true, !gathered);
+
+        try
+        {
+            var device = new XboxDevice(test);
+            var objects = ShimContext.Runtime.D3D12X.Objects;
+
+            // Dispatches of one group each, a sliver of the budget of 2^27: 254 clamped by one batch pass, or 1,280 by
+            // the passes of one gather prelude, which run side by side. With 64 tries a charge, the threads that lost
+            // that many exchanges to the others ran their records empty (184 of the 254 on an RTX 4090).
+            nint upload = device.Buffer(XboxDevice.UploadHeap, 4096, XboxDevice.GenericRead);
+            new Span<uint>(Map(upload), FullPass * 3).Fill(1);
+
+            var list = (XboxObject*)device.DirectList();
+            IndirectGather.Reset(list);
+            var call = new IndirectCall(0x5191, IndirectClamp.DispatchKind, Stride, FullPass / 2);
+
+            for (int i = 0; gathered && i < GatheredCalls; i++)
+            {
+                Assert.True(IndirectGather.Try(list, call with { MaxCount = IndirectGather.MaxRecords }, objects.Unwrap(upload), 0, 0, out _, out _));
+            }
+
+            if (!gathered)
+            {
+                Assert.True(IndirectBatch.Try(list, call, objects.Unwrap(upload), 0, 0, 0, out _, out _, out bool opened));
+                Assert.True(IndirectBatch.Try(list, call, objects.Unwrap(upload), Stride * (FullPass / 2), 0, 0, out _, out _, out bool again));
+                Assert.True(opened && !again);
+            }
+
+            Assert.Equal(0, ((delegate* unmanaged<nint, int>)XboxDevice.Vtable((nint)list)[ListCloseSlot])((nint)list));
+            device.Run((nint)list);
+            IndirectRefusals.SettleMilliseconds = 0;
+            IndirectRefusals.Drain();
+
+            Assert.Equal(0, SnapshotFindings.Total(SnapshotCopy.BudgetRefused));
+        }
+        finally
+        {
+            End();
+            (IndirectGather.Enabled, IndirectBatch.Enabled) = (false, false);
             IndirectGatherPrelude.Detach();
         }
     }
