@@ -298,8 +298,25 @@ internal static partial class ProgramTranslator
         }
 
         var lines = state.Prologue.Concat(state.Blocks.SelectMany(block => block.Lines)).Concat(state.Blocks.Select(block => block.Exit.Condition).OfType<string>()).ToList();
-        state.ComputeLanes = lines.Any(line => LaneCallPattern().IsMatch(line)) && !lines.Any(line => LaneIndexedPattern().IsMatch(line));
+        state.ComputeLanes = RowsInWave(state) && lines.Any(line => LaneCallPattern().IsMatch(line)) && !lines.Any(line => LaneIndexedPattern().IsMatch(line));
         state.ComputeWindows = new WindowAnalysis(state.Blocks, state.Prologue, state.GroupThreads) { Compute = true }.Check();
+    }
+
+    /// <summary>
+    /// Whether every hardware wave holds threads of one console wave: a 1D group, or rows of at most 32 threads (a power of
+    /// two). NVIDIA numbers a 2D group's threads in 2x2 quads (an 8x8 group's hardware lanes 0, 1, 4, 5 are group
+    /// indices 0..3), so a 32-lane wave spans two rows and, with rows of 64 threads, two console waves.
+    /// </summary>
+    private static bool RowsInWave(TranslationState state)
+    {
+        var threads = state.Config.Compute?.NumThreads;
+
+        if (threads is null || threads.Value.Y * threads.Value.Z == 1)
+        {
+            return true;
+        }
+
+        return threads.Value.X <= Wave32 && System.Numerics.BitOperations.IsPow2(threads.Value.X);
     }
 
     [GeneratedRegex(@"\b(?:vw_lane|lane_bit|vw_ballot)\(")]

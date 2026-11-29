@@ -527,11 +527,9 @@ uint2 vw_ballot(bool c) {   // lane mask in program lanes (y = lanes 32..63)
 #endif
     uint4 b = WaveActiveBallot(c);
 #if VW_COMPUTE_LANES && !VW_EMULATE && !VW_GROUP_WAVE
-    // A narrower hardware wave holds program lanes s .. s + WaveGetLaneCount() - 1 (all its bits are in b.x).
-    if (WaveGetLaneCount() >= VW_WAVE) return b.xy;
-    uint s = g_vw_lane - WaveGetLaneIndex();
-    if (s == 0u) return uint2(b.x, 0u);
-    return s >= 32u ? uint2(0u, b.x << (s - 32u)) : uint2(b.x << s, b.x >> (32u - s));
+    // Each lane's bit at its program lane: the hardware need not number a group's threads in group-index order.
+    uint l = g_vw_lane;
+    return WaveActiveBitOr(c ? (l < 32u ? uint2(1u << l, 0u) : uint2(0u, 1u << (l - 32u))) : uint2(0u, 0u));
 #endif
 #if VW_EMULATE
     if (!VW_GROUP_LANES && WaveGetLaneCount() <= VW_WAVE) return b.xy;
