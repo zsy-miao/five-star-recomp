@@ -119,14 +119,6 @@ internal sealed record HostOptions
     /// <summary><c>--shader-backend dxc</c>: programs made on demand compile with dxc instead of the DXIL backend.</summary>
     public bool DxcBackend { get; set; }
 
-    /// <summary>
-    /// Read-only console textures go to shared heaps instead of a committed resource each (the default;
-    /// <c>--committed-textures</c> turns it off). A released texture's range stays mapped, as console memory does, so a
-    /// stale read the game still makes hits memory instead of a freed resource (issue #23; w28 lost the device at 185 s
-    /// without it, w29 ran 1,018 s into gameplay with it).
-    /// </summary>
-    public bool PlacedTextures { get; set; } = true;
-
     /// <summary>Integer texture views loaded, gathered and stored through integer declarations (<c>--typed-image-views</c>); part of the program cache identity.</summary>
     public bool TypedImageViews { get; set; }
 

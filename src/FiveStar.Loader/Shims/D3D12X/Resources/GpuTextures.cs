@@ -114,7 +114,7 @@ internal sealed unsafe class GpuTextures : IDisposable
     /// <summary>The descriptor handles holding a view of each registered texture (<see cref="TextureViewHandles"/>).</summary>
     public TextureViewHandles Views { get; } = new();
 
-    /// <summary>The shared heaps of placed read-only textures (<c>--placed-textures</c>).</summary>
+    /// <summary>The shared heaps of placed read-only textures.</summary>
     public PlacedTextureHeaps Placed { get; } = new();
 
     /// <summary>
@@ -973,7 +973,7 @@ internal sealed unsafe class GpuTextures : IDisposable
     }
 
     /// <summary>
-    /// A read-only single-sample texture placed in a shared heap with <c>--placed-textures</c> (<see cref="PlacedTextureHeaps"/>),
+    /// A read-only single-sample texture placed in a shared heap (<see cref="PlacedTextureHeaps"/>),
     /// else (or when placing fails) a committed one.
     /// </summary>
     private int CreateTexture(nint device, ResourceDescription* description, int state, void* clear, bool readOnly, out nint resource)

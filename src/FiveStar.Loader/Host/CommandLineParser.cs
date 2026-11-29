@@ -870,10 +870,6 @@ internal sealed class CommandLineParser
     {
         switch (option)
         {
-            case "--placed-textures":
-                _options.PlacedTextures = true;
-
-                return true;
             case "--typed-image-views":
                 _options.TypedImageViews = true;
 
@@ -896,10 +892,6 @@ internal sealed class CommandLineParser
                 return true;
             case "--texture-refresh-wait":
                 _options.TextureRefreshWait = true;
-
-                return true;
-            case "--committed-textures":
-                _options.PlacedTextures = false;
 
                 return true;
             case "--prebuild-jobs":

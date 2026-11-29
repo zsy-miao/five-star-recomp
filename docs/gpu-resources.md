@@ -97,9 +97,8 @@ flowchart LR
   the texture replacing them, Z unaccounted` at each power of two, and `texture release: ...` once per kind of view it
   could not account for (with `--check-view-liveness`, a view another path wrote; a shadow; a twin). Limits: a
   descriptor the game rewrites while the release writes it can lose the race; descriptor rings are not tracked.
-- **Placed textures** (on by default, `--committed-textures` turns it off, `PlacedTextureHeaps`; a released texture's range stays mapped,
-  so a stale read the game still makes hits memory, as on the console, instead of a freed resource: issue #23, and w28
-  lost the device at 185 s without it while w29 ran 1,018 s into gameplay with it): read-only single-sample textures
+- **Placed textures** (`PlacedTextureHeaps`; a released texture's range stays mapped, so a stale read the game still
+  makes hits memory, as on the console, instead of a freed resource: issue #23): read-only single-sample textures
   are placed in shared 256 MB default heaps (non-RT/DS textures only, every heap tier) instead of a committed resource
   each; the driver's write-combined system memory grew by about 0.55 MB per committed texture (22,000 textures, 17 GB
   by 275 s of a cold boot). A texture larger than 64 MB gets a heap of its own. A COM object set as the texture's

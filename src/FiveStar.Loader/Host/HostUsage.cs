@@ -80,8 +80,6 @@ internal static class HostUsage
                                  narrower waves, each wave's first lane taken for its console wave's and any-lane branches decided per wave,
                                  instead of in the superstep form (not when it reads a lane by number); part of the
                                  cache identity
-          --committed-textures   a committed resource for each read-only console texture instead of the shared
-                                 placed heaps (the default, also --placed-textures), whose released ranges stay mapped
           --prebuild-jobs <n>    threads that build, from device creation on, the pipelines earlier boots used that the
                                  disk cache lacks, giving way to the game's compiles (default 0: off)
           --wait-pipelines <name,...>

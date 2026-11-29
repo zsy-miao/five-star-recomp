@@ -240,7 +240,7 @@ internal static class HostComposition
     /// <summary>Placed texture heaps, kept aliases and the budget of views' textures over memory never mapped.</summary>
     private static void ApplyTextureLimits(HostOptions options)
     {
-        Shims.D3D12X.Resources.PlacedTextureHeaps.Enabled = options.PlacedTextures;
+        Shims.D3D12X.Resources.PlacedTextureHeaps.Enabled = true;
         Shims.D3D12X.Resources.GpuTextureRegistry.KeptAliases = options.KeptAliases;
         Shims.D3D12X.Resources.GpuTextures.UnmappedViewBudget = options.UnmappedViewBudgetBytes;
         Shims.D3D12X.Resources.TextureRefreshWorker.WaitAtSubmit = options.TextureRefreshWait;
