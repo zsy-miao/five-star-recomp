@@ -276,7 +276,7 @@ internal static class HostComposition
         return FiveStar.Shaders.Compilation.CorpusOptions.DefaultTranslation with
         {
             Loops = options.LoopCaps,
-            TypedImageViews = options.TypedImageViews, SharedExponentPrograms = sharedExponent, MeshPayload = options.MeshLaunch, AnyLaneExchange = !options.NoAnyLaneExchange,
+            TypedImageViews = options.TypedImageViews, SharedExponentPrograms = sharedExponent, MeshPayload = options.MeshLaunch,
         };
     }
 
