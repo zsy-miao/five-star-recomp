@@ -1,6 +1,6 @@
 # Status
 
-GTA VI does not run yet. Updated 28 November 2026.
+GTA VI does not run yet. Updated 29 November 2026.
 
 ## Where it is
 
@@ -26,6 +26,11 @@ GTA VI does not run yet. Updated 28 November 2026.
     programs writing their outputs to the wrong registers (a register packed into another output's halves, or a
     clip distance also exported as an output, shifted the later ones), so a G-buffer pass divided by a previous
     position whose w was 0. With the program's own output table: none (w762).
+- **Flickering objects: fixed (29 November).** Buildings, furniture, the ground and the player's body came and went
+  from frame to frame: only 2 of 40 consecutive frames were whole. Our indirect-argument clamp charged a work budget
+  with a compare-exchange that gave up after 64 tries, so where many records charged at once about 1,000 mesh records
+  a frame ran empty, a different set each frame. The charge now retries until it holds: 40 of 40 frames stable
+  (w982). Found with `--snapshot-self-check`, which compares our copies of title data with title memory.
 - **Device loss (NVIDIA):** fixed in one 14-minute boot. The driver gave the device up inside `ExecuteCommandLists`
   when an internal shader table passed its 512 MiB maximum (no timeout, no GPU fault). A third of the table was the
   driver's background recompiles; the loader now turns those off (`--driver-background-work` turns them on), and
