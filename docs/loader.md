@@ -254,14 +254,14 @@ One line per option; the page in the last column has the mechanism. `fivestar-lo
 | Option | Default | Does | Page |
 |---|---|---|---|
 | `--shader-dir <dir>`, `--translated-dir <dir>` | none | extracted FSSM programs (enables pipelines); programs translated ahead | [pipelines](d3d12x-pipelines.md) |
-| `--program-cache <dir>`, `--no-on-demand`, `--shader-jobs <n>` | `<work-dir>\program-cache` | programs made on first use: their cache, off, their threads | [pipelines](d3d12x-pipelines.md#programs-on-demand) |
+| `--program-cache <dir>`, `--no-on-demand`, `--shader-jobs <n>` | `<work-dir>\program-cache` | programs made on first use: their cache, off, their threads | [programs on demand](programs-on-demand.md) |
 | `--shader-backend dxil\|dxc`, `--dxc <path>` | dxil | the compiler of programs made on first use | [DXIL backend](dxil-backend.md) |
 | `--shader-overrides <dir>` | none | hand-written HLSL or DXIL replacing a program's translation | [shader translation](shader-translation.md#replacing-a-translation) |
 | `--loop-caps victory\|default\|c,g,p` | default | loop caps of translated programs; part of the cache identity | [shader translation](shader-translation.md#loop-guard) |
 | `--no-typed-image-views` | on | integer views read as `float4` again; part of the cache identity | [GPU resources](gpu-resources.md#option-details) |
 | `--shared-exponent-programs <text,...>` | `indirect_diffuse_lighting~` | programs that filter R9G9B9E5 light in R32_UINT themselves | [GPU resources](gpu-resources.md#option-details) |
-| `--pipeline-cache <dir>`, `--no-pipeline-cache` | `<work-dir>\pipeline-cache` | the disk cache of built pipelines | [pipeline cache](d3d12x-pipelines.md#disk-cache) |
-| `--warm-pipelines <rpf>` with `--warm-used-only`, `--warm-load-cached`, `--warm-jobs`, `--warm-processes`, `--warm-step`, `--warm-match` | - | no game: builds pipelines into the disk cache | [pipelines](d3d12x-pipelines.md#warm-up) |
+| `--pipeline-cache <dir>`, `--no-pipeline-cache` | `<work-dir>\pipeline-cache` | the disk cache of built pipelines | [disk cache](pipeline-disk-cache.md) |
+| `--warm-pipelines <rpf>` with `--warm-used-only`, `--warm-load-cached`, `--warm-jobs`, `--warm-processes`, `--warm-step`, `--warm-match` | - | no game: builds pipelines into the disk cache | [warm-up](pipeline-disk-cache.md#warm-up) |
 | `--prebuild-jobs <n>` | 0 | threads that build earlier boots' uncached pipelines from device creation | [pipelines](d3d12x-pipelines.md) |
 | `--max-driver-compiles <n>`, `--compile-ceiling <GB>` | by RAM; none | how many large driver compiles run at once and under what memory | [pipelines](d3d12x-pipelines.md#stand-ins) |
 | `--host-pipelines` | off | pipelines over 2 MB of DXIL are built first in a limited child process | [pipelines](d3d12x-pipelines.md#stand-ins) |
