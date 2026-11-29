@@ -25,6 +25,15 @@ internal static unsafe class DecorationWatch
     private const ulong BakeRva = 0x87B29BC;
     private const ulong InitRva = 0x87BA1A0;
 
+    /// <summary>The GPU's tile requests as the CPU copied them from the readback ring (0x140fbf540): 510 keys, then a count.</summary>
+    private const ulong FeedbackRva = 0x87B2B08;
+    private const ulong FeedbackCountRva = 0x87B3304;
+
+    /// <summary>The pending tile requests (0x140fbed20 inserts, 0x1454e1f00 assigns) and the virtual texture's tile counts.</summary>
+    private const ulong RequestsRva = 0x87A1174;
+    private const ulong SizeRva = 0x87B3358;
+    private const int KeysShown = 4;
+
     private const ulong RowsOffset = 8;
     private const ulong ColumnsOffset = 12;
     private const int EntryBytes = 56;
@@ -58,7 +67,7 @@ internal static unsafe class DecorationWatch
         ulong table = Read<ulong>(TableRva);
         uint rows = Read<uint>(TableRva + RowsOffset);
         uint columns = Read<uint>(TableRva + ColumnsOffset);
-        var text = new StringBuilder($"  [decorations] present {frame}: stamped {Read<byte>(InitRva)}, queue {Read<uint>(QueueRva)}, bake list {Read<uint>(BakeRva)}, slots {rows}x{columns} at 0x{table:x}");
+        var text = new StringBuilder($"  [decorations] present {frame}: stamped {Read<byte>(InitRva)}, queue {Read<uint>(QueueRva)}, bake list {Read<uint>(BakeRva)}, feedback {Read<uint>(FeedbackCountRva)} (first keys {Keys()}), pending requests {Read<uint>(RequestsRva)}, tiles 0x{Read<ulong>(SizeRva):x}, slots {rows}x{columns} at 0x{table:x}");
         AppendSlots(text, table, Math.Min(rows, MaxRows), Math.Min(columns, MaxColumns));
         log.Info(text.ToString());
     }
@@ -107,6 +116,18 @@ internal static unsafe class DecorationWatch
         }
 
         text.Append($"; {dirty} marked for a bake, {handled} with a handle, {stated} with state != -1 (pair at +{FirstPairOffset})");
+    }
+
+    private static string Keys()
+    {
+        var keys = new string[KeysShown];
+
+        for (int i = 0; i < KeysShown; i++)
+        {
+            keys[i] = $"0x{Read<uint>(FeedbackRva + (ulong)(i * sizeof(uint))):x}";
+        }
+
+        return string.Join(' ', keys);
     }
 
     private static T Read<T>(ulong rva)
