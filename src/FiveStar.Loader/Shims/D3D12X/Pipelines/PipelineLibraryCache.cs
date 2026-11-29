@@ -163,9 +163,9 @@ internal sealed unsafe class PipelineLibraryCache : IDisposable
         // Both loads read the programs' native bytes through the stream's desc.
         GC.KeepAlive(stream);
 
-        if (known && hr >= 0 && stream.Launches)
+        if (known && hr >= 0)
         {
-            MeshLaunch.Mark(*result);
+            MeshLaunch.Note(*result, stream.Launches);
         }
 
         if (!HResult.Failed(hr))

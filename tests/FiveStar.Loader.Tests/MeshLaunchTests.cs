@@ -52,6 +52,34 @@ public sealed class MeshLaunchTests
         Assert.False(MeshLaunch.Accepts([]));
     }
 
+    /// <summary>
+    /// Whether a pipeline has the stage comes from our record, never from the object: a pointer that is no live COM
+    /// object (here zeroed memory, whose vtable read used to fault, issue #64) answers false.
+    /// </summary>
+    [Fact]
+    public unsafe void Has_never_reads_the_object()
+    {
+        nint block = (nint)System.Runtime.InteropServices.NativeMemory.AllocZeroed(64);
+
+        try
+        {
+            Assert.False(MeshLaunch.Has(block));
+            Assert.False(MeshLaunch.Has(0));
+
+            MeshLaunch.Note(block, launches: true);
+            Assert.True(MeshLaunch.Has(block));
+
+            // A pipeline created later at the same address without the stage.
+            MeshLaunch.Note(block, launches: false);
+            Assert.False(MeshLaunch.Has(block));
+        }
+        finally
+        {
+            MeshLaunch.Note(block, launches: false);
+            System.Runtime.InteropServices.NativeMemory.Free((void*)block);
+        }
+    }
+
     [DxcFact]
     public void Records_are_bounded_charged_and_launched_by_the_stage()
     {

@@ -206,6 +206,44 @@ public sealed unsafe class D3D12XStandInPipelineTests
     }
 
     /// <summary>
+    /// A build that failed out of memory is built again later, twice at most (issue #64: three pipelines failed so on a
+    /// 64 GB machine and their work stayed skipped for the whole boot); other failures are not.
+    /// </summary>
+    [Fact]
+    public void A_build_out_of_memory_is_built_again_later()
+    {
+        using var memory = new NativeBlocks();
+        nint pipeline = FakePipeline(memory);
+        var standIns = StandIns(TimeSpan.Zero, retryDelay: TimeSpan.FromMilliseconds(20));
+        int builds = 0;
+        int failing = 0;
+        nint result = 0;
+
+        // Out of memory once, then built.
+        Func<PendingBuild?> recovers = () => new PendingBuild(() => Recovering(ref builds, pipeline), Heavy: false, "recovers", _ => { }, 1000);
+        standIns.Waiting(_ => Task.CompletedTask, recovers, &result, null, "recovers");
+        nint first = result;
+        Assert.True(SpinWait.SpinUntil(() => standIns.Desktop(first, out _) == pipeline, BuildLimit));
+        Assert.Equal(2, Volatile.Read(ref builds));
+
+        // Always out of memory: the first build and two more, then it stays a stand-in.
+        Func<PendingBuild?> never = () => new PendingBuild(() => new PipelineResult(HResult.OutOfMemory + (0 * Interlocked.Increment(ref failing)), 0), Heavy: false, "never", _ => { }, 1000);
+        standIns.Waiting(_ => Task.CompletedTask, never, &result, null, "never");
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref failing) == 1 + StandInPipelines.OutOfMemoryRetries, BuildLimit));
+        Thread.Sleep(200);
+        Assert.Equal(1 + StandInPipelines.OutOfMemoryRetries, Volatile.Read(ref failing));
+        Assert.Equal((0, true), (standIns.Desktop(result, out bool pending), pending));
+
+        // Another failure is final.
+        int refused = 0;
+        Func<PendingBuild?> fails = () => new PendingBuild(() => new PipelineResult(HResult.Fail + (0 * Interlocked.Increment(ref refused)), 0), Heavy: false, "fails", _ => { }, 1000);
+        standIns.Waiting(_ => Task.CompletedTask, fails, &result, null, "fails");
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref refused) == 1, BuildLimit));
+        Thread.Sleep(200);
+        Assert.Equal(1, Volatile.Read(ref refused));
+    }
+
+    /// <summary>
     /// With the driver's shader table nearly full (issue #64: the device is removed when it cannot grow) a pipeline no
     /// list has set yet stays a stand-in, built or not; one in use goes on, and first uses go on once there is room.
     /// </summary>
@@ -354,12 +392,23 @@ public sealed unsafe class D3D12XStandInPipelineTests
         }
     }
 
-    private static StandInPipelines StandIns(TimeSpan budget, PipelineWaits? waits = null)
+    private static StandInPipelines StandIns(TimeSpan budget, PipelineWaits? waits = null, TimeSpan? retryDelay = null)
     {
         var builds = new PipelineBuildQueue(1, PipelineBuildQueue.AnyTime);
         builds.Start();
 
-        return new StandInPipelines(budget, builds, builds, new OnceLog(new LoaderLog(new StringWriter(), null, false))) { Waits = waits };
+        return new StandInPipelines(budget, builds, builds, new OnceLog(new LoaderLog(new StringWriter(), null, false))) { Waits = waits, RetryDelay = retryDelay ?? StandInPipelines.DefaultRetryDelay };
+    }
+
+    /// <summary>Out of memory at the first build, the pipeline after.</summary>
+    private static PipelineResult Recovering(ref int builds, nint pipeline)
+    {
+        if (Interlocked.Increment(ref builds) == 1)
+        {
+            return new PipelineResult(HResult.OutOfMemory, 0);
+        }
+
+        return new PipelineResult(HResult.Ok, pipeline);
     }
 
     private static void OpenLater(ManualResetEventSlim gate)
