@@ -60,6 +60,7 @@ public sealed class ParamTableTests
         Assert.Contains("o.p2_xyzw = x.param1.xyzw;", hlsl, StringComparison.Ordinal);
         Assert.Contains("float4 p4_xyzw : TEXCOORD4;", hlsl, StringComparison.Ordinal);
         Assert.Contains("o.p4_xyzw = x.param2.xyzw;", hlsl, StringComparison.Ordinal);
+
         Assert.Contains("param1lo : ATTRLO2;", hlsl, StringComparison.Ordinal);
         Assert.Contains("param2hi : ATTRHI4;", hlsl, StringComparison.Ordinal);
     }
