@@ -382,6 +382,12 @@ internal sealed record HostOptions
     /// <summary>Mirror the tables a recording's work reads again when it is submitted (on; <c>--no-mirror-at-submission</c> turns it off).</summary>
     public bool MirrorAtSubmission { get; set; } = true;
 
+    /// <summary>A ring descriptor still named by its own CPU-only heap record is not handed out again (<c>--ring-pinning</c>).</summary>
+    public bool RingPinning { get; set; }
+
+    /// <summary>Every submission mirrors the next part of the whole view heap (<c>--mirror-whole-heap</c>).</summary>
+    public bool MirrorWholeHeap { get; set; }
+
     /// <summary>Work items a recording's clamped indirect records may ask for (<c>--indirect-work-budget</c>).</summary>
     public uint IndirectWorkBudget { get; set; } = Shims.D3D12X.IndirectClamp.DefaultWorkBudget;
 

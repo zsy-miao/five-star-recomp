@@ -184,6 +184,11 @@ internal static unsafe class MemoryWaits
             return;
         }
 
+        if (waits->HasWritten(address))
+        {
+            KeptAfterOwnWrite(address, comparison, value);
+        }
+
         var activity = ListActivity.Of(list);
         int work = activity->Draws + activity->Dispatches + activity->Indirect + waits->Writes + ListSegments.Of(list)->Commands;
 
@@ -229,17 +234,15 @@ internal static unsafe class MemoryWaits
             return true;
         }
 
-        if (MemoryComparison.Holds(comparison, written, value, mask))
-        {
-            return true;
-        }
+        return MemoryComparison.Holds(comparison, written, value, mask);
+    }
 
+    private static void KeptAfterOwnWrite(ulong address, int comparison, ulong value)
+    {
         if (Interlocked.Increment(ref _ownWriteUnmet) <= DetailedEvents)
         {
-            _log?.Info($"  [memory wait] kept after the list's own write: 0x{address:x} holds 0x{written:x} once list 0x{(nint)list:x} ran so far, and the wait (op {comparison}) is for 0x{value:x}");
+            _log?.Info($"  [memory wait] kept after the list's own write to 0x{address:x}: the wait (op {comparison}) is for 0x{value:x}");
         }
-
-        return false;
     }
 
     private static void NotKept(ulong address, ulong value, int work)

@@ -762,16 +762,6 @@ internal sealed class CommandLineParser
                 return SetFrameRate();
             case "--check-view-liveness":
                 return SetViewLiveness();
-            case "--snapshot-self-check":
-                return SetSnapshotSelfCheck();
-            case "--mirror-at-submission" or "--no-mirror-at-submission":
-                _options.MirrorAtSubmission = option == "--mirror-at-submission";
-
-                return true;
-            case "--indirect-work-budget":
-                _options.IndirectWorkBudget = uint.TryParse(Next(), NumberStyles.None, CultureInfo.InvariantCulture, out uint budget) && budget >= 1 ? budget : throw new CommandLineException("--indirect-work-budget takes a count of work items from 1 to 4294967295");
-
-                return true;
             case "--d3d12-nan-scan" or "--d3d12-nan-scan-dwords" or "--trace-exposure" or "--trace-views":
                 return SetNanScan(option);
             case "--capture-dispatch" or "--capture-dispatch-dir":
@@ -809,7 +799,35 @@ internal sealed class CommandLineParser
             case "--max-driver-compiles" or "--compile-ceiling":
                 return SetCompileLimit(option);
             default:
-                return ApplyShaderTable(option) || ApplyResources(option);
+                return ApplyMirrors(option) || ApplyShaderTable(option) || ApplyResources(option);
+        }
+    }
+
+    /// <summary>The self-check, the mirrors of descriptor records and the clamp's budget.</summary>
+    private bool ApplyMirrors(string option)
+    {
+        switch (option)
+        {
+            case "--snapshot-self-check":
+                return SetSnapshotSelfCheck();
+            case "--ring-pinning":
+                _options.RingPinning = true;
+
+                return true;
+            case "--mirror-whole-heap" or "--no-mirror-whole-heap":
+                _options.MirrorWholeHeap = option == "--mirror-whole-heap";
+
+                return true;
+            case "--mirror-at-submission" or "--no-mirror-at-submission":
+                _options.MirrorAtSubmission = option == "--mirror-at-submission";
+
+                return true;
+            case "--indirect-work-budget":
+                _options.IndirectWorkBudget = uint.TryParse(Next(), NumberStyles.None, CultureInfo.InvariantCulture, out uint budget) && budget >= 1 ? budget : throw new CommandLineException("--indirect-work-budget takes a count of work items from 1 to 4294967295");
+
+                return true;
+            default:
+                return false;
         }
     }
 

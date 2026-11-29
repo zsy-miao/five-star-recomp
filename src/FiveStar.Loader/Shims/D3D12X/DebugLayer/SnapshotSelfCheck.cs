@@ -33,6 +33,11 @@ internal static unsafe class SnapshotSelfCheck
     private const int Dword2Shift = 64;
     private const int Dword3Shift = 96;
     private const uint MergedSgprs = 8;
+    private const uint PointerRecords = 256;
+    private const int DwordsPerRecord = 4;
+    private const int DwordBits = 32;
+    private const int DesktopIndexDword = 4;
+    private const int GenerationDword = 5;
 
     /// <summary>The record number of an address that is a root parameter's own, not a table record's base.</summary>
     private const uint RootAddress = uint.MaxValue;
@@ -49,6 +54,9 @@ internal static unsafe class SnapshotSelfCheck
 
     [ThreadStatic]
     private static bool t_sampled;
+
+    [ThreadStatic]
+    private static bool t_named;
 
     /// <summary>Whether the check is on.</summary>
     public static bool Enabled { get; private set; }
@@ -144,6 +152,7 @@ internal static unsafe class SnapshotSelfCheck
         }
 
         t_sampled = true;
+        t_named = IsNamed(pipeline);
         Interlocked.Increment(ref _sampled);
         var activity = ListActivity.Of(self);
         var place = new SnapshotPlace((nint)self, pipeline, ShimContext.Runtime.D3D12X.Presenter.Presents, activity->Draws + activity->Dispatches + activity->Indirect);
@@ -257,12 +266,87 @@ internal static unsafe class SnapshotSelfCheck
         Records(views, place, SnapshotCopy.TableRecords, index, reach);
         Records(views, place, SnapshotCopy.RecordsPastReach, index + reach, DescriptorWindow.MaxTableRecords - reach);
 
+        if (t_named)
+        {
+            Recycled(views, place, SnapshotCopy.RingSlotRecycled, index, Math.Min(reach, PointerRecords), ListMemoryWaits.Of((XboxObject*)place.List)->Queue);
+            Pointers(views, place, index, Math.Min(reach, PointerRecords));
+        }
+
         for (uint i = 0; i < Math.Min(reach, AddressRecords) && index + i < views.Count; i++)
         {
             if (views.TryViewBase(index + i, out ulong address))
             {
                 Address(place, address, parameter, i);
             }
+        }
+    }
+
+    /// <summary>
+    /// For a named pipeline: the records at the heap offsets its table's plain data holds. A program loads a descriptor
+    /// at an offset it read from a table (PS_DeferredPedTexturedNC_Packed: its textures, at offsets in records 86 and 89
+    /// of table 0 from the heap's start), and no bind or reach mirrors such a record.
+    /// </summary>
+    private static void Pointers(ShaderVisibleHeap views, SnapshotPlace place, uint index, uint records)
+    {
+        for (uint i = 0; i < records && index + i < views.Count; i++)
+        {
+            if (!views.TryTitleDwords(index + i, out var dwords) || views.IsBasedView(index + i))
+            {
+                continue;
+            }
+
+            for (int dword = 0; dword < DwordsPerRecord; dword++)
+            {
+                uint value = (uint)(dwords >> (dword * DwordBits));
+
+                if (value != 0 && value % DescriptorWindow.ViewRecordBytes == 0 && value / DescriptorWindow.ViewRecordBytes < views.Count)
+                {
+                    Records(views, place, SnapshotCopy.RecordsAtTablePointers, value / DescriptorWindow.ViewRecordBytes, 1);
+                    Recycled(views, place, SnapshotCopy.RingSlotRecycled, value / DescriptorWindow.ViewRecordBytes, 1, ListMemoryWaits.Of((XboxObject*)place.List)->Queue);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The records among <paramref name="count"/> from <paramref name="index"/> that name a ring descriptor of another
+    /// generation than they carry (<see cref="ShaderVisibleHeap.Recycled"/>); at the draw they are kept for the submission.
+    /// </summary>
+    private static void Recycled(ShaderVisibleHeap views, SnapshotPlace place, SnapshotCopy copy, uint index, uint count, int queue)
+    {
+        var ring = ShimContext.Runtime.D3D12X.DescriptorHeaps.ViewRing;
+        uint recycled = 0;
+        uint first = 0;
+
+        if (ring is null)
+        {
+            return;
+        }
+
+        if (copy == SnapshotCopy.RingSlotRecycled)
+        {
+            Keep(new SnapshotSample(copy, place, index, count, 0, 0, null));
+        }
+
+        for (uint i = index; i < index + count && i < views.Count; i++)
+        {
+            if (views.Recycled(i, ring))
+            {
+                first = recycled == 0 ? i : first;
+                recycled++;
+            }
+        }
+
+        if (recycled == 0)
+        {
+            return;
+        }
+
+        SnapshotFindings.Add(copy, place, recycled);
+
+        if (SnapshotFindings.Detailed(copy) && views.TryTitleDwords(first, out var dwords))
+        {
+            SnapshotFindings.Log(copy, place, queue, $"{recycled} of {count} records from heap index {index}; the first is record {first - index}: {Dwords(dwords)}, desktop dword {views.RecordDword(first, DesktopIndexDword)}, generation {views.RecordDword(first, GenerationDword)}");
         }
     }
 
@@ -362,12 +446,21 @@ internal static unsafe class SnapshotSelfCheck
 
         switch (sample.Copy)
         {
-            case SnapshotCopy.TableRecords or SnapshotCopy.RecordsPastReach or SnapshotCopy.RecordsAtConstant:
+            case SnapshotCopy.TableRecords or SnapshotCopy.RecordsPastReach or SnapshotCopy.RecordsAtConstant or SnapshotCopy.RecordsAtTablePointers:
                 var views = d3d12x.DescriptorHeaps.Views;
 
                 if (views is not null)
                 {
                     Compare(views, sample.Place, AtSubmission(sample.Copy), (uint)sample.First, sample.Count, queue);
+                }
+
+                break;
+            case SnapshotCopy.RingSlotRecycled:
+                var heap = d3d12x.DescriptorHeaps.Views;
+
+                if (heap is not null)
+                {
+                    Recycled(heap, sample.Place, SnapshotCopy.RingSlotRecycledAtSubmission, (uint)sample.First, sample.Count, queue);
                 }
 
                 break;
@@ -428,6 +521,7 @@ internal static unsafe class SnapshotSelfCheck
         {
             SnapshotCopy.TableRecords => SnapshotCopy.TableRecordsAtSubmission,
             SnapshotCopy.RecordsPastReach => SnapshotCopy.RecordsPastReachAtSubmission,
+            SnapshotCopy.RecordsAtTablePointers => SnapshotCopy.RecordsAtTablePointersAtSubmission,
             _ => SnapshotCopy.RecordsAtConstantAtSubmission,
         };
     }
