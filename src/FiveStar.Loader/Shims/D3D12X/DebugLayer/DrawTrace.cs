@@ -773,8 +773,9 @@ internal sealed unsafe class DrawTrace
 
     /// <summary>
     /// An ExecuteIndirect whose pipeline matches <see cref="PipelineFilter"/> in the frame after a captured present: its
-    /// first argument records, the count's source, targets and the bindings, as a traced draw; its targets are read back
-    /// right after it (<see cref="AfterIndirect"/>), so one mesh pass shows whether it wrote anything.
+    /// first argument records, the count's source, targets and the bindings, as a traced draw; with
+    /// <see cref="ProbeTraced"/> its targets are read back right after it (<see cref="AfterIndirect"/>), so one mesh pass
+    /// shows whether it wrote anything.
     /// </summary>
     public void Indirect(XboxObject* list, uint maxCount, ulong argumentAddress, uint stride, bool counted, bool compute = false)
     {
@@ -810,6 +811,14 @@ internal sealed unsafe class DrawTrace
         AppendWindowRecords(text, CommandListBindings.Of(list), compute);
 
         Write(text);
+
+        // Reading a traced ExecuteIndirect's targets back inside the list hung the GPU on a mesh pass (w513, the
+        // terrain's PS_TexturedDeferred): the readback, its query and the record probes come with --d3d12-probe-traced only.
+        if (!ProbeTraced)
+        {
+            return;
+        }
+
         _indirectProbes[(nint)list] = 0;
 
         if (!compute)
@@ -817,10 +826,7 @@ internal sealed unsafe class DrawTrace
             _queries.Begin(_d3d12.Objects.DesktopDevice, list->Inner, (nint)list, $"indirect on list 0x{(nint)list:x} {Label(rectangles->Pipeline)}");
         }
 
-        if (ProbeTraced)
-        {
-            ProbeRecords(list, state, compute);
-        }
+        ProbeRecords(list, state, compute);
     }
 
     /// <summary>
