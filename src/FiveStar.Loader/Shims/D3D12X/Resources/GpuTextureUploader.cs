@@ -35,6 +35,16 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
     /// <summary>ID3D12CommandQueue::Wait (d3d12.h).</summary>
     private const int QueueWaitSlot = 15;
 
+    /// <summary>ID3D12GraphicsCommandList: Dispatch, SetPipelineState, SetComputeRootSignature, SetComputeRoot32BitConstants, SetComputeRootShaderResourceView, SetComputeRootUnorderedAccessView (d3d12.h).</summary>
+    private const int DispatchSlot = 14;
+    private const int SetPipelineStateSlot = 25;
+    private const int SetComputeRootSignatureSlot = 29;
+    private const int SetComputeConstantsSlot = 35;
+    private const int SetComputeShaderResourceSlot = 39;
+    private const int SetComputeUnorderedAccessSlot = 41;
+
+    private const ulong DwordBytes = 4;
+
     /// <summary>Subresources one upload handles: 15 mips times the array slices XG lays out (docs/xg.md).</summary>
     private const int MaxSubresources = XgLimits.MaxMips * 64;
 
@@ -112,7 +122,71 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
             return false;
         }
 
-        return Finish(fill);
+        return Uploaded(texture, Finish(fill));
+    }
+
+    /// <summary>
+    /// Fills <paramref name="texture"/> (one subresource) on the GPU straight from game memory: the detile program reads
+    /// each of <paramref name="runs"/> where the address map has it and writes the slot's scratch buffer in video memory
+    /// at the copy footprint, which is then copied into the texture, on the same queue and fence as the uploads from the
+    /// CPU. The slot holds a reference on each run's buffer until the copy is done. False when it cannot (the caller
+    /// fills from the CPU then).
+    /// </summary>
+    public bool UploadDetiled(nint device, GpuTexture texture, List<DetileRun> runs, in GpuDetileShape shape)
+    {
+        _failure = null;
+
+        if (!GpuDetileProgram.Ready(device, out nint root, out nint pipeline))
+        {
+            _failure = "no GPU detile program";
+
+            return false;
+        }
+
+        var layout = _layout ??= new Footprints();
+        Fill? fill;
+
+        try
+        {
+            fill = Prepare(device, texture, layout, onGpu: true);
+        }
+        catch (Exception exception) when (Expected(exception))
+        {
+            _failure = exception.Message;
+
+            return false;
+        }
+
+        if (fill is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            RecordDetile(fill, texture.State, runs, shape, layout, (root, pipeline));
+            fill.Slot.List.Close();
+        }
+        catch (Exception exception) when (Expected(exception))
+        {
+            _failure = exception.Message;
+            Abandon(fill);
+
+            return false;
+        }
+
+        return Uploaded(texture, Finish(fill));
+    }
+
+    /// <summary>Counts a submitted fill on the texture (<see cref="GpuTexture.Uploads"/>); passes <paramref name="submitted"/> on.</summary>
+    private static bool Uploaded(GpuTexture texture, bool submitted)
+    {
+        if (submitted)
+        {
+            Interlocked.Increment(ref texture.Uploads);
+        }
+
+        return submitted;
     }
 
     /// <summary>The exceptions a fill reports as its failure instead of letting them reach the game's thread.</summary>
@@ -191,7 +265,7 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
     /// as the slot is busy and no other fill takes it. With the wait under the lock every fill queued behind one slot's
     /// GPU copy, and w125's game thread spent a tenth of its samples waiting for the lock.
     /// </summary>
-    private Fill? Prepare(nint device, GpuTexture texture, Footprints layout)
+    private Fill? Prepare(nint device, GpuTexture texture, Footprints layout, bool onGpu = false)
     {
         if (!Opened(device))
         {
@@ -214,18 +288,24 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
             throw;
         }
 
-        if (count == 0)
+        // On the GPU: one subresource, into a scratch buffer of whole rows.
+        if (count == 0 || (onGpu && count != 1))
         {
             resource.Dispose();
 
             return null;
         }
 
-        return Reserved(resource, count, total);
+        if (onGpu)
+        {
+            total = (ulong)layout.Placed[0].Footprint.RowPitch * layout.Rows[0];
+        }
+
+        return Reserved(resource, count, total, onGpu);
     }
 
     /// <summary>A busy slot for the fill of <paramref name="resource"/>, ready for its copies; null when the uploader is disposed.</summary>
-    private Fill? Reserved(ID3D12Resource resource, int count, ulong total)
+    private Fill? Reserved(ID3D12Resource resource, int count, ulong total, bool onGpu)
     {
         var (index, slot, created) = Reserve();
 
@@ -238,7 +318,7 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
 
         try
         {
-            Ready(slot, created, total);
+            Ready(slot, created, total, onGpu);
         }
         catch
         {
@@ -270,8 +350,11 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
         }
     }
 
-    /// <summary>Outside the lock: the busy slot's previous copy finished, its texture let go, its list open and its upload buffer of <paramref name="total"/> bytes.</summary>
-    private void Ready(UploadSlot slot, bool created, ulong total)
+    /// <summary>
+    /// Outside the lock: the busy slot's previous copy finished, its texture let go, its list open and its upload buffer
+    /// (or, <paramref name="onGpu"/>, its scratch buffer) of <paramref name="total"/> bytes.
+    /// </summary>
+    private void Ready(UploadSlot slot, bool created, ulong total, bool onGpu)
     {
         if (!created)
         {
@@ -283,7 +366,30 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
             slot.List.Reset(slot.Allocator, null);
         }
 
-        EnsureStaging(slot, total);
+        if (onGpu)
+        {
+            EnsureScratch(slot, total);
+        }
+        else
+        {
+            EnsureStaging(slot, total);
+        }
+    }
+
+    /// <summary>The slot's scratch buffer in video memory, grown to <paramref name="size"/> bytes (the GPU detile's rows).</summary>
+    private void EnsureScratch(UploadSlot slot, ulong size)
+    {
+        if (size <= slot.ScratchSize)
+        {
+            return;
+        }
+
+        slot.Scratch?.Dispose();
+        slot.Scratch = null;
+        slot.ScratchSize = 0;
+        var description = Vortice.Direct3D12.ResourceDescription.Buffer(size, ResourceFlags.AllowUnorderedAccess);
+        slot.Scratch = _device!.CreateCommittedResource(new HeapProperties(HeapType.Default), HeapFlags.None, description, ResourceStates.Common);
+        slot.ScratchSize = size;
     }
 
     /// <summary>Under the lock: a reserved slot no fill used goes back, or is dropped for a new one.</summary>
@@ -604,6 +710,72 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
         }
     }
 
+    /// <summary>
+    /// The GPU detile of <paramref name="fill"/>'s one subresource: the scratch buffer into unordered access, a dispatch
+    /// per piece of a run (up to <see cref="GpuDetileProgram.MaxGroups"/> groups), then the copy of the scratch's rows
+    /// into the texture between transitions as <see cref="Record"/> makes them, and the scratch back to COMMON.
+    /// </summary>
+    private static void RecordDetile(Fill fill, int state, List<DetileRun> runs, in GpuDetileShape shape, Footprints layout, (nint Root, nint Pipeline) program)
+    {
+        var slot = fill.Slot;
+        var list = slot.List;
+        var scratch = slot.Scratch!;
+        nint native = list.NativePointer;
+        list.ResourceBarrierTransition(scratch, ResourceStates.Common, ResourceStates.UnorderedAccess);
+        ((delegate* unmanaged<nint, nint, void>)Native.ComObject.Slot(native, SetComputeRootSignatureSlot))(native, program.Root);
+
+        ((delegate* unmanaged<nint, nint, void>)Native.ComObject.Slot(native, SetPipelineStateSlot))(native, program.Pipeline);
+        ((delegate* unmanaged<nint, uint, ulong, void>)Native.ComObject.Slot(native, SetComputeUnorderedAccessSlot))(native, GpuDetileProgram.ScratchParameter, scratch.GPUVirtualAddress);
+        uint* constants = stackalloc uint[(int)GpuDetileProgram.Constants];
+        shape.Write(constants, layout.Placed[0].Footprint.RowPitch);
+
+        foreach (var run in runs)
+        {
+            Marshal.AddRef(run.Buffer);
+            slot.Sources.Add(run.Buffer);
+            DispatchRun(native, run, constants);
+        }
+
+        list.ResourceBarrierTransition(scratch, ResourceStates.UnorderedAccess, ResourceStates.CopySource);
+        var resting = (ResourceStates)state;
+        bool transition = state != CopyDestState;
+
+        if (transition)
+        {
+            list.ResourceBarrierTransition(fill.Resource, resting, ResourceStates.CopyDest);
+        }
+
+        list.CopyTextureRegion(new TextureCopyLocation(fill.Resource, 0), 0, 0, 0, new TextureCopyLocation(scratch, layout.Placed[0]), null);
+
+        if (transition)
+        {
+            list.ResourceBarrierTransition(fill.Resource, ResourceStates.CopyDest, resting);
+        }
+
+        list.ResourceBarrierTransition(scratch, ResourceStates.CopySource, ResourceStates.Common);
+    }
+
+    /// <summary>The dispatches of one run, in pieces of at most <see cref="GpuDetileProgram.MaxGroups"/> groups.</summary>
+    private static void DispatchRun(nint list, DetileRun run, uint* constants)
+    {
+        ulong address = Binding.DesktopCalls.GpuAddress(run.Buffer) + run.Offset;
+        ulong dwords = run.Bytes / DwordBytes;
+        ulong pieceDwords = (ulong)GpuDetileProgram.MaxGroups * GpuDetileProgram.GroupThreads;
+        var view = (delegate* unmanaged<nint, uint, ulong, void>)Native.ComObject.Slot(list, SetComputeShaderResourceSlot);
+        var set = (delegate* unmanaged<nint, uint, uint, uint*, uint, void>)Native.ComObject.Slot(list, SetComputeConstantsSlot);
+        var dispatch = (delegate* unmanaged<nint, uint, uint, uint, void>)Native.ComObject.Slot(list, DispatchSlot);
+
+        for (ulong done = 0; done < dwords; done += pieceDwords)
+        {
+            uint piece = (uint)Math.Min(pieceDwords, dwords - done);
+            constants[GpuDetileProgram.StartConstant] = (uint)(run.Start + (done * DwordBytes));
+            constants[GpuDetileProgram.DwordsConstant] = piece;
+            view(list, GpuDetileProgram.RunParameter, address + (done * DwordBytes));
+            set(list, GpuDetileProgram.ConstantsParameter, GpuDetileProgram.Constants, constants, 0);
+            dispatch(list, (piece + GpuDetileProgram.GroupThreads - 1) / GpuDetileProgram.GroupThreads, 1, 1);
+        }
+    }
+
     /// <summary>One upload's list, allocator and upload buffer, the texture its copy writes, and the fence value it signals.</summary>
     private sealed class UploadSlot : IDisposable
     {
@@ -637,11 +809,26 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
         /// <summary>The texture the last upload wrote, referenced until its copy finished.</summary>
         public ID3D12Resource? Target { get; set; }
 
-        /// <summary>After the slot's upload finished: lets its texture go.</summary>
+        /// <summary>The scratch buffer in video memory a GPU detile writes; null before the first.</summary>
+        public ID3D12Resource? Scratch { get; set; }
+
+        public ulong ScratchSize { get; set; }
+
+        /// <summary>The game-memory buffers the last GPU detile read, one reference each until its copy finished.</summary>
+        public List<nint> Sources { get; } = [];
+
+        /// <summary>After the slot's upload finished: lets its texture and the buffers it read go.</summary>
         public void Finish()
         {
             Target?.Dispose();
             Target = null;
+
+            foreach (nint source in Sources)
+            {
+                Native.ComObject.Release(source);
+            }
+
+            Sources.Clear();
         }
 
         public void Dispose()
@@ -650,6 +837,7 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
             List.Dispose();
             Allocator.Dispose();
             Staging?.Dispose();
+            Scratch?.Dispose();
             Completed.Dispose();
         }
     }

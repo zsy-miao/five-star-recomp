@@ -525,6 +525,9 @@ internal sealed record HostOptions
     /// <summary>Read-only textures over XMem pages are converted once and refreshed only at reported or guarded writes (on by default; <c>--no-texture-convert-once</c> turns it off).</summary>
     public bool TextureConvertOnce { get; set; } = true;
 
+    /// <summary>CPU-mapped textures that change every frame are detiled on the GPU from game memory (on by default; <c>--no-gpu-detile</c> turns it off).</summary>
+    public bool GpuDetile { get; set; } = true;
+
     /// <summary>Write-combined graphics memory the game commits lives in GPU upload heaps at its address (<c>--bar-graphics-memory</c>).</summary>
     public bool BarGraphicsMemory { get; set; }
 

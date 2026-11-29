@@ -1044,6 +1044,10 @@ internal sealed class CommandLineParser
                 _options.TextureConvertOnce = false;
 
                 return true;
+            case "--no-gpu-detile":
+                _options.GpuDetile = false;
+
+                return true;
             case "--bar-graphics-memory":
                 _options.BarGraphicsMemory = true;
 

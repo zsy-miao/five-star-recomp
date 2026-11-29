@@ -265,6 +265,8 @@ internal static class HostUsage
                                  they are converted when made and when their memory is written (DirectStorage, page
                                  maps, CPU writes caught by write guards), and a sampled self-check makes a texture
                                  whose bytes changed unseen polled
+          --no-gpu-detile        CPU-mapped textures that change every frame (video planes) are read, detiled and
+                                 uploaded by the CPU again; by default the GPU detiles them from game memory
           --texture-state-dump <file>@<present>  every texture's state (converted, or why polled) at that present
           --bar-graphics-memory  graphics memory the game commits write-combined (its 2.2 GiB graphics heap) lives in
                                  video memory the CPU writes through the resizable BAR, mapped at the game's address

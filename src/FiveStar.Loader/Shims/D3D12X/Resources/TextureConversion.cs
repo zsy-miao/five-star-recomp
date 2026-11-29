@@ -10,12 +10,13 @@ namespace FiveStar.Loader.Shims.D3D12X.Resources;
 
 /// <summary>
 /// Convert-once (on by default, <c>--no-texture-convert-once</c> turns it off): a read-only texture over XMem pages is
-/// converted from the game's bytes when it is made and again only when its memory is written, instead of being read and hashed at every view (about 1.5 to 2.6 GB
-/// a 30 s window while the world loads, w481). The writes it is told of: DirectStorage requests (at every address
-/// their frames are mapped at, <see cref="XMemPhysicalMemory.ReportEveryMapping"/>), pages mapped under it, and CPU
-/// writes, caught by write guards on its pages (<see cref="WriteGuards"/>: armed before each read of its bytes, so a
-/// later write always faults). Anything it cannot follow makes the texture polled, the old path, with the reason
-/// (<see cref="TextureFillReason"/>): memory outside XMem pages, a CPU mapping, a page that could not be guarded, a GPU
+/// converted from the game's bytes when it is made and again only when its memory is written, instead of being read
+/// and hashed at every view (about 1.5 to 2.6 GB a 30 s window while the world loads, w481). The writes it is told
+/// of: DirectStorage requests (at every address their frames are mapped at,
+/// <see cref="XMemPhysicalMemory.ReportEveryMapping"/>), pages mapped under it, and CPU writes, caught by write guards
+/// on its pages (<see cref="WriteGuards"/>: armed before each read of its bytes, so a later write always faults).
+/// Anything it cannot follow makes the texture polled, the old path, with the reason (<see cref="TextureFillReason"/>):
+/// memory outside XMem pages, a CPU mapping, a page that could not be guarded, a GPU
 /// write the lists name, or the self-check (a sample of converted textures read again in the background) finding new
 /// bytes twice with nothing reported. This class decides every change of state and logs each with its reason.
 /// </summary>

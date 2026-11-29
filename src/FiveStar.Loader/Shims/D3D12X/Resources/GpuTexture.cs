@@ -95,6 +95,15 @@ internal sealed class GpuTexture
     /// <summary>The present it was last uploaded at by a partial refresh (<see cref="TextureRefreshCauses"/>); long.MinValue for none.</summary>
     public long UploadedFrame = long.MinValue;
 
+    /// <summary>Fills submitted for it, from the CPU or detiled on the GPU (<see cref="GpuTextureUploader"/>).</summary>
+    public int Uploads;
+
+    /// <summary>The frame checks in a row that found its bytes changed and uploaded them (<see cref="GpuDetiles"/>).</summary>
+    public int ChangedChecks;
+
+    /// <summary>The frame checks since it became a stream detiled on the GPU (<see cref="GpuDetiles"/>).</summary>
+    public long StreamFrames;
+
     /// <summary>Notes why its pages were marked.</summary>
     public void MarkCause(int cause)
     {

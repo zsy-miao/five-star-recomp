@@ -252,6 +252,8 @@ internal static class HostComposition
         Memory.CensusGuards.Enabled = options.MemoryCensus is not null && options.MemoryCensusGuards > 0 && !options.TextureConvertOnce;
         Memory.CensusGuards.Stride = Math.Max(1, options.MemoryCensusGuards);
         Shims.D3D12X.Resources.GpuTextures.StateDump = options.TextureStateDump;
+
+        Shims.D3D12X.Resources.GpuDetiles.Enabled = options.GpuDetile;
         Shims.D3D12X.BarHeapMemory.Enabled = options.BarGraphicsMemory;
     }
 
