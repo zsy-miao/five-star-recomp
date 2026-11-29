@@ -1000,10 +1000,6 @@ internal sealed class CommandLineParser
 
                 return true;
 
-            case "--typeless-depth":
-                _options.TypelessDepth = true;
-
-                return true;
             case "--gc-sustained":
                 _options.SustainedGc = true;
 

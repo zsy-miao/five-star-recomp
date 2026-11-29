@@ -64,7 +64,6 @@ internal sealed unsafe class AddressShaderViews
         if (texture is not null)
         {
             desktop.Format = ViewFormats.ForView(texture.DesktopFormat, viewFormat);
-            NoteDepth(texture);
             desktop.ComponentMapping = TargetFormats.ComponentMapping(viewFormat, desktop.ComponentMapping);
             target = texture.Desktop;
 
@@ -223,15 +222,6 @@ internal sealed unsafe class AddressShaderViews
         }
 
         return "holds the console address: programs read through the address map";
-    }
-
-    /// <summary>--typeless-depth: a depth texture in its typeless family reads its depth plane where the typed one read nothing.</summary>
-    private void NoteDepth(GpuTexture texture)
-    {
-        if (DepthFormats.TypelessDepth && texture.Console.Format != texture.DesktopFormat && DepthFormats.TypelessResource(texture.Console.Format) == texture.DesktopFormat)
-        {
-            _textures.Counters.Add(GpuResourceEvent.ViewDepthResolved);
-        }
     }
 
     /// <summary>

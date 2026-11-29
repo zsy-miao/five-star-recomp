@@ -166,7 +166,6 @@ internal static class HostUsage
                                  wrote it) instead of a clamp pass before each; mesh programs take a 4-byte payload
           --no-clamp-enhanced-barriers  three legacy transitions per ExecuteIndirect on the indirect-argument scratch
                                  instead of enhanced barriers (one per clamp, the default where the device has them)
-          --typeless-depth       depth textures in a typed depth format made typeless, so the game's shader views read them
           --no-gpu-timeout       the game's command queues without the GPU timeout: long work stalls instead of removing the device
           --d3dkmt-watch         log failing graphics kernel calls (D3DKMT), MarkDeviceAsError and device states: who removes the device
           --driver-background-work  leave the driver's background shader recompiles on (off by default: their results fill its shader tables;

@@ -192,9 +192,8 @@ internal static unsafe class DepthViewDescriptions
     }
 
     /// <summary>
-    /// Whether <paramref name="resource"/> is a single-sampled typeless depth texture: R32G8X24_TYPELESS (a console depth
-    /// format), or with <c>--typeless-depth</c> any typeless depth family (<see cref="DepthFormats.TypelessResource"/>);
-    /// with the typed depth format a whole view takes and the SRV format of its depth plane.
+    /// Whether <paramref name="resource"/> is a single-sampled R32G8X24_TYPELESS texture (the desktop form of the console
+    /// depth formats), with the typed depth format a whole view takes and the SRV format of its depth plane.
     /// </summary>
     [HotPath]
     private static bool IsDepthFamily(nint resource, out ResourceDescription desc, out int typed, out int shaderView)
@@ -211,9 +210,14 @@ internal static unsafe class DepthViewDescriptions
         _ = ((delegate* unmanaged<nint, ResourceDescription*, ResourceDescription*>)ComObject.Slot(resource, GetDescSlot))(resource, &read);
         desc = read;
 
-        bool family = read.Format == DepthFormats.R32G8X24Typeless || DepthFormats.TypelessDepth;
+        if (read.Format != DepthFormats.R32G8X24Typeless || read.SampleCount > 1)
+        {
+            return false;
+        }
 
-        return family && read.SampleCount <= 1 && DepthFormats.TryTypelessFamily(read.Format, out typed, out shaderView);
+        (typed, shaderView) = (DepthFormats.D32S8, DepthFormats.R32X8X24);
+
+        return true;
     }
 
     /// <summary>The DSV dimension of a whole 2D texture: an array when it has more than one slice.</summary>

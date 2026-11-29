@@ -105,9 +105,6 @@ internal enum GpuResourceEvent
     /// <summary>A null slot-70 view: no texture at the address and none could be made from its memory.</summary>
     ViewNullNoTexture,
 
-    /// <summary>A slot-70 view of a typeless depth texture (<c>--typeless-depth</c>) that would have been null.</summary>
-    ViewDepthResolved,
-
     /// <summary>A slot-70 buffer view past its desktop buffer's end, written with the elements it holds.</summary>
     ViewBufferClamped,
 
