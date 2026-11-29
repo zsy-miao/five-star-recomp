@@ -19,8 +19,6 @@ internal sealed class NativeBoundary
         _log = log;
     }
 
-    public bool TraceEnabled => _log.DetailEnabled;
-
     /// <summary>Logs the exception of <paramref name="api"/> and returns E_FAIL.</summary>
     public int Failed(string api, Exception exception)
     {

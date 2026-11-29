@@ -8,20 +8,16 @@ namespace FiveStar.Loader.Shims.Gdk;
 
 /// <summary>
 /// XLauncher.h and XLaunchRestartOnCrash: a web address opens in the PC's browser; any other URI (Xbox app and store
-/// protocols) is logged and dropped. Crash restarts are recorded, not acted on; launching another game is logged only.
+/// protocols) is logged and dropped. Crash restarts are logged, not acted on; launching another game is logged only.
 /// </summary>
 internal sealed class LauncherService
 {
     private readonly NativeBoundary _boundary;
-    private string? _restartArguments;
 
     public LauncherService(NativeBoundary boundary)
     {
         _boundary = boundary;
     }
-
-    /// <summary>The arguments of the last XLaunchRestartOnCrash, or null.</summary>
-    public string? RestartArguments => Volatile.Read(ref _restartArguments);
 
     public int LaunchUri(string? text)
     {
@@ -45,8 +41,7 @@ internal sealed class LauncherService
 
     public int RestartOnCrash(string? arguments)
     {
-        Volatile.Write(ref _restartArguments, arguments ?? string.Empty);
-        _boundary.Info($"XLaunchRestartOnCrash(\"{arguments}\") recorded; the loader does not restart the game");
+        _boundary.Info($"XLaunchRestartOnCrash(\"{arguments}\"): the loader does not restart the game");
 
         return HResult.Ok;
     }

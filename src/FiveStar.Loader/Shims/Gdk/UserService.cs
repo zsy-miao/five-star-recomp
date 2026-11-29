@@ -61,8 +61,6 @@ internal sealed unsafe class UserService
         _user = (nint)NativeMemory.AllocZeroed(HandleSize);
     }
 
-    public int RefCount => Volatile.Read(ref _refs);
-
     /// <summary>The device the player's controller is: the GameInput id of the first XInput gamepad.</summary>
     public static ReadOnlySpan<byte> ControllerId => DeviceInfoWriter.DeviceId(InputDeviceCatalog.GamepadName(0));
 

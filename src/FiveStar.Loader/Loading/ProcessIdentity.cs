@@ -23,8 +23,6 @@ internal sealed unsafe class ProcessIdentity
 
     public bool PebPatched { get; private set; }
 
-    public nint PebImageBase => *(nint*)(ProcessEnvironmentBlock.Address() + ProcessEnvironmentBlock.ImageBaseAddressOffset);
-
     /// <summary>Points PEB.ImageBaseAddress at <paramref name="imageBase"/>.</summary>
     public void PatchPeb(nint imageBase)
     {

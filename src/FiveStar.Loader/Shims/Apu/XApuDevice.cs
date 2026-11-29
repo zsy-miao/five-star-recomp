@@ -37,9 +37,6 @@ internal sealed unsafe class XApuDevice : IDisposable
         _log = log;
     }
 
-    /// <summary>The shared memory of the connection, 0 before XApuConnect.</summary>
-    public nint SharedMemory => _memory;
-
     /// <summary>HRESULT XApuConnect(const void* config, void** sharedMemory, XAPU_HANDLE* handle); the config is not read.</summary>
     public int Connect(nint* sharedMemory, nint* handle)
     {

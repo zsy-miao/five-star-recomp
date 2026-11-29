@@ -16,9 +16,6 @@ internal static class UnmanagedGuard
     private static readonly ConcurrentDictionary<string, long> Counts = new(StringComparer.Ordinal);
     private static Action<string>? _log;
 
-    /// <summary>Exceptions caught so far, over every entry point.</summary>
-    public static long Total => Counts.Values.Sum();
-
     /// <summary>Where reports go; until set, to the standard error stream.</summary>
     public static void LogTo(Action<string> log)
     {

@@ -101,12 +101,6 @@ internal static unsafe class WarmMemoryGuard
         return CommitHeadroom(Status());
     }
 
-    /// <summary>The commit available now plus the page files' remaining growth.</summary>
-    public static ulong CommitAvailable()
-    {
-        return AvailableCommit();
-    }
-
     /// <summary>
     /// The system commit available now (the commit limit less the charge, GlobalMemoryStatusEx's ullAvailPageFile),
     /// without the page files' possible growth: boot w35's device was removed at 77.4 of 79.4 GB committed, a driver

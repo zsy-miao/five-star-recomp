@@ -41,8 +41,6 @@ internal sealed unsafe class StoreService
         _packages = packages;
     }
 
-    public int OpenProductQueries => _productQueries.Count;
-
     public int CreateContext(nint* context)
     {
         if (context == null)

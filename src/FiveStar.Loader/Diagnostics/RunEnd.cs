@@ -28,9 +28,6 @@ internal static class RunEnd
     /// <summary>Where the ending line goes.</summary>
     public static LoaderLog? Log { get; set; }
 
-    /// <summary>Set once the boot should end.</summary>
-    public static WaitHandle Requested => Signal.WaitHandle;
-
     /// <summary>Whether the boot should end now.</summary>
     public static bool IsRequested => Signal.IsSet;
 
