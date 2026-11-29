@@ -340,6 +340,38 @@ Texture memory: of 32,465 guarded blocks holding textures, the game's CPU wrote 
 textures with no reported write; all but one had been written by DirectStorage (a frame mapped at several addresses was
 reported at its last one only, since fixed for `--texture-convert-once`).
 
+### Classes and homes (boot whm5)
+
+Load and 70 s at the first prompt, guards on one page in 16, convert-once off (it shares the guards), MiB of blocks
+with a count. XMemAlloc is asked for memory types 0 and 7 only (22 calls, 95 MiB), so every graphics class is
+declared through XMemVirtualAlloc's protection:
+
+| Class the game declared | Protect | MiB | Idle | CPU to GPU | GPU only | CPU reads | Reads unknown | GPU-written | Under textures |
+|---|---|---|---|---|---|---|---|---|---|
+| streaming pages at their second mapping, cached | 0x4 | 10,049 | 204 | 37 | 2,428 | 703 | 6,678 | 12 | 8,477 |
+| the pool's first mapping, cached, GPU read-write | 0x2004 | 6,336 | 6,236 | 10 | 72 | 18 | 0 | 100 | 0 |
+| commits, cached coherent, GPU read-write | 0x22004 | 2,331 | 805 | 0 | 0 | 0 | 1,526 | 9 | 4 |
+| the graphics heap: commit, write-combined, GPU read-write | 0x2404 | 2,199 | 0 | 2,199 | 0 | 0 | 0 | 272 | 563 |
+| pages, write-combined, GPU read-write | 0x2404 | 1,664 | 64 | 2 | 1,598 | 0 | 0 | 455 | 1,145 |
+| pages, write-combined, GPU read-only | 0x8404 | 27 | 0 | 12 | 0 | 15 | 0 | 27 | 0 |
+| other commits and pages, cached | 0x2004, 0x4, 0x1004 | 80 | 30 | 0 | 0 | 4 | 46 | 0 | 37 |
+
+| Home (`CensusHomes`) | MiB | GPU-written | CPU read seen | Reads unknown |
+|---|---|---|---|---|
+| Video memory behind the BAR (declared write-combined) | 3,826 | 754 | 16 | 0 |
+| Video memory alone (only the GPU touched it while guarded) | 797 | 78 | 0 | 0 |
+| System memory in place | 2,448 | 36 | 282 | 2,145 |
+| Texture bytes (a desktop texture holds the copy the GPU reads) | 8,518 | 6 | 442 | 6,347 |
+
+What the unknown reads are (8,492 MiB): 6,678 MiB of streaming pages no guard reached, 6,306 of them under textures
+and 2,868 written by DirectStorage and nothing else; the game maps and unmaps these pages faster than a guard comes
+round (614,114 remaps over 160,786 blocks), and their home does not depend on the answer, since a texture's bytes
+are copied. 1,526 MiB are the coherent heaps, which take no guard once imported and which the game declared
+CPU-cached. 243 MiB lie outside every followed range and 46 MiB in small commits. Where guards did reach, the game's
+CPU reads streaming pages (703 MiB, 139,513 hits) and even the write-combined GPU read-only piece (15 of its 27 MiB),
+so neither can go to video memory alone. 754 of the 3,826 MiB that would live behind the BAR are written by the GPU
+(copies, bottom-of-pipe writes, unordered-access views named at record time).
+
 ## Homes by attribute
 
 Every block has one home, its only copy, so a wrong home costs speed and never correctness. Homes are chosen when the
