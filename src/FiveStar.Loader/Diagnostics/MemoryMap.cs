@@ -238,7 +238,8 @@ internal sealed class MemoryMap
         return $" [{hint}]";
     }
 
-    private static string Gigabytes(long bytes)
+    /// <summary><paramref name="bytes"/> as gigabytes with two decimals.</summary>
+    internal static string Gigabytes(long bytes)
     {
         return string.Create(CultureInfo.InvariantCulture, $"{bytes / BytesPerGigabyte:F2} GB");
     }

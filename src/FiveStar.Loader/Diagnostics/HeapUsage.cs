@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Five Star Recomp contributors.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-using System.Globalization;
 using FiveStar.Loader.Native;
 
 namespace FiveStar.Loader.Diagnostics;
@@ -9,8 +8,6 @@ namespace FiveStar.Loader.Diagnostics;
 /// <summary>The process heaps (GetProcessHeaps) and what each commits and holds allocated (HeapSummary).</summary>
 internal static unsafe class HeapUsage
 {
-    private const double BytesPerGigabyte = 1L << 30;
-
     public static nint[] Handles(int max)
     {
         var heaps = new nint[max];
@@ -43,13 +40,8 @@ internal static unsafe class HeapUsage
         var largest = summaries
             .OrderByDescending(s => s.Committed)
             .Take(top)
-            .Select(s => $"0x{s.Heap:x} {Gigabytes(s.Committed)} ({Gigabytes(s.Allocated)} allocated)");
+            .Select(s => $"0x{s.Heap:x} {MemoryMap.Gigabytes(s.Committed)} ({MemoryMap.Gigabytes(s.Allocated)} allocated)");
 
-        return $"{summaries.Count} heaps commit {Gigabytes(summaries.Sum(s => s.Committed))} ({Gigabytes(summaries.Sum(s => s.Allocated))} allocated); largest {string.Join(", ", largest)}";
-    }
-
-    private static string Gigabytes(long bytes)
-    {
-        return string.Create(CultureInfo.InvariantCulture, $"{bytes / BytesPerGigabyte:F2} GB");
+        return $"{summaries.Count} heaps commit {MemoryMap.Gigabytes(summaries.Sum(s => s.Committed))} ({MemoryMap.Gigabytes(summaries.Sum(s => s.Allocated))} allocated); largest {string.Join(", ", largest)}";
     }
 }
