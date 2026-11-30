@@ -66,6 +66,12 @@ internal static partial class ValueRules
             return Shift(state.Get(shift.Groups["a"].Value), shift.Groups["op"].Value, (int)(Constant(shift.Groups["b"].Value, state)!.Value & ShiftMask));
         }
 
+        return Composite(text, state, threads) ?? Generic(text, state);
+    }
+
+    /// <summary>A bitwise operation of two names or a choice of two by a lane condition; null for any other expression.</summary>
+    private static ValueFact? Composite(string text, WindowState state, int threads)
+    {
         var bitwise = BitwisePattern().Match(text);
 
         if (bitwise.Success)
@@ -73,7 +79,34 @@ internal static partial class ValueRules
             return Bitwise(bitwise.Groups["a"].Value, bitwise.Groups["op"].Value, bitwise.Groups["b"].Value, state);
         }
 
-        return Generic(text, state);
+        var choice = ChoicePattern().Match(text);
+
+        if (choice.Success && !ActiveLaneFacts.Disabled)
+        {
+            return Choice(choice.Groups["c"].Value, choice.Groups["a"].Value, choice.Groups["b"].Value, state, threads);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// <c>(c ? a : b)</c>: the console's where the condition and both values are, and equal on the (active) lanes where
+    /// they are, with the condition read as a lane mask (<c>lane_bit</c> of a ballot is this lane's console bit).
+    /// </summary>
+    private static ValueFact Choice(string condition, string first, string second, WindowState state, int threads)
+    {
+        var c = Condition(condition, state);
+        var a = Evaluate(first, state, threads);
+        var b = Evaluate(second, state, threads);
+        var generic = Generic($"({condition} ? {first} : {second})", state);
+
+        return generic with
+        {
+            Exact = generic.Exact | (c.Exact & a.Exact & b.Exact),
+            Held = generic.Held | (c.Held & a.Held & b.Held),
+            Uniform = generic.Uniform | (c.Uniform & a.Uniform & b.Uniform),
+            AllUniform = generic.AllUniform | (c.AllUniform & a.AllUniform & b.AllUniform),
+        };
     }
 
     /// <summary>Exact when everything read is exact and no function depends on the hardware wave.</summary>
@@ -154,7 +187,11 @@ internal static partial class ValueRules
 
         if (bit.Success && Operand(bit.Groups["lo"].Value, state).HasOwnBits && Operand(bit.Groups["hi"].Value, state).HasOwnBits)
         {
-            return ValueFact.ExactValue;
+            // A ballot of a mask that is a uniform value (on the active lanes, for active and U) reads back equal there.
+            var kind = LaneBitKind(text, state);
+            var onActive = !ActiveLaneFacts.Disabled && kind is MaskKind.Uniform or MaskKind.ActiveAnd or MaskKind.NotActiveAnd;
+
+            return ValueFact.ExactValue with { Uniform = Bits(onActive), AllUniform = Bits(onActive && kind == MaskKind.Uniform) };
         }
 
         return null;
@@ -181,6 +218,30 @@ internal static partial class ValueRules
         }
 
         return lo.BallotOf;
+    }
+
+    /// <summary>
+    /// The kind <c>lane_bit(lo, hi)</c> has as a lane mask now: the ballot's (<see cref="LaneBitKind"/>), but nothing
+    /// known for a ballot of a mask inside EXEC taken before EXEC shrank (<see cref="ValueFact.BallotWider"/>: it holds
+    /// lanes that are inactive now, so an EXEC read back from it grows); null for any other expression.
+    /// </summary>
+    public static MaskKind? LaneBitMask(string text, WindowState state)
+    {
+        var kind = LaneBitKind(text, state);
+
+        if (kind is null or MaskKind.Uniform)
+        {
+            return kind;
+        }
+
+        var bit = LaneBitPattern().Match(text);
+
+        if (Operand(bit.Groups["lo"].Value, state).BallotWider || Operand(bit.Groups["hi"].Value, state).BallotWider)
+        {
+            return MaskKind.Other;
+        }
+
+        return kind;
     }
 
     /// <summary>
@@ -385,6 +446,9 @@ internal static partial class ValueRules
 
     [GeneratedRegex(@"^(?<a>[A-Za-z_]\w*|0x[0-9a-f]{1,8}u) (?<op>[&|^]) (?<b>[A-Za-z_]\w*|0x[0-9a-f]{1,8}u)$")]
     public static partial Regex BitwisePattern();
+
+    [GeneratedRegex(@"^\((?<c>[^?:()]+(?:\([^?:()]*\))?[^?:()]*) \? (?<a>[A-Za-z_]\w*|0x[0-9a-f]{1,8}u|\d{1,9}u) : (?<b>[A-Za-z_]\w*|0x[0-9a-f]{1,8}u|\d{1,9}u)\)$")]
+    private static partial Regex ChoicePattern();
 
     [GeneratedRegex(@"^vw_ballot\((?<mask>[A-Za-z_]\w*)\)\.[xy]$")]
     public static partial Regex BallotPattern();

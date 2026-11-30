@@ -49,14 +49,25 @@ internal sealed class WindowState
     /// <summary>The variables that have facts (assigned somewhere before this point).</summary>
     public IEnumerable<string> Names => _facts.Keys;
 
+    /// <summary>
+    /// Reads give each value's bits equal to the console's on the active lanes as exact (<see cref="ValueFact.OnActive"/>):
+    /// for an expression evaluated only on active lanes.
+    /// </summary>
+    public bool ActiveLanes { get; set; }
+
     public ValueFact Get(string name)
     {
-        if (_facts.TryGetValue(name, out var fact))
+        if (!_facts.TryGetValue(name, out var fact))
         {
-            return fact;
+            fact = Declared(name);
         }
 
-        return Declared(name);
+        if (ActiveLanes)
+        {
+            return fact with { Exact = fact.OnActive };
+        }
+
+        return fact;
     }
 
     public void Set(string name, ValueFact fact)
@@ -138,7 +149,20 @@ internal sealed class WindowState
 
             if (!shrinks)
             {
-                fact = fact with { Uniform = fact.AllUniform, Held = fact.Exact };
+                // A ballot of active and U read back now: lanes active now were not then, so it is no longer U on them.
+                var ballot = fact.BallotOf;
+
+                if (!ActiveLaneFacts.Disabled && fact.BallotOf != MaskKind.Uniform)
+                {
+                    ballot = null;
+                }
+
+                fact = fact with { Uniform = fact.AllUniform, Held = fact.Exact, ActiveExact = 0, BallotOf = ballot, BallotWider = false };
+            }
+            else if (!ActiveLaneFacts.Disabled && fact.BallotOf is not null and not MaskKind.Uniform)
+            {
+                // A ballot of a mask inside EXEC holds lanes that are inactive from here on.
+                fact = fact with { BallotWider = true };
             }
 
             entry = fact;
@@ -151,7 +175,7 @@ internal sealed class WindowState
         foreach (var name in _facts.Keys)
         {
             ref var fact = ref CollectionsMarshal.GetValueRefOrNullRef(_facts, name);
-            fact = fact with { Exact = fact.Held };
+            fact = fact with { Exact = fact.Held, ActiveExact = fact.OnActive | fact.Held };
         }
 
         Set(WindowNames.Active, Get(WindowNames.Active) with { NonEmpty = true });

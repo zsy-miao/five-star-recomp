@@ -202,7 +202,7 @@ internal static class MaskAlgebra
             return state.Get(text).Kind;
         }
 
-        if (ValueRules.LaneBitKind(text, state) is MaskKind ballot)
+        if (ValueRules.LaneBitMask(text, state) is MaskKind ballot)
         {
             return ballot;
         }

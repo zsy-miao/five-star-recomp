@@ -23,6 +23,7 @@ public sealed class ExchangeDifferentialTests : IClassFixture<WarpFixture>
     public const string NamesVariable = "FIVESTAR_DIFF_NAMES";
     public const string SeedsVariable = "FIVESTAR_DIFF_SEEDS";
     public const string MaxSourceVariable = "FIVESTAR_DIFF_MAX_SOURCE";
+    public const string NamesFileVariable = "FIVESTAR_DIFF_NAMES_FILE";
 
     private const int DefaultPrograms = 2;
     private const int DefaultSeeds = 3;
@@ -91,10 +92,57 @@ public sealed class ExchangeDifferentialTests : IClassFixture<WarpFixture>
         Assert.True(wrong.Count == 0, string.Join("\n", wrong.Select(outcome => $"{outcome.Name}: {outcome.Detail}")));
     }
 
+    /// <summary>
+    /// Mesh programs in the form the window analysis gives them now against the form it gave them before the active-lane
+    /// facts (Waves.ActiveLaneFacts): every one whose form changed (native or superstep) must write the same words.
+    /// The programs of FIVESTAR_DIFF_NAMES_FILE (a scene's, one name a line) or FIVESTAR_DIFF_NAMES; skipped without.
+    /// </summary>
+    [RealProgramTheory]
+    [InlineData("ms")]
+    public void Native_mesh_programs_write_what_their_earlier_form_writes(string stage)
+    {
+        var named = Named();
+
+        if (named is null || stage != "ms")
+        {
+            return;
+        }
+
+        var output = Environment.GetEnvironmentVariable(ControlFlowDifferentialTests.OutputVariable);
+        var folder = Path.Combine(_fixture.Folder, "earlier");
+
+        if (!string.IsNullOrWhiteSpace(output))
+        {
+            folder = Path.Combine(output, "earlier");
+        }
+
+        Directory.CreateDirectory(folder);
+        var runner = new DifferentialRunner(_fixture, folder, backend: false) { InputSets = Number(SeedsVariable, DefaultSeeds), LoopSteps = LoopSteps };
+        var outcomes = named.Select(path => runner.RunAgainstEarlierAnalysis(path, Number(MaxSourceVariable, int.MaxValue))).ToList();
+
+        foreach (var outcome in outcomes)
+        {
+            _output.WriteLine($"{outcome.Name}: {outcome.Verdict} {outcome.Detail}");
+        }
+
+        var wrong = outcomes.Where(outcome => outcome.Verdict == DifferentialVerdict.Mismatch).ToList();
+
+        Assert.True(wrong.Count == 0, string.Join("\n", wrong.Select(outcome => $"{outcome.Name}: {outcome.Detail}")));
+    }
+
     /// <summary>The programs FIVESTAR_DIFF_NAMES names, or null.</summary>
     internal static List<string>? Named()
     {
         var names = Environment.GetEnvironmentVariable(NamesVariable);
+        var file = Environment.GetEnvironmentVariable(NamesFileVariable);
+
+        // A file of program names, one a line: more than an environment variable holds (a scene's mesh programs).
+        if (!string.IsNullOrWhiteSpace(file))
+        {
+            var listed = File.ReadAllLines(file).Select(line => line.Trim()).Where(line => line.Length > 0).ToHashSet(StringComparer.Ordinal);
+
+            return [.. Directory.GetFiles(RealProgramTheoryAttribute.Folder!, "*.fssm").Where(path => listed.Contains(Path.GetFileNameWithoutExtension(path))).Order(StringComparer.Ordinal)];
+        }
 
         if (string.IsNullOrWhiteSpace(names))
         {
