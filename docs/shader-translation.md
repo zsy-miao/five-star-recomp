@@ -153,21 +153,21 @@ allowed iteration (`ss_steps`, `LoopCaps.SuperstepSteps`: 8,192 for mesh), which
 an ended thread. A loop with no wave operation (a scalar count loop) stays inside one round, so the round bound below
 never sees it; with the dispatch form's 256 blocks per iteration (2^20) the loop of `MSNC_VS_LinearDepthSkin_f1f2249c`
 over a constant-buffer count (dword 0x11c), a sample and about thirty dependent loads per pass, could run 2^20
-passes per thread, the likely cause of the w39 and w40 removals.
+passes per thread, the likely cause of two device removals.
 
 A mesh program's group rounds are bounded too (`LoopCaps.Rounds`: 1 per allowed iteration, 4,096 for mesh by
 default, 256 with `victory`): the barriers of the two-phase form (`ms_step`) and the steps of the superstep form
 (`ss_rounds`). A console loop around an `s_barrier` runs one round per iteration and no structured loop counts it,
-so a garbage trip count held the group: w31's ExecuteIndirect DispatchMesh(4, 1, 1) of
+so a garbage trip count held the group: an ExecuteIndirect DispatchMesh(4, 1, 1) of
 `MSNC_VS_LinearDepthSkin_f1f2249c` never finished (DEVICE_HUNG), and before that the superstep form ran up to 2^24
 rounds. Every thread counts the same rounds, so all leave on the same one. A program cut off there culls its primitives
 (`MeshDeclarations.CutEpilogue`), so nothing it never wrote is drawn; WARP's rasterizer crashed on such outputs.
 The bound is a time bound: on the RTX 4090 a superstep round of `MS_VS_TransformTerrainNormalTint_e74ae427` in
 DispatchMesh(94, 1, 1) took 40 to 60 us (256, 1,024 and 4,096 forced rounds: 0.36, 0.41 and 0.59 s with the pipeline
 built), so the earlier 16 per iteration (65,536 rounds) ran 3 to 4 s, past the 2 s GPU timeout: the DEVICE_HUNG of the
-mesh ExecuteIndirects in boots w31 to w47 (LinearDepthSkin, PropFoliageSkinDeferred, TerrainNormalTint). A light superstep
+mesh ExecuteIndirects of early boots (LinearDepthSkin, PropFoliageSkinDeferred, TerrainNormalTint). A light superstep
 block costs about 0.6 us a thread, but LinearDepthSkin's layer loop (a sample and about thirty dependent loads a pass)
-ran the earlier 2^16 blocks of `ss_steps` in 0.5 to 1.5 s per DispatchMesh in w49, and frames passed the game's 30 s
+ran the earlier 2^16 blocks of `ss_steps` in 0.5 to 1.5 s per DispatchMesh, and frames passed the game's 30 s
 hang watchdog; 2 blocks per iteration (8,192) take about 0.1 to 0.2 s. TransformSkinTransmission
 (no loops) ran to its end on zeroed inputs on the 4090 with both compilers, so the superstep structure itself holds.
 
@@ -210,7 +210,7 @@ mask equal on every lane (or EXEC and a uniform value under a full EXEC: a scala
 branch on "any active lane" whose path, run with no lane active, changes nothing read where the paths meet
 (`SkipRegion`) enters the path always, as the console does whenever a lane is active (never a loop's exit test, nor a
 path holding a loop: with no lane of the console wave active, a loop whose exit reads lane values never ends;
-`vfx_triangleClip~CS_DefragHeap_ComputeRelocations` ran to its round bound every frame that way, w98). In
+`vfx_triangleClip~CS_DefragHeap_ComputeRelocations` ran to its round bound every frame that way). In
 every 4th mesh program the 621 that take the superstep form went from 23,912 stops to 11,663 (each fewer; the most
 from 186 to 130); `MS_VS_TransformD_c5fd36bb` 018ec975 from 25 to 11 and 049945c2 from 144 to 82. Those programs need
 whole console waves because `readfirstlane` takes a per-lane value: TransformD reads its vertex and primitive counts
@@ -253,7 +253,7 @@ branch on "any lane" leading there (an s_cbranch_execz, say) is exchanged too. O
 with a floor of 64 after the first-lane exchange, 333 drop to 4: 55 with waterfall loops, 278 with any-lane exchanges
 (9 to 42 sites, median 22, one group barrier each time one runs). A program that would need more than 48 keeps its
 whole-wave form: NVIDIA's compiler took 126 s on an MS_VS_Transform_e74ae427 pipeline with 100 and had not ended after
-6 minutes (17 GB) on one with 120, which held the game behind it (w410). Left: 461 branch on a VCC held as an integer,
+6 minutes (17 GB) on one with 120, which held the game behind it. Left: 461 branch on a VCC held as an integer,
 251 on `!vw_any(active)`, 237 first-lane effects, 135 on masks whose lanes are not the console's, 22 on SCC; none of the
 61 `MSNC_VS_LinearDepthSkin` programs moves (046d1655 ends on a branch on SCC set from `vw_any`).
 
