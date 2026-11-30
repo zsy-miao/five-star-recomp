@@ -225,7 +225,9 @@ internal static unsafe partial class WaitObjectShims
     private static uint Wait(nint handle, uint milliseconds, int alertable)
     {
         WaitObjects.Waiting(handle, milliseconds);
+        long timeline = D3D12X.DebugLayer.FrameTimeline.Begin();
         uint result = Kernel32.WaitForSingleObjectEx(handle, milliseconds, alertable);
+        D3D12X.DebugLayer.FrameTimeline.Span(timeline, "game WaitForSingleObject", handle);
         ShimContext.Runtime.LastError.Set(Marshal.GetLastPInvokeError());
         WaitObjects.Done(handle, result);
 
@@ -260,7 +262,10 @@ internal static unsafe partial class WaitObjectShims
         {
             var span = new ReadOnlySpan<nint>(handles, (int)Math.Min(count, MaximumWaitObjects));
             WaitObjects.WaitingOnSeveral(span, waitAll != 0, milliseconds);
+
+            long timeline = D3D12X.DebugLayer.FrameTimeline.Begin();
             uint result = Kernel32.WaitForMultipleObjects(count, handles, waitAll, milliseconds);
+            D3D12X.DebugLayer.FrameTimeline.Span(timeline, "game WaitForMultipleObjects", count);
             ShimContext.Runtime.LastError.Set(Marshal.GetLastPInvokeError());
             WaitObjects.DoneOnSeveral(span, waitAll != 0, result);
 

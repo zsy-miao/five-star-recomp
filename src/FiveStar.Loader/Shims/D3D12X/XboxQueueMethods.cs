@@ -123,7 +123,7 @@ internal static unsafe class XboxQueueMethods
         }
 
         FrameLog.AddSubmit(start);
-        DebugLayer.FrameTimeline.Span(timeline, "ExecuteCommandLists", count);
+        DebugLayer.FrameTimeline.Span(timeline, "ExecuteCommandLists", DebugLayer.FrameTimeline.SinceLast());
     }
 
     /// <summary>

@@ -901,13 +901,21 @@ internal sealed class LoaderHost
 
     /// <summary>
     /// The end of a boot (<c>--run</c>): the stability block and stability.json. With <c>--stability-gate</c> a hard row
-    /// above 0 turns a boot that ended as asked into <see cref="Unstable"/>.
+    /// above 0 turns a boot that ended as asked into <see cref="Unstable"/>. Before them, a warning when
+    /// <c>--gpu-timings</c> left recordings untimed: its numbers are then lower bounds.
     /// </summary>
     private int EndStability(int rc)
     {
         if (!_options.RunMain)
         {
             return rc;
+        }
+
+        string? untimed = Shims.D3D12X.DebugLayer.GpuTimings.Incomplete;
+
+        if (untimed is not null)
+        {
+            _log.Warn(untimed);
         }
 
         // The wait table is otherwise logged when the device is disposed, which a boot ended on request never reaches.

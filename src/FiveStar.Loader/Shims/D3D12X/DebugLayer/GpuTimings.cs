@@ -29,8 +29,13 @@ namespace FiveStar.Loader.Shims.D3D12X.DebugLayer;
 /// </summary>
 internal static unsafe class GpuTimings
 {
-    /// <summary>Query blocks in the ring, one per recording; at about 300 recordings a frame and 1-2 frames a second the ring turns every 4-7 s.</summary>
-    private const int Blocks = 2048;
+    /// <summary>
+    /// Query blocks in the ring, one per recording. The game records thousands of lists a second (2,048 blocks, each
+    /// busy for 2 s, left most of the work at the Move around prompt untimed, which read as GPU idle time), so a block
+    /// is free again once its list was reset and every submission of the recording was read (<see cref="Retire"/>).
+    /// A recording without a block is counted and the boot ends with a warning (<see cref="Incomplete"/>).
+    /// </summary>
+    private const int Blocks = 16384;
 
     /// <summary>
     /// Queries per recording: up to 255 passes and the end; later boundaries extend the last pass. An indirect execution
@@ -62,8 +67,15 @@ internal static unsafe class GpuTimings
     /// <summary>D3D12_QUERY_TYPE_TIMESTAMP.</summary>
     private const int TimestampQuery = 2;
 
-    /// <summary>A block submitted this recently may still be written by its list: a new recording skips it.</summary>
+    /// <summary>
+    /// A block whose list was not reset (a list the game keeps and submits again with every present, or one it dropped)
+    /// goes to a new recording this long after its last submission.
+    /// </summary>
     private const long BusyMilliseconds = 2000;
+
+    /// <summary>A list's block before its recording's first work, and that of a recording that found no free block.</summary>
+    private const int NoBlockYet = -1;
+    private const int NoBlock = -2;
 
     private const int TakeTries = 16;
     private const int CollectMilliseconds = 50;
@@ -109,16 +121,27 @@ internal static unsafe class GpuTimings
     private static readonly Dictionary<(int Queue, string Pass), double> PassMilliseconds = [];
     private static readonly Dictionary<int, double> QueueBusy = [];
     private static readonly object Gate = new();
-    private static readonly int[] Generations = new int[Blocks];
+
+    /// <summary>Held by the one caller reading submissions (<see cref="CollectNow"/>), outside <see cref="Gate"/>.</summary>
+    private static readonly object Reading = new();
+
+    /// <summary>Per block the recording that holds it (a number no other recording has), 0 when free.</summary>
+    private static readonly long[] Owners = new long[Blocks];
     private static readonly long[] LastUse = new long[Blocks];
     private static bool _enabled;
     private static ID3D12QueryHeap? _heap;
     private static ID3D12Resource? _readback;
     private static ulong* _values;
     private static int _next;
+    private static long _recordings;
     private static long _untimed;
     private static long _stale;
+    private static long _unordered;
     private static long _overflowed;
+
+    /// <summary>Since the device was attached: the recordings read into the sums, and those that got no timings.</summary>
+    private static long _timed;
+    private static long _missed;
     private static long _reportedPresents;
     private static int _collecting;
     private static bool _perPipeline;
@@ -140,6 +163,31 @@ internal static unsafe class GpuTimings
 
     /// <summary>Whether a device has the queries.</summary>
     public static bool Active => _heap is not null;
+
+    /// <summary>The recordings read into the sums since the device was attached.</summary>
+    public static long Timed => Interlocked.Read(ref _timed);
+
+    /// <summary>
+    /// The recordings that got no timings since the device was attached: no free block, a block taken by another
+    /// recording before the read, or timestamps out of order. Their GPU time is in no sum and reads as idle time.
+    /// </summary>
+    public static long Missed => Interlocked.Read(ref _missed);
+
+    /// <summary>The warning a boot ends with when recordings got no timings; null when every one was timed.</summary>
+    public static string? Incomplete
+    {
+        get
+        {
+            long missed = Missed;
+
+            if (missed == 0)
+            {
+                return null;
+            }
+
+            return string.Create(CultureInfo.InvariantCulture, $"[gpu] timings incomplete: {missed} recordings got no timings ({Timed} did): no free block, a block reused before it was read, or timestamps out of order. Every GPU time of this boot is a lower bound, and the missing work reads as idle time");
+        }
+    }
 
     /// <summary>Turns the timings on (or leaves them off) for the device created next.</summary>
     public static void Enable(bool enabled, bool perPipeline = false)
@@ -190,39 +238,101 @@ internal static unsafe class GpuTimings
         log?.Info($"  [gpu] timings on: a timestamp per {Unit} in {_blocks} blocks of {_perBlock}, read {CollectMilliseconds} ms after their fence");
     }
 
-    /// <summary>Drops the queries and every list's state (tests: another device must not record into this heap).</summary>
+    /// <summary>
+    /// Drops the queries and every list's state (tests: another device must not record into this heap), once the
+    /// collecting thread is between two rounds: it reads the readback buffer and asks the submissions' fences.
+    /// </summary>
     public static void Detach()
     {
-        lock (Gate)
+        lock (Reading)
         {
-            _enabled = false;
-            _heap?.Dispose();
-            _readback?.Dispose();
-            _heap = null;
-            _readback = null;
-            _values = null;
+            lock (Gate)
+            {
+                _enabled = false;
+                _heap?.Dispose();
+                _readback?.Dispose();
+                _heap = null;
+                _readback = null;
+                _values = null;
 
-            Lists.Clear();
-            Submitted.Clear();
-            Clocks.Clear();
+                Lists.Clear();
+                Submitted.Clear();
+                Clocks.Clear();
+                Forget();
 
-            PassMilliseconds.Clear();
-            PipelineMilliseconds.Clear();
-            PipelineRuns.Clear();
-            QueueBusy.Clear();
-            Spans.Clear();
-
-            WorkShapes.Detach();
+                WorkShapes.Detach();
+            }
         }
     }
 
-    /// <summary>At Reset: the list's next recording takes a new block at its first work.</summary>
+    /// <summary>Empties the sums, the blocks' owners and the counts.</summary>
+    private static void Forget()
+    {
+        PassMilliseconds.Clear();
+        PipelineMilliseconds.Clear();
+        PipelineRuns.Clear();
+        QueueBusy.Clear();
+        Spans.Clear();
+
+        Array.Clear(Owners);
+        Array.Clear(LastUse);
+
+        _untimed = 0;
+        _stale = 0;
+        _unordered = 0;
+        _overflowed = 0;
+        _timed = 0;
+        _missed = 0;
+
+        // The next report's frames count from its own presents, not from an earlier device's.
+        _reportedPresents = 0;
+    }
+
+    /// <summary>At Reset: the list's last recording gives its block back, and the next takes a new one at its first work.</summary>
     [HotPath]
     public static void Reset(nint list)
     {
         if (_heap is not null && Lists.TryGetValue(list, out var times))
         {
+            Retire(times);
             times.Start();
+        }
+    }
+
+    /// <summary>
+    /// A reset list cannot submit its last recording again, so that recording's block is free once every submission
+    /// of it was read: here when none is pending (or it never closed), else at the read (<see cref="CollectNow"/>).
+    /// Until the reset the block stays the recording's: the game submits some lists again without recording them anew,
+    /// and such a list would write its timestamps into another recording's block.
+    /// </summary>
+    [HotPath]
+    private static void Retire(ListTimes times)
+    {
+        var closed = times.Closed;
+
+        if (closed is null)
+        {
+            Free(times.Block, times.Owner);
+
+            return;
+        }
+
+        // Exchange and Decrement are full barriers: this thread or the reading one sees both conditions met.
+        Interlocked.Exchange(ref closed.Retired, 1);
+
+        if (Volatile.Read(ref closed.Pending) == 0)
+        {
+            Free(closed.Block, closed.Owner);
+        }
+    }
+
+    /// <summary>Frees <paramref name="block"/> when recording <paramref name="owner"/> still holds it.</summary>
+    [HotPath]
+    private static void Free(int block, long owner)
+    {
+        if (block >= 0)
+        {
+            Interlocked.CompareExchange(ref Owners[block], 0, owner);
         }
     }
 
@@ -248,7 +358,8 @@ internal static unsafe class GpuTimings
         var times = Times(list);
         int kind = compute ? Compute : Graphics;
 
-        if (times.Block < 0 && !Take(times))
+        // A recording that found no block is counted once and stays untimed as a whole.
+        if (times.Block < 0 && (times.Block == NoBlock || !Take(times)))
         {
             return;
         }
@@ -376,10 +487,10 @@ internal static unsafe class GpuTimings
         return Lists.GetOrAdd(list, static _ => new ListTimes());
     }
 
-    /// <summary>What the recording's Close resolved: its block and generation, and each pass's first pipeline.</summary>
+    /// <summary>What the recording's Close resolved: its block and owner number, and each pass's first pipeline.</summary>
     private static void Freeze(ListTimes times)
     {
-        times.Closed = new ClosedRecording(times.Block, Generations[times.Block], times.Pipelines[..times.Used], times.Works[..times.Used], times.Overflow);
+        times.Closed = new ClosedRecording(times.Block, times.Owner, times.Pipelines[..times.Used], times.Works[..times.Used], times.Overflow);
     }
 
     /// <summary>
@@ -401,6 +512,7 @@ internal static unsafe class GpuTimings
         {
             if (Lists.TryGetValue(list, out var times) && times.Closed is not null)
             {
+                Interlocked.Increment(ref times.Closed.Pending);
                 Volatile.Write(ref LastUse[times.Closed.Block], now);
                 Submitted.Enqueue(new Submission(number, clock, fence, value, times.Closed));
             }
@@ -452,9 +564,30 @@ internal static unsafe class GpuTimings
         }
 
         text.Append(WorkShapes.Report(frames, shownPasses, Named));
-        text.Append(CultureInfo.InvariantCulture, $"; {Interlocked.Exchange(ref _untimed, 0)} recordings without a free block, {Interlocked.Exchange(ref _stale, 0)} read after their block was reused, {Interlocked.Exchange(ref _overflowed, 0)} with more than {_perBlock - 1} passes (the last named \"{RestSuffix.Trim()}\" holds the rest)");
+        text.Append(Gaps());
 
         return text.ToString();
+    }
+
+    /// <summary>
+    /// The end of a report: the recordings since the last one that got no timings, by cause, and those with more passes
+    /// than a block holds. With any untimed the report says that its times are lower bounds.
+    /// </summary>
+    private static string Gaps()
+    {
+        long untimed = Interlocked.Exchange(ref _untimed, 0);
+        long stale = Interlocked.Exchange(ref _stale, 0);
+        long unordered = Interlocked.Exchange(ref _unordered, 0);
+        long overflowed = Interlocked.Exchange(ref _overflowed, 0);
+
+        string text = string.Create(CultureInfo.InvariantCulture, $"; {untimed} recordings without a free block, {stale} read after their block was reused, {unordered} with timestamps out of order, {overflowed} with more than {_perBlock - 1} passes (the last named \"{RestSuffix.Trim()}\" holds the rest)");
+
+        if (untimed + stale + unordered > 0)
+        {
+            text += "; NOT EVERY RECORDING WAS TIMED: these times are lower bounds";
+        }
+
+        return text;
     }
 
     /// <summary>
@@ -481,28 +614,47 @@ internal static unsafe class GpuTimings
         return string.Join('_', parts[start..end]);
     }
 
-    /// <summary>Reads every submission whose fence passed (the collecting thread, or a test).</summary>
+    /// <summary>
+    /// Reads every submission whose fence passed (the collecting thread, or a test). One caller at a time, so when it
+    /// returns no other thread still holds a submission it took from the queue.
+    /// </summary>
     public static void CollectNow()
     {
-        int count = Submitted.Count;
-
-        for (int i = 0; i < count && Submitted.TryDequeue(out var submission); i++)
+        lock (Reading)
         {
-            ulong completed = ((delegate* unmanaged<nint, ulong>)ComObject.Slot(submission.Fence, CompletedValueSlot))(submission.Fence);
+            int count = Submitted.Count;
 
-            if (completed == ulong.MaxValue)
+            for (int i = 0; i < count && Submitted.TryDequeue(out var submission); i++)
             {
-                continue;
+                ReadIfDone(submission);
             }
+        }
+    }
 
-            if (completed < submission.Value)
-            {
-                Submitted.Enqueue(submission);
+    /// <summary>Reads <paramref name="submission"/> when its fence passed, queues it again when not, drops it when the device is gone.</summary>
+    private static void ReadIfDone(Submission submission)
+    {
+        ulong completed = ((delegate* unmanaged<nint, ulong>)ComObject.Slot(submission.Fence, CompletedValueSlot))(submission.Fence);
 
-                continue;
-            }
+        if (completed == ulong.MaxValue)
+        {
+            return;
+        }
 
-            Read(submission);
+        if (completed < submission.Value)
+        {
+            Submitted.Enqueue(submission);
+
+            return;
+        }
+
+        Read(submission);
+        var recording = submission.Recording;
+
+        // The last pending read of a recording whose list was reset since: its block is free (Retire).
+        if (Interlocked.Decrement(ref recording.Pending) == 0 && Volatile.Read(ref recording.Retired) != 0)
+        {
+            Free(recording.Block, recording.Owner);
         }
     }
 
@@ -520,9 +672,10 @@ internal static unsafe class GpuTimings
     {
         var recording = submission.Recording;
 
-        if (Volatile.Read(ref Generations[recording.Block]) != recording.Generation || submission.Clock.Frequency == 0)
+        if (Volatile.Read(ref Owners[recording.Block]) != recording.Owner || submission.Clock.Frequency == 0)
         {
             Interlocked.Increment(ref _stale);
+            Interlocked.Increment(ref _missed);
 
             return;
         }
@@ -535,46 +688,71 @@ internal static unsafe class GpuTimings
         ulong* values = _values + (recording.Block * _perBlock);
         int passes = recording.Pipelines.Length;
 
+        if (!Ordered(values, passes))
+        {
+            Interlocked.Increment(ref _unordered);
+            Interlocked.Increment(ref _missed);
+
+            return;
+        }
+
+        Interlocked.Increment(ref _timed);
+
+        if (recording.Overflow)
+        {
+            Interlocked.Increment(ref _overflowed);
+        }
+
         lock (Gate)
         {
-            for (int i = 0; i < passes; i++)
-            {
-                if (values[i + 1] < values[i] || values[i] == 0)
-                {
-                    return;
-                }
-            }
-
-            if (recording.Overflow)
-            {
-                Interlocked.Increment(ref _overflowed);
-            }
-
-            for (int i = 0; i < passes; i++)
-            {
-                string pass = Named(recording.Pipelines[i]);
-
-                if (recording.Overflow && i == passes - 1)
-                {
-                    pass += RestSuffix;
-                }
-
-                var key = (submission.Queue, pass);
-                double milliseconds = Milliseconds(values[i + 1] - values[i], submission.Clock.Frequency);
-                PassMilliseconds[key] = PassMilliseconds.GetValueOrDefault(key) + milliseconds;
-
-                if (_perPipeline)
-                {
-                    string pipeline = PipelineLabel(recording.Pipelines[i]);
-                    PipelineMilliseconds[pipeline] = PipelineMilliseconds.GetValueOrDefault(pipeline) + milliseconds;
-                    PipelineRuns[pipeline] = PipelineRuns.GetValueOrDefault(pipeline) + 1;
-                }
-            }
-
-            Timeline(submission, values);
-            QueueBusy[submission.Queue] = QueueBusy.GetValueOrDefault(submission.Queue) + Milliseconds(values[passes] - values[0], submission.Clock.Frequency);
-            Spans.Add((submission.Clock.ToCpu(values[0]), submission.Clock.ToCpu(values[passes])));
+            Sum(submission, values);
         }
+    }
+
+    /// <summary>Under the gate: each pass of a read submission into the sums, its span into the queues' busy time.</summary>
+    private static void Sum(Submission submission, ulong* values)
+    {
+        var recording = submission.Recording;
+        int passes = recording.Pipelines.Length;
+
+        for (int i = 0; i < passes; i++)
+        {
+            string pass = Named(recording.Pipelines[i]);
+
+            if (recording.Overflow && i == passes - 1)
+            {
+                pass += RestSuffix;
+            }
+
+            var key = (submission.Queue, pass);
+            double milliseconds = Milliseconds(values[i + 1] - values[i], submission.Clock.Frequency);
+            PassMilliseconds[key] = PassMilliseconds.GetValueOrDefault(key) + milliseconds;
+
+            if (_perPipeline)
+            {
+                string pipeline = PipelineLabel(recording.Pipelines[i]);
+                PipelineMilliseconds[pipeline] = PipelineMilliseconds.GetValueOrDefault(pipeline) + milliseconds;
+                PipelineRuns[pipeline] = PipelineRuns.GetValueOrDefault(pipeline) + 1;
+            }
+        }
+
+        Timeline(submission, values);
+        QueueBusy[submission.Queue] = QueueBusy.GetValueOrDefault(submission.Queue) + Milliseconds(values[passes] - values[0], submission.Clock.Frequency);
+        Spans.Add((submission.Clock.ToCpu(values[0]), submission.Clock.ToCpu(values[passes])));
+    }
+
+    /// <summary>Whether a block holds a timestamp for each of its passes and their end, none earlier than the one before it.</summary>
+    private static bool Ordered(ulong* values, int passes)
+    {
+        for (int i = 0; i < passes; i++)
+        {
+            if (values[i + 1] < values[i] || values[i] == 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>A read submission's passes on <see cref="FrameTimeline"/>'s queue track, when they fall in its window.</summary>
@@ -648,28 +826,40 @@ internal static unsafe class GpuTimings
         return ticks * MillisecondsPerSecond / frequency;
     }
 
-    /// <summary>The next block not submitted lately, for a new recording; false when none of the next few is free.</summary>
+    /// <summary>
+    /// The next block that is free, or whose recording was last submitted <see cref="BusyMilliseconds"/> ago, for a new
+    /// recording; false when none of the next few is, which counts the recording as untimed.
+    /// </summary>
     private static bool Take(ListTimes times)
     {
         long now = Environment.TickCount64;
+        long owner = Interlocked.Increment(ref _recordings);
 
         for (int i = 0; i < TakeTries; i++)
         {
             int block = (int)((uint)Interlocked.Increment(ref _next) % _blocks);
+            long held = Volatile.Read(ref Owners[block]);
 
-            if (now - Volatile.Read(ref LastUse[block]) < BusyMilliseconds && Volatile.Read(ref LastUse[block]) != 0)
+            if (held != 0 && now - Volatile.Read(ref LastUse[block]) < BusyMilliseconds)
             {
                 continue;
             }
 
-            Interlocked.Increment(ref Generations[block]);
+            if (Interlocked.CompareExchange(ref Owners[block], owner, held) != held)
+            {
+                continue;
+            }
+
             Volatile.Write(ref LastUse[block], now);
             times.Block = block;
+            times.Owner = owner;
 
             return true;
         }
 
+        times.Block = NoBlock;
         Interlocked.Increment(ref _untimed);
+        Interlocked.Increment(ref _missed);
 
         return false;
     }
@@ -744,7 +934,8 @@ internal static unsafe class GpuTimings
     /// <summary>One list's timing state: its block, the passes it began, and what its last Close resolved.</summary>
     private sealed class ListTimes
     {
-        public int Block = -1;
+        public int Block = NoBlockYet;
+        public long Owner;
         public int Used;
         public int Kind;
         public bool Boundary;
@@ -759,7 +950,9 @@ internal static unsafe class GpuTimings
         /// <summary>A new recording: a new block at its first work.</summary>
         public void Start()
         {
-            Block = -1;
+            Block = NoBlockYet;
+            Owner = 0;
+
             Used = 0;
             Kind = 0;
             Boundary = false;
@@ -768,8 +961,15 @@ internal static unsafe class GpuTimings
         }
     }
 
-    /// <summary>A closed recording's block (and its generation then), the first pipeline of each pass, and whether its last pass holds the work past the block's passes.</summary>
-    private sealed record ClosedRecording(int Block, int Generation, nint[] Pipelines, int[] Works, bool Overflow);
+    /// <summary>A closed recording's block (and its owner number there), the first pipeline of each pass, and whether its last pass holds the work past the block's passes.</summary>
+    private sealed record ClosedRecording(int Block, long Owner, nint[] Pipelines, int[] Works, bool Overflow)
+    {
+        /// <summary>Submissions of the recording not read yet.</summary>
+        public int Pending;
+
+        /// <summary>1 once the list was reset: no further submission of the recording.</summary>
+        public int Retired;
+    }
 
     private readonly record struct Submission(int Queue, QueueClock Clock, nint Fence, ulong Value, ClosedRecording Recording);
 
