@@ -9,7 +9,7 @@ using FiveStar.Loader.Shims.D3D12X.Pipelines;
 namespace FiveStar.Loader.Shims.D3D12X.Binding;
 
 /// <summary>
-/// Command-list binding against the translated programs' model (docs/d3d12x-shim.md, Binding): every list runs the
+/// Command-list binding against the translated programs' model (docs/d3d12x-binding.md): every list runs the
 /// bindless root signature, the game's root arguments become user data (<see cref="UserData"/>) uploaded per draw, and
 /// its descriptor tables become pointers into the <see cref="DescriptorWindow"/>.
 /// </summary>

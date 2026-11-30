@@ -8,7 +8,7 @@ using FiveStar.Loader.Shims.D3D12X.Pipelines;
 namespace FiveStar.Loader.Shims.D3D12X;
 
 /// <summary>
-/// Draws under the console rectangle list (topology 17; docs/d3d12x-shim.md, Rectangle lists). The topology itself
+/// Draws under the console rectangle list (topology 17; docs/d3d12x-vtables.md, Rectangle lists). The topology itself
 /// becomes a triangle list; a draw under it binds the rectangle-list variant of the list's pipeline
 /// (<see cref="RectanglePipelines"/>), whose geometry shader adds each rectangle's fourth corner. The variant stays
 /// bound until the game sets another pipeline or topology. While the variant builds the draw is skipped; without one it

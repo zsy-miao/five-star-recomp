@@ -10,7 +10,7 @@ namespace FiveStar.Loader.Shims.D3D12X.DebugLayer;
 
 /// <summary>
 /// Which passes write a depth texture through a UAV, which the desktop refuses (the view becomes null and the writes are
-/// lost; docs/d3d12x-shim.md, resource descs). Each depth resource that gets a UAV is logged once with the heap index its
+/// lost; docs/d3d12x-vtables.md, Device objects). Each depth resource that gets a UAV is logged once with the heap index its
 /// view went to; a pipeline whose tables (<see cref="TableReaches"/>) hold one of those indices is named at its first
 /// use; and the depth test and stencil ops of each tiled-lighting pipeline are logged when it is built. Groundwork for
 /// a colour twin that takes those writes.

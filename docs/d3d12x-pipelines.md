@@ -343,7 +343,7 @@ unwrapped, so slot 55 receives the desktop pointer it registered.
 - When the console topology type 19 is used: no pipeline in boot has it (all have type 3); topology 6 is the triangle
   fan by the hardware table (type 5).
 - Which pipelines' programs read graphics user SGPRs 0 to 7 as their own; the command list fills them with SGPRs 8
-  to 15 for mesh programs ([d3d12x-shim.md](d3d12x-shim.md#binding)).
+  to 15 for mesh programs ([binding](d3d12x-binding.md#root-signatures-and-user-data)).
 
 ## Driver shader table
 

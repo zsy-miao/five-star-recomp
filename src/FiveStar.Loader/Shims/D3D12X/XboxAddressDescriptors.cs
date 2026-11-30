@@ -10,7 +10,7 @@ using FiveStar.Loader.Shims.D3D12X.Resources;
 namespace FiveStar.Loader.Shims.D3D12X;
 
 /// <summary>
-/// The D3D12.X descriptor slots that take no resource object (call sites in docs/d3d12x-shim.md). Slot 70 describes a
+/// The D3D12.X descriptor slots that take no resource object (call sites in docs/d3d12x-vtables.md). Slot 70 describes a
 /// view by a D3D12_RESOURCE_DESC plus a 64-byte view desc (<see cref="AddressViewDescription"/>), resolved to a
 /// desktop texture by <see cref="AddressShaderViews"/>. Slot 61 takes a 0x6c-byte console sampler desc
 /// (<see cref="ConsoleSamplerDescription"/>), written as the desktop sampler <see cref="ConsoleSamplers"/> makes of it.

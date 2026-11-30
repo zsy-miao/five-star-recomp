@@ -245,8 +245,8 @@ One line per option; the page in the last column has the mechanism. `fivestar-lo
 | `--ffx <dll>` | no provider | the PC FidelityFX DLL the game's FidelityFX calls go to | [middleware](middleware.md) |
 | `--xdsp-convolution`, `--audio-capture <wav>`, `--desktop-timers` | silence; off; 1 ms timers | run the XDsp convolution; record what the game plays; keep 15.6 ms timer ticks | [audio runtime](audio-runtime.md) |
 | `--bcpack-tables <file>`, `--bcpack-missing placeholder\|fail` | none; placeholder | the BCPack tables; what a page without a decoder becomes | [textures](textures.md#bcpack-tables) |
-| `--frame-rate 30\|60\|uncapped` | 30 | the frame events' interval and vsync | [D3D12.X shim](d3d12x-shim.md#option-details) |
-| `--output WxH` | the game's setting | the title renders and presents at one of its modes (build 1.0.2.1) | [D3D12.X shim](d3d12x-shim.md#option-details) |
+| `--frame-rate 30\|60\|uncapped` | 30 | the frame events' interval and vsync | [present](d3d12x-present.md#options) |
+| `--output WxH` | the game's setting | the title renders and presents at one of its modes (build 1.0.2.1) | [vtables](d3d12x-vtables.md#options) |
 | `--present-test` | off | presents moving colour bars instead of the game's frame | |
 
 ### Programs and pipelines
@@ -282,15 +282,15 @@ One line per option; the page in the last column has the mechanism. `fivestar-lo
 | `--keep-unmapped-textures`, `--kept-aliases <n>`, `--unmapped-view-budget <MiB>` | off, 1, 1024 | lifetime of textures over unmapped or reused memory | [GPU resources](gpu-resources.md) |
 | `--no-map-readback` | on | a Map of a small GPU-written target leaves the game's memory as it is | [GPU resources](gpu-resources.md) |
 | `--trace-shadows` | off | logs each R9G9B9E5 shadow's first copies | [GPU resources](gpu-resources.md#options) |
-| `--mirror-table-records full\|<n>`, `--no-mirror-table-reach`, `--no-mirror-at-submission`, `--mirror-whole-heap` | 64, reach on, on, off | how descriptor-table records are mirrored | [D3D12.X shim](d3d12x-shim.md#option-details) |
-| `--user-data-constants`, `--typed-buffer-views`, `--no-window-guard` | off | user data as root constants; typed kept-index views; no guard on window stores | [D3D12.X shim](d3d12x-shim.md) |
-| `--address-uavs bound\|null\|off` | bound | buffer UAVs the game makes at an address (device slot 71): bound, null views, or the call does nothing | [D3D12.X shim](d3d12x-shim.md) |
-| `--indirect-gather`, `--indirect-gather-strict`, `--indirect-gather-relaxed`, `--indirect-batch`, `--no-indirect-batch`, `--indirect-work-budget <n>`, `--no-clamp-enhanced-barriers`, `--mesh-launch` | gather off | how indirect arguments are bounded before they run | [D3D12.X shim](d3d12x-shim.md#option-details) |
-| `--direct-indirect off\|<text,...>` | `PS_Deferred,PS_TexturedDeferred,CascadeShadows` | mesh ExecuteIndirects of the named pipelines run on the game's own records, unclamped, while no work was skipped for a pipeline still being built; with every mesh pipeline named a boot drew a stretched band in 2 of 40 frames, so the others stay clamped | [D3D12.X shim](d3d12x-shim.md) |
-| `--release-waits` with `--keep-all-waits`, `--keep-waits`, `--keep-waits-at-present`, `--present-wait-idle <ms>`; `--watch-all-waits`, `--no-split-at-waits` | waits held | memory-wait tests | [D3D12.X shim](d3d12x-shim.md#option-details) |
-| `--serialize-queues`, `--retire-waits-all-queues` | off | cross-queue ordering tests | [D3D12.X shim](d3d12x-shim.md) |
+| `--mirror-table-records full\|<n>`, `--no-mirror-table-reach`, `--no-mirror-at-submission`, `--mirror-whole-heap` | 64, reach on, on, off | how descriptor-table records are mirrored | [binding](d3d12x-binding.md#options) |
+| `--user-data-constants`, `--typed-buffer-views`, `--no-window-guard` | off | user data as root constants; typed kept-index views; no guard on window stores | [binding](d3d12x-binding.md#options) |
+| `--address-uavs bound\|null\|off` | bound | buffer UAVs the game makes at an address (device slot 71): bound, null views, or the call does nothing | [vtables](d3d12x-vtables.md#device-slots) |
+| `--indirect-gather`, `--indirect-gather-strict`, `--indirect-gather-relaxed`, `--indirect-batch`, `--no-indirect-batch`, `--indirect-work-budget <n>`, `--no-clamp-enhanced-barriers`, `--mesh-launch` | gather off | how indirect arguments are bounded before they run | [indirect](d3d12x-indirect.md#options) |
+| `--direct-indirect off\|<text,...>` | `PS_Deferred,PS_TexturedDeferred,CascadeShadows` | mesh ExecuteIndirects of the named pipelines run on the game's own records, unclamped, while no work was skipped for a pipeline still being built; with every mesh pipeline named a boot drew a stretched band in 2 of 40 frames, so the others stay clamped | [indirect](d3d12x-indirect.md#direct-records) |
+| `--release-waits` with `--keep-all-waits`, `--keep-waits`, `--keep-waits-at-present`, `--present-wait-idle <ms>`; `--watch-all-waits`, `--no-split-at-waits` | waits held | memory-wait tests | [submission](d3d12x-submission.md#options) |
+| `--serialize-queues`, `--retire-waits-all-queues` | off | cross-queue ordering tests | [submission](d3d12x-submission.md#options) |
 | `--skip-compute-chains`, `--empty-indirect-after-skip`, `--hold-passes`, `--stub-passes`, `--draw-all-quad-masks` | off | tests of what skipped or masked work does to later work | [pipelines](d3d12x-pipelines.md#stand-ins) |
-| `--gpu-keep-awake`, `--gpu-keep-awake-turns` | off | a small looped dispatch keeps the GPU's clocks up; lost the device on one card | [D3D12.X shim](d3d12x-shim.md#option-details) |
+| `--gpu-keep-awake`, `--gpu-keep-awake-turns` | off | a small looped dispatch keeps the GPU's clocks up; lost the device on one card | [present](d3d12x-present.md#options) |
 | `--no-gpu-timeout` | off | the game's queues without the GPU timeout | |
 | `--force-cull-none <text>`, `--depth-func-override <text=Func;...>` | none | override culling or the depth test of named pipelines (a check) | [GPU resources](gpu-resources.md#options) |
 
@@ -300,9 +300,9 @@ One line per option; the page in the last column has the mechanism. `fivestar-lo
 |---|---|---|---|
 | `--min-free-memory <GB>`, `--max-commit <GB>` | none | end the run when memory runs short | [debugging](debugging.md#memory-map) |
 | `--section-heap-budget <GB>`, `--in-place-window <MB>`, `--evict-windows` | GPU budget; 1024; off | how much game memory is opened to the GPU and how | [physical memory](physical-memory.md#gpu-visibility) |
-| `--reserve-gpu-system-memory <GB>` | 0 | holds GPU system memory to imitate a smaller machine | [physical memory](physical-memory.md#option-details) |
-| `--bar-graphics-memory`, `--bar-graphics-memory-mib <n>` | off | the write-combined graphics heap in video memory at the game's address | [physical memory](physical-memory.md#option-details) |
-| `--gpu-upload-heaps`, `--vram-twin-ceiling ...` | off | measurements of video-memory homes | [physical memory](physical-memory.md#option-details) |
+| `--reserve-gpu-system-memory <GB>` | 0 | holds GPU system memory to imitate a smaller machine | [physical memory](physical-memory.md#options) |
+| `--bar-graphics-memory`, `--bar-graphics-memory-mib <n>` | off | the write-combined graphics heap in video memory at the game's address | [physical memory](physical-memory.md#options) |
+| `--gpu-upload-heaps`, `--vram-twin-ceiling ...` | off | measurements of video-memory homes | [physical memory](physical-memory.md#options) |
 | `--memory-census <file>`, `--memory-census-guards <n>` | off; 64 | who reads and writes each 64 KiB block of game memory | [physical memory](physical-memory.md) |
 | `--memory-map <s>` | off | logs the private memory by owner every s seconds | [debugging](debugging.md#memory-map) |
 
@@ -321,7 +321,7 @@ One line per option; the page in the last column has the mechanism. `fivestar-lo
 | `--dump-frame <n\|world[+n]\|Ns>` with `-dir`, `-max`, `-filter`, `-min-width` | off | every pass's targets of one frame as PNGs | [debugging](debugging.md#which-option-for-which-question) |
 | `--pix-capture <n,...>`, `--pix-capture-dir <dir>` | off | PIX GPU captures of chosen presents | [debugging](debugging.md#which-option-for-which-question) |
 | `--capture-dispatch <t>[@n\|@pN[:n]]`, `--capture-dispatch-dir <dir>` | off | captures one compute dispatch for `fivestar shader replay` | [debugging](debugging.md#which-option-for-which-question) |
-| `--d3d12-trace-draws` with `--d3d12-trace-pipeline`, `--d3d12-probe-traced`, `--d3d12-trace-records`, `--d3d12-describe-views`, `--log-draws`, `--census-passes` | off | the draw trace: what draws bind and what their targets hold | [D3D12.X shim](d3d12x-shim.md) |
+| `--d3d12-trace-draws` with `--d3d12-trace-pipeline`, `--d3d12-probe-traced`, `--d3d12-trace-records`, `--d3d12-describe-views`, `--log-draws`, `--census-passes` | off | the draw trace: what draws bind and what their targets hold | [diagnostics](d3d12x-diagnostics.md#readback-aids) |
 | `--d3d12-watch-target WxH:format`, `--d3d12-watch-limit <n>`, `--d3d12-watch-rendered` | off | reads a target back after every pass that writes it | [debugging](debugging.md#which-option-for-which-question) |
 | `--log-skips <name,...>` | off | logs each first use and skipped draw of named stand-ins | [pipelines](d3d12x-pipelines.md#stand-ins) |
 | `--probe-pipeline <text>` | off | programs made with probe code that reports what they compute | [debugging](debugging.md#which-option-for-which-question) |

@@ -11,7 +11,7 @@ using FiveStar.Loader.Shims.D3D12X.Resources;
 namespace FiveStar.Loader.Shims.D3D12X.Binding;
 
 /// <summary>
-/// The command-list slots that bind (docs/d3d12x-shim.md, Binding). Slots 33 to 46 are the desktop root methods four
+/// The command-list slots that bind (docs/d3d12x-binding.md). Slots 33 to 46 are the desktop root methods four
 /// slots later; slot 32 is SetDescriptorHeaps (call at 0x144e4cac2 with the main view and sampler heaps). Root
 /// arguments go to the list's user data and reach the GPU as one root CBV (or root constants, <see cref="UserDataConstants"/>)
 /// per draw or dispatch that follows a change.

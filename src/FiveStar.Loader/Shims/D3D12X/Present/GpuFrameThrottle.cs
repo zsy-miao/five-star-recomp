@@ -10,7 +10,7 @@ namespace FiveStar.Loader.Shims.D3D12X.Present;
 /// Keeps the game at most <see cref="Lag"/> presents ahead of the GPU. The frame events of slot 80 come from a timer
 /// (<see cref="FramePacer"/>), so on their own they let the CPU run ahead of a GPU that falls behind, as during the
 /// story load: the game then retires transient memory by frame count while GPU passes of earlier frames still write
-/// into it (argument records over the pool's block-end nodes, docs/d3d12x-shim.md). At each present the throttle notes
+/// into it (argument records over the pool's block-end nodes, docs/d3d12x-present.md). At each present the throttle notes
 /// how far every queue has been submitted (its shim fence, <see cref="ListSubmissions"/>) and waits until the GPU has
 /// finished everything submitted up to the present <see cref="Lag"/> before. A wait longer than 5 s (by default)
 /// gives up (counted), so a lost fence cannot freeze the game. The console has no such throttle, and the writer a held

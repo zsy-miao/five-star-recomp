@@ -86,7 +86,7 @@ start or from the start of their screen block (below; `+<s>`: that long after th
 and the keyboard-and-mouse gamepad's bindings never see it (the game read a key bound to both twice: a check box ticked on and off). `PadA`, `PadB`, `PadX`, `PadY`, `PadMenu`, `PadView` and the d-pad's `PadUp`, `PadDown`, `PadLeft`, `PadRight`
 press that gamepad button alone; `PadLUp`, `PadLDown`, `PadLLeft`, `PadLRight` push the left stick to that edge. Script only, the cursor is parked once in the top right corner, off the menus. The game reads input only through its own GameInput
 calls; a press while it does not poll has no effect. `<seconds> capture` reads back the next present at that time
-(with `--capture-dir`, [d3d12x-shim.md](d3d12x-shim.md#debug-layer)); `<seconds> dump` makes the next present the
+(with `--capture-dir`, [diagnostics](d3d12x-diagnostics.md#readback-aids)); `<seconds> dump` makes the next present the
 `--dump-frame` frame (with the draw trace; `--dump-frame-dir`, `-filter`, `-max` and `-min-width` apply); `<seconds> exit`
 ends the run as `--exit-after-present` does once every `capture` and `dump` line started before it is written (one
 that never is is given up 600 presents later, named). In a screen block they act at the screen, whatever the present

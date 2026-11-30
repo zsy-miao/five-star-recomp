@@ -6,7 +6,7 @@ using System.Runtime.CompilerServices;
 namespace FiveStar.Loader.Shims.D3D12X;
 
 /// <summary>
-/// The wrapped interfaces and their slot maps (docs/d3d12x-shim.md). Desktop slot numbers are the d3d12.h vtable
+/// The wrapped interfaces and their slot maps (docs/d3d12x-vtables.md). Desktop slot numbers are the d3d12.h vtable
 /// order. Slots 0 (QueryInterface), 2 (Release) and, on device children, 7 (GetDevice) are handlers bound by
 /// <see cref="XboxObjects"/>; the creation slots of the device are handlers bound by <see cref="XboxDeviceFactory"/>.
 /// </summary>

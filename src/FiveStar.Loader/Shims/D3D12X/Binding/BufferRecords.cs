@@ -7,7 +7,7 @@ using FiveStar.Loader.Shims.Xg;
 namespace FiveStar.Loader.Shims.D3D12X.Binding;
 
 /// <summary>
-/// The V# fields a buffer view's record carries in dwords 1 to 3 (<see cref="BufferRecord"/>; docs/d3d12x-shim.md,
+/// The V# fields a buffer view's record carries in dwords 1 to 3 (<see cref="BufferRecord"/>; docs/d3d12x-binding.md,
 /// Descriptor window), as AMD's driver lays out such descriptors: a constant buffer as float4 rows (stride 16, the
 /// Scaleform batch programs read row batch * 4 + k), a structured view by its structure, a typed view by its format's
 /// element and format, a raw view in bytes. Counts come from the game's desc, before the view is fitted to the

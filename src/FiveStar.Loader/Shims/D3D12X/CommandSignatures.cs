@@ -9,7 +9,7 @@ namespace FiveStar.Loader.Shims.D3D12X;
 
 /// <summary>
 /// The game's command-signature descriptions by wrapper, as text and stride, for the breadcrumb report
-/// (docs/d3d12x-shim.md#queue-progress). Each new one is logged once as a detail.
+/// (docs/d3d12x-diagnostics.md#queue-progress). Each new one is logged once as a detail.
 /// </summary>
 internal static unsafe class CommandSignatures
 {

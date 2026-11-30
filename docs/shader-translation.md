@@ -201,7 +201,7 @@ reads the console's descriptors and turns them into heap indices or addresses:
 | BVH T# | dword0 = BVH base address >> 8 in the memory window ([ray-intersection.md](ray-intersection.md)) |
 
 Every V# is read as a `ByteAddressBuffer`, whether its record came from a fixed table slot or from an index the
-program computed; the shim writes raw views to match ([d3d12x-shim.md](d3d12x-shim.md#binding)).
+program computed; the shim writes raw views to match ([binding](d3d12x-binding.md#buffer-records)).
 
 ### Address map
 
