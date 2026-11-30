@@ -490,7 +490,8 @@ internal sealed class ProgramProducer
         File.WriteAllText(linkedRequest.HlslPath, linked, Encoding.UTF8);
         File.WriteAllText(Path.ChangeExtension(dxilPath, ".log"), outcome.Error, Encoding.UTF8);
 
-        return $"link {ProgramStatus.CompileFailure}: {DxcCompiler.FirstError(outcome.Error)}";
+        // The whole report, not its first line: the validator's first line says only "validation errors".
+        return $"link {ProgramStatus.CompileFailure}: {outcome.Error.Trim()}";
     }
 
     /// <summary>

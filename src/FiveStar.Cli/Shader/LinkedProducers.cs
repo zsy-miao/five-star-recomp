@@ -93,7 +93,17 @@ internal sealed class LinkedProducers
         }
 
         var source = File.ReadAllText(hlslPath);
-        var linked = Link(source, File.ReadAllBytes(consumer));
+        var mesh = form.Profile == Mesh;
+
+        // As the loader links a mesh program: to the pixel shader without the inputs it never reads, dropping the
+        // outputs that one does not read, for the mesh program's 32 KB of outputs (ProducerLinks).
+        if (mesh)
+        {
+            consumer = Trimmed(pair.Consumer.Name);
+            target = target with { ConsumerPath = consumer };
+        }
+
+        var linked = Link(source, File.ReadAllBytes(consumer), dropUnread: mesh);
 
         if (linked == source)
         {
@@ -126,16 +136,40 @@ internal sealed class LinkedProducers
         return ($"{Mesh}+ps", stem, Mesh);
     }
 
-    private static string Link(string producer, byte[] consumer)
+    private static string Link(string producer, byte[] consumer, bool dropUnread)
     {
         try
         {
-            return StageLinker.Link(producer, PsvSignatureParser.Parse(ProgramChunks.Psv(consumer).Span).Inputs);
+            return StageLinker.Link(producer, PsvSignatureParser.Parse(ProgramChunks.Psv(consumer).Span).Inputs, dropUnread);
         }
         catch (UnsupportedProgramException exception)
         {
             throw new PipelineSetupException("link: " + exception.Message);
         }
+    }
+
+    /// <summary>The DXIL path of the pixel shader compiled without the inputs it never reads (<see cref="StageLinker.TrimInputs"/>).</summary>
+    private string Trimmed(string pixel)
+    {
+        var hlslPath = Path.Combine(_folder, pixel + ".hlsl");
+
+        if (!File.Exists(hlslPath))
+        {
+            throw new PipelineSetupException("pixel shader HLSL missing");
+        }
+
+        string trimmed;
+
+        try
+        {
+            trimmed = StageLinker.TrimInputs(File.ReadAllText(hlslPath));
+        }
+        catch (UnsupportedProgramException exception)
+        {
+            throw new PipelineSetupException("trim: " + exception.Message);
+        }
+
+        return Compile(pixel, trimmed, "ps");
     }
 
     /// <summary>Compiles a linked producer once (pairs that link it the same way share it); returns its DXIL path.</summary>
@@ -178,6 +212,9 @@ internal sealed class LinkedProducers
             return "linked producer: dxc timeout";
         }
 
-        return "linked producer: " + DxcCompiler.FirstError(outcome.Error);
+        // Every line of the report: the validator's first says only "validation errors".
+        var lines = outcome.Error.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        return "linked producer: " + string.Join(" | ", lines);
     }
 }

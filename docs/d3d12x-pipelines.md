@@ -153,7 +153,8 @@ program worker makes the linked forms ([shader-translation.md](shader-translatio
 producer the PS without the inputs it never reads (`<ps>.trim.dxil`), then the producer linked to that PS
 (`<producer>.link-<key>.dxil`), both in the program cache. The pipeline is then built from them. The warm-up links on its
 own threads. The summary of programs on demand counts the pairs that needed a link, the links made and those that failed
-(a failure is kept as `.fail` with the source and the compiler's report beside it).
+(a failure is kept as `.fail` with the source and the compiler's report beside it; the log's `link failed` warning
+carries the whole report, one line each).
 
 ### Disk cache
 
