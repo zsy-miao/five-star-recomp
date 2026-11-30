@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1372" viewBox="0 0 900 1372" role="img" aria-label="Five Star Recomp progress">
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1400" viewBox="0 0 900 1400" role="img" aria-label="Five Star Recomp progress">
 <title>Five Star Recomp progress</title>
 <style>
 svg { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -11,8 +11,8 @@ svg { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
   .t { fill: #4a4945; } .pill { fill: #1a1a19; } .hit:hover { fill: #ffffff; }
 }
 </style>
-<rect class="bg" width="900" height="1372"/>
-<text class="ink" x="16.0" y="31.0" font-size="15.0" font-weight="600">Booting the game: 92.3% (12/13 stages), 1 stages through a fallback or stand-in</text>
+<rect class="bg" width="900" height="1400"/>
+<text class="ink" x="16.0" y="31.0" font-size="15.0" font-weight="600">Booting the game: 100% (13/13 stages), 2 stages through a fallback or stand-in</text>
 <rect class="d" x="17.0" y="41.0" width="9.3" height="9.2" rx="1.0"/>
 <rect class="d" x="27.8" y="41.0" width="9.3" height="9.2" rx="1.0"/>
 <rect class="d" x="38.6" y="41.0" width="9.3" height="9.2" rx="1.0"/>
@@ -840,76 +840,76 @@ svg { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 <rect class="p" x="805.4" y="148.3" width="9.3" height="9.2" rx="1.0"/>
 <rect class="pill" x="753.5" y="43.0" width="58.4" height="16.0" rx="3.0"/>
 <text class="ink" x="757.5" y="55.0" font-size="11.0">Opening…</text>
-<rect class="hit" x="751.5" y="41.0" width="64.8" height="118.0"><title>Opening cutscene: 100.0% — 0 stages done, 1 stages through a fallback or stand-in, 0 stages not yet. 30 fps; art, cards, dialogue, sound; no 3D world yet</title></rect>
-<rect class="t" x="818.2" y="41.0" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="829.0" y="41.0" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="839.8" y="41.0" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="850.6" y="41.0" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="861.4" y="41.0" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="872.2" y="41.0" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="818.2" y="51.7" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="829.0" y="51.7" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="839.8" y="51.7" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="850.6" y="51.7" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="861.4" y="51.7" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="872.2" y="51.7" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="818.2" y="62.5" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="829.0" y="62.5" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="839.8" y="62.5" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="850.6" y="62.5" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="861.4" y="62.5" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="872.2" y="62.5" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="818.2" y="73.2" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="829.0" y="73.2" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="839.8" y="73.2" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="850.6" y="73.2" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="861.4" y="73.2" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="872.2" y="73.2" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="818.2" y="83.9" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="829.0" y="83.9" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="839.8" y="83.9" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="850.6" y="83.9" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="861.4" y="83.9" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="872.2" y="83.9" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="818.2" y="94.6" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="829.0" y="94.6" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="839.8" y="94.6" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="850.6" y="94.6" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="861.4" y="94.6" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="872.2" y="94.6" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="818.2" y="105.4" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="829.0" y="105.4" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="839.8" y="105.4" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="850.6" y="105.4" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="861.4" y="105.4" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="872.2" y="105.4" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="818.2" y="116.1" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="829.0" y="116.1" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="839.8" y="116.1" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="850.6" y="116.1" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="861.4" y="116.1" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="872.2" y="116.1" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="818.2" y="126.8" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="829.0" y="126.8" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="839.8" y="126.8" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="850.6" y="126.8" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="861.4" y="126.8" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="872.2" y="126.8" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="818.2" y="137.5" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="829.0" y="137.5" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="839.8" y="137.5" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="850.6" y="137.5" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="861.4" y="137.5" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="872.2" y="137.5" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="818.2" y="148.3" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="829.0" y="148.3" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="839.8" y="148.3" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="850.6" y="148.3" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="861.4" y="148.3" width="9.3" height="9.2" rx="1.0"/>
-<rect class="t" x="872.2" y="148.3" width="9.3" height="9.2" rx="1.0"/>
+<rect class="hit" x="751.5" y="41.0" width="64.8" height="118.0"><title>Opening cutscene: 100.0% — 0 stages done, 1 stages through a fallback or stand-in, 0 stages not yet. the 3D scenes draw; ray-traced light through stand-ins; a few frames a second</title></rect>
+<rect class="p" x="818.2" y="41.0" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="829.0" y="41.0" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="839.8" y="41.0" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="850.6" y="41.0" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="861.4" y="41.0" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="872.2" y="41.0" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="818.2" y="51.7" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="829.0" y="51.7" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="839.8" y="51.7" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="850.6" y="51.7" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="861.4" y="51.7" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="872.2" y="51.7" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="818.2" y="62.5" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="829.0" y="62.5" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="839.8" y="62.5" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="850.6" y="62.5" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="861.4" y="62.5" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="872.2" y="62.5" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="818.2" y="73.2" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="829.0" y="73.2" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="839.8" y="73.2" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="850.6" y="73.2" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="861.4" y="73.2" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="872.2" y="73.2" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="818.2" y="83.9" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="829.0" y="83.9" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="839.8" y="83.9" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="850.6" y="83.9" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="861.4" y="83.9" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="872.2" y="83.9" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="818.2" y="94.6" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="829.0" y="94.6" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="839.8" y="94.6" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="850.6" y="94.6" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="861.4" y="94.6" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="872.2" y="94.6" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="818.2" y="105.4" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="829.0" y="105.4" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="839.8" y="105.4" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="850.6" y="105.4" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="861.4" y="105.4" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="872.2" y="105.4" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="818.2" y="116.1" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="829.0" y="116.1" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="839.8" y="116.1" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="850.6" y="116.1" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="861.4" y="116.1" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="872.2" y="116.1" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="818.2" y="126.8" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="829.0" y="126.8" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="839.8" y="126.8" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="850.6" y="126.8" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="861.4" y="126.8" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="872.2" y="126.8" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="818.2" y="137.5" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="829.0" y="137.5" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="839.8" y="137.5" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="850.6" y="137.5" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="861.4" y="137.5" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="872.2" y="137.5" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="818.2" y="148.3" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="829.0" y="148.3" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="839.8" y="148.3" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="850.6" y="148.3" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="861.4" y="148.3" width="9.3" height="9.2" rx="1.0"/>
+<rect class="p" x="872.2" y="148.3" width="9.3" height="9.2" rx="1.0"/>
 <rect class="pill" x="820.2" y="43.0" width="52.1" height="16.0" rx="3.0"/>
 <text class="ink" x="824.2" y="55.0" font-size="11.0">In game</text>
-<rect class="hit" x="818.2" y="41.0" width="64.8" height="118.0"><title>In game: 0.0% — 0 stages done, 1 stages not yet</title></rect>
+<rect class="hit" x="818.2" y="41.0" width="64.8" height="118.0"><title>In game: 100.0% — 0 stages done, 1 stages through a fallback or stand-in, 0 stages not yet. first moment of control: the character answers the stick; about four frames a second</title></rect>
 <text class="ink" x="16.0" y="193.0" font-size="15.0" font-weight="600">Shaders translated: 100% (25,908/25,908 programs), 46 programs through a fallback or stand-in</text>
 <rect class="d" x="17.0" y="203.0" width="9.4" height="9.2" rx="1.0"/>
 <rect class="d" x="27.9" y="203.0" width="9.4" height="9.2" rx="1.0"/>
@@ -5293,19 +5293,21 @@ svg { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 <rect class="hit" x="17.0" y="851.0" width="866.0" height="118.0"><title>Sounds exported: 100.0% — 1,603,231 sounds done, 0 sounds not yet. Opus, XMA2 (1,818 decoded) and PCM</title></rect>
 <text class="ink" x="16.0" y="1003.0" font-size="15.0" font-weight="600">Still needed</text>
 <text class="ink" x="16.0" y="1026.0" font-size="13.0" font-weight="600">Running the game</text>
-<text class="ink" x="16.0" y="1044.0" font-size="12.0">Story load</text>
-<text class="ink2" x="16.0" y="1059.0" font-size="11.0">the cutscene&apos;s 3D world does not draw yet</text>
-<text class="ink" x="16.0" y="1079.0" font-size="12.0">Brightness symbol</text>
-<text class="ink2" x="16.0" y="1094.0" font-size="11.0">still black on the calibration screen</text>
-<text class="ink" x="16.0" y="1114.0" font-size="12.0">Runaway loops</text>
-<text class="ink2" x="16.0" y="1129.0" font-size="11.0">three compute programs hit the loop guard;</text>
-<text class="ink2" x="16.0" y="1143.0" font-size="11.0">wrong inputs</text>
-<text class="ink" x="16.0" y="1163.0" font-size="12.0">In-game audio</text>
-<text class="ink2" x="16.0" y="1178.0" font-size="11.0">menus and intro play; XMA voices not yet</text>
-<text class="ink2" x="16.0" y="1192.0" font-size="11.0">heard</text>
-<text class="ink" x="16.0" y="1212.0" font-size="12.0">Pipeline warm-up</text>
-<text class="ink2" x="16.0" y="1227.0" font-size="11.0">programs and pipelines made on first use;</text>
-<text class="ink2" x="16.0" y="1241.0" font-size="11.0">only what the game uses is kept</text>
+<text class="ink" x="16.0" y="1044.0" font-size="12.0">Speed</text>
+<text class="ink2" x="16.0" y="1059.0" font-size="11.0">about four frames a second; most of a frame</text>
+<text class="ink2" x="16.0" y="1073.0" font-size="11.0">is waiting between queues, not work</text>
+<text class="ink" x="16.0" y="1093.0" font-size="12.0">Picture faults</text>
+<text class="ink2" x="16.0" y="1108.0" font-size="11.0">a shirt print garbles in some frames; specks</text>
+<text class="ink2" x="16.0" y="1122.0" font-size="11.0">around lights in the cutscene; dim interiors</text>
+<text class="ink" x="16.0" y="1142.0" font-size="12.0">Texture streaming</text>
+<text class="ink2" x="16.0" y="1157.0" font-size="11.0">uploads stall single frames while a scene</text>
+<text class="ink2" x="16.0" y="1171.0" font-size="11.0">loads</text>
+<text class="ink" x="16.0" y="1191.0" font-size="12.0">In-game audio</text>
+<text class="ink2" x="16.0" y="1206.0" font-size="11.0">menus and intro play; XMA voices not yet</text>
+<text class="ink2" x="16.0" y="1220.0" font-size="11.0">heard</text>
+<text class="ink" x="16.0" y="1240.0" font-size="12.0">Pipeline warm-up</text>
+<text class="ink2" x="16.0" y="1255.0" font-size="11.0">programs and pipelines made on first use;</text>
+<text class="ink2" x="16.0" y="1269.0" font-size="11.0">only what the game uses is kept</text>
 <text class="ink" x="305.3" y="1026.0" font-size="13.0" font-weight="600">Research</text>
 <text class="ink" x="305.3" y="1044.0" font-size="12.0">BCPack speed</text>
 <text class="ink2" x="305.3" y="1059.0" font-size="11.0">table decoding is about 3x slower than the</text>
@@ -5321,14 +5323,14 @@ svg { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 <text class="ink2" x="594.7" y="1094.0" font-size="11.0">glTF</text>
 <text class="ink" x="594.7" y="1114.0" font-size="12.0">Linux and Steam Deck</text>
 <text class="ink2" x="594.7" y="1129.0" font-size="11.0">Proton test</text>
-<rect class="d" x="16.0" y="1269.0" width="12.0" height="12.0" rx="2.0"/>
-<text class="ink" x="34.0" y="1279.5" font-size="12.0">done</text>
-<rect class="p" x="72.4" y="1269.0" width="12.0" height="12.0" rx="2.0"/>
-<text class="ink" x="90.4" y="1279.5" font-size="12.0">done through a fallback or stand-in</text>
-<rect class="t" x="333.4" y="1269.0" width="12.0" height="12.0" rx="2.0"/>
-<text class="ink" x="351.4" y="1279.5" font-size="12.0">not yet</text>
-<text class="mute" x="16.0" y="1301.0" font-size="11.0">Shaders count as compiled when dxc accepts the translated HLSL; the WARP tests check that they compute the right values.</text>
-<text class="mute" x="16.0" y="1316.0" font-size="11.0">One cell stands for several items in large groups; hover a group for its exact numbers.</text>
-<text class="mute" x="16.0" y="1331.0" font-size="11.0">Regenerate: fivestar progress collect --shaders &lt;results.json&gt; --dump &lt;dump&gt; --manual &lt;manual.json&gt; status.json,</text>
-<text class="mute" x="16.0" y="1346.0" font-size="11.0">then fivestar progress status.json progress.svg.</text>
+<rect class="d" x="16.0" y="1297.0" width="12.0" height="12.0" rx="2.0"/>
+<text class="ink" x="34.0" y="1307.5" font-size="12.0">done</text>
+<rect class="p" x="72.4" y="1297.0" width="12.0" height="12.0" rx="2.0"/>
+<text class="ink" x="90.4" y="1307.5" font-size="12.0">done through a fallback or stand-in</text>
+<rect class="t" x="333.4" y="1297.0" width="12.0" height="12.0" rx="2.0"/>
+<text class="ink" x="351.4" y="1307.5" font-size="12.0">not yet</text>
+<text class="mute" x="16.0" y="1329.0" font-size="11.0">Shaders count as compiled when dxc accepts the translated HLSL; the WARP tests check that they compute the right values.</text>
+<text class="mute" x="16.0" y="1344.0" font-size="11.0">One cell stands for several items in large groups; hover a group for its exact numbers.</text>
+<text class="mute" x="16.0" y="1359.0" font-size="11.0">Regenerate: fivestar progress collect --shaders &lt;results.json&gt; --dump &lt;dump&gt; --manual &lt;manual.json&gt; status.json,</text>
+<text class="mute" x="16.0" y="1374.0" font-size="11.0">then fivestar progress status.json progress.svg.</text>
 </svg>

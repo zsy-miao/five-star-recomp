@@ -81,13 +81,14 @@
           "done": 0,
           "partial": 1,
           "todo": 0,
-          "note": "30 fps; art, cards, dialogue, sound; no 3D world yet"
+          "note": "the 3D scenes draw; ray-traced light through stand-ins; a few frames a second"
         },
         {
           "name": "In game",
           "done": 0,
-          "partial": 0,
-          "todo": 1
+          "partial": 1,
+          "todo": 0,
+          "note": "first moment of control: the character answers the stick; about four frames a second"
         }
       ]
     },
@@ -216,16 +217,16 @@
       "area": "Running the game",
       "items": [
         {
-          "name": "Story load",
-          "note": "the cutscene\u0027s 3D world does not draw yet"
+          "name": "Speed",
+          "note": "about four frames a second; most of a frame is waiting between queues, not work"
         },
         {
-          "name": "Brightness symbol",
-          "note": "still black on the calibration screen"
+          "name": "Picture faults",
+          "note": "a shirt print garbles in some frames; specks around lights in the cutscene; dim interiors"
         },
         {
-          "name": "Runaway loops",
-          "note": "three compute programs hit the loop guard; wrong inputs"
+          "name": "Texture streaming",
+          "note": "uploads stall single frames while a scene loads"
         },
         {
           "name": "In-game audio",
