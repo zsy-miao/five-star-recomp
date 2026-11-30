@@ -127,170 +127,60 @@ side: their outputs are equal apart from fast-math rounding in dxc.
 
 ### Loop guard
 
-Every loop is bounded (`LoopGuard`): every iteration of a structured loop spends one of the invocation's
-`loop_budget`, and once the stage's cap is spent each loop leaves at its next iteration through `break` (a loop with
-several exits then takes the one numbered 0). The dispatch `while` stops after 256 blocks per allowed iteration (2^24
-for compute, 2^20 elsewhere; 2^24 for every stage before). A console program's loops end
-on the data the console gives it; on the PC one wrong input keeps a loop going until the driver removes the device.
+A console program's loops end on the data the console gives it; on the PC one wrong input keeps a loop going until
+the driver removes the device. So every loop is bounded (`LoopGuard`). The console has no cap: a cap is a safety net
+against our own wrong inputs and must never bind for a correct program. A hit keeps the device alive, not the output
+right, and is a bug to fix where the wrong input or translation comes from.
 
-The console has no cap, so a cap is only a safety net against our own wrong inputs and must not bind for a correct
-program. It keeps the device alive, not the output right: a hit is a bug to fix where the wrong input or
-translation comes from. So every hit is counted (`loop_cap_hit`, once per wave, in dword 3 of the program's slot of
-the window guard's cap table, beside the superstep block and round caps) and the loader names the programs at each
-captured present (`[window guard] present N: K programs ran into a cap`). The caps count all loops of one invocation together (a cap per loop let nested loops multiply it, 65,536² in
-`CS_InitDepthPyramidWithCpuOcclusion3x3`):
-
-| Stage | Cap | Why |
+| Bound | Default | Counts |
 |---|---|---|
-| pixel, vertex, geometry, mesh | 4,096 | invocations come by the million a draw. A Series X frame at 30 fps is about 2·10^11 lane instructions; a full-screen pass of 3.7 M pixels at 4,096 iterations of a 4-instruction loop would take a third of it, so a correct program stays far below. A runaway draw stops after about 1.5·10^10 iterations, well under the driver's 2 s timeout on a 4090 |
-| compute | 65,536 | a thread is one of fewer, and single-thread passes walk whole lists |
+| Loop budget, pixel, vertex, geometry, mesh | 4,096 | every iteration of every structured loop of one invocation, together |
+| Loop budget, compute | 65,536 | the same; a compute thread is one of fewer and walks whole lists |
+| Dispatch form | 256 blocks per allowed iteration | blocks run by the dispatch `while` |
+| Superstep steps (`LoopCaps.SuperstepSteps`) | 2 blocks per allowed iteration (8,192 for mesh) | blocks a thread runs; past it the thread meets every later barrier as ended |
+| Mesh group rounds (`LoopCaps.Rounds`) | 1 per allowed iteration (4,096) | barriers of the two-phase form and steps of the superstep form; every thread counts the same rounds, so all leave on the same one |
 
-`TranslationOptions.Loops` (`LoopCaps`; the loader's `--loop-caps`) replaces these per stage: `victory` is
-victory-gta6's 4,096 compute, 256 vertex and mesh, 128 pixel, and also bounds the dispatch form at 256 blocks per
-allowed iteration; `compute,geometry,pixel` gives other numbers. The caps are part of the translation options, so of
-the program cache identity. The superstep form had no bound at all; it now ends a thread that has run 2 blocks per
-allowed iteration (`ss_steps`, `LoopCaps.SuperstepSteps`: 8,192 for mesh), which then meets every later barrier as
-an ended thread. A loop with no wave operation (a scalar count loop) stays inside one round, so the round bound below
-never sees it; with the dispatch form's 256 blocks per iteration (2^20) the loop of `MSNC_VS_LinearDepthSkin_f1f2249c`
-over a constant-buffer count (dword 0x11c), a sample and about thirty dependent loads per pass, could run 2^20
-passes per thread, the likely cause of two device removals.
+Once a budget is spent each loop leaves at its next iteration through `break` (a loop with several exits takes the
+one numbered 0). A mesh program cut off at its round bound culls its primitives (`MeshDeclarations.CutEpilogue`), so
+nothing it never wrote is drawn.
 
-A mesh program's group rounds are bounded too (`LoopCaps.Rounds`: 1 per allowed iteration, 4,096 for mesh by
-default, 256 with `victory`): the barriers of the two-phase form (`ms_step`) and the steps of the superstep form
-(`ss_rounds`). A console loop around an `s_barrier` runs one round per iteration and no structured loop counts it,
-so a garbage trip count held the group: an ExecuteIndirect DispatchMesh(4, 1, 1) of
-`MSNC_VS_LinearDepthSkin_f1f2249c` never finished (DEVICE_HUNG), and before that the superstep form ran up to 2^24
-rounds. Every thread counts the same rounds, so all leave on the same one. A program cut off there culls its primitives
-(`MeshDeclarations.CutEpilogue`), so nothing it never wrote is drawn; WARP's rasterizer crashed on such outputs.
-The bound is a time bound: on the RTX 4090 a superstep round of `MS_VS_TransformTerrainNormalTint_e74ae427` in
-DispatchMesh(94, 1, 1) took 40 to 60 us (256, 1,024 and 4,096 forced rounds: 0.36, 0.41 and 0.59 s with the pipeline
-built), so the earlier 16 per iteration (65,536 rounds) ran 3 to 4 s, past the 2 s GPU timeout: the DEVICE_HUNG of the
-mesh ExecuteIndirects of early boots (LinearDepthSkin, PropFoliageSkinDeferred, TerrainNormalTint). A light superstep
-block costs about 0.6 us a thread, but LinearDepthSkin's layer loop (a sample and about thirty dependent loads a pass)
-ran the earlier 2^16 blocks of `ss_steps` in 0.5 to 1.5 s per DispatchMesh, and frames passed the game's 30 s
-hang watchdog; 2 blocks per iteration (8,192) take about 0.1 to 0.2 s. TransformSkinTransmission
-(no loops) ran to its end on zeroed inputs on the 4090 with both compilers, so the superstep structure itself holds.
+| Setting | Effect |
+|---|---|
+| `TranslationOptions.Loops` (`LoopCaps`; the loader's `--loop-caps`) | replaces the caps per stage; part of the program cache identity |
+| `--loop-caps victory` | victory-gta6's caps: 4,096 compute, 256 vertex and mesh, 128 pixel, 256 mesh rounds. A diagnostic for hangs, not a default: most loops' bounds are loaded data, and low caps cut real loops (light lists, blur kernels) |
+| `TranslationOptions.RoundsPerStop` (off) | bounds a superstep program's rounds at k per stop (at least 256) |
 
-A direct-export mesh program (two-phase or superstep) starts every primitive of its count as the degenerate triangle
-(0, 0, 0) with its SV_CullPrimitive false right after SetMeshOutputCounts, and an export culls a primitive whose
-indices pass the vertex count and keeps them inside it: uninitialised or out-of-range primitives hung NVIDIA's mesh
-pipeline (VIctory #587). The cull starts false, not true, because AMD's driver (RX 7800 XT) keeps a primitive culled
-once its cull was written true: the export's later false was lost, and every mesh pass drew nothing there (the mesh
-cases of `MeshShaderTests` drew no pixel with `FIVESTAR_TEST_ADAPTER=hardware`); a later true, such as the cut
+**Why these numbers.** The pixel cap keeps a correct full-screen pass far below a frame's work while a runaway draw
+stops well under the driver's 2 s timeout. The mesh round bound is a time bound: a superstep round of a large mesh
+program takes 40 to 60 us on an RTX 4090, so 4,096 rounds stay under a second where the earlier 65,536 ran past the
+timeout. Loops exist in 4,816 of 12,067 pixel programs, 1,944 of 2,689 compute programs and 1,366 mesh programs.
+
+**Seeing a hit.** Each hit is counted once per wave (`loop_cap_hit`, dword 3 of the program's slot in the window
+guard's cap table, beside the superstep block and round caps), and the loader names the programs at each captured
+present: `[window guard] present N: K programs ran into a cap`. A superstep program names its cost in its first body
+line, `// superstep: <stops> stops, round bound <n>`, which the loader logs once per program: a round is a group
+barrier and a run to the next stop, so many stops can outlast the driver's timeout well before the round bound.
+
+Fewer stops mean fewer rounds; how the translator removes them is in
+[shader-waves.md](shader-waves.md#fewer-rounds).
+
+### Mesh outputs
+
+A direct-export mesh program starts every primitive of its count as the degenerate triangle (0, 0, 0) with
+SV_CullPrimitive false right after SetMeshOutputCounts, and an export culls a primitive whose indices pass the vertex
+count: uninitialised or out-of-range primitives hung NVIDIA's mesh pipeline (VIctory #587). The cull starts false
+because AMD's driver keeps a primitive culled once its cull was written true; a later true, such as the cut
 epilogue's, is kept.
 
-The superstep form first drops the wave operations whose result nothing reads (`DeadWaveOperations`: a ballot into an
-SGPR half or an scc write that is dead after it, by liveness over the block graph), after reading a lane's own bit of a
-ballot from the mask bool it took (`BallotBits`: `lane_bit(lo, hi)` of `vw_ballot(m).x` and `.y` is `m` while
-neither half nor `m` is written, since every thread of the console wave deposits its bit; a wave32 program needs only
-`.x`, so its `lane_bit(lo, 0u)` of a 32-bit mask such as `s_cselect_b32 s8, exec, 0` counts too, which took
-`CS_PedStandardSkinning` from 57 ballots and 115 `lane_bit`s to 20 and 50; the block's exit condition, which the
-structured form branches on, is rewritten with its lines, case `cs_vcc_loop_exit_w64`). Over the 8,765 mesh
-programs the stops fell from 1,340,858 to 406,824; none has more than 500 left (207 had before), and
-`MSNC_VS_LinearDepthSkin_f1f2249c` went from 611 to 180. The other forms drop them too (pixel programs without the
-own-bit rewrite, since helper lanes take no part in an HLSL ballot): dxc keeps an unused `WaveActiveBallot`. In every
-40th mesh, pixel and vertex program the ballots fell from 29,486 to 818 (mesh) and 30,499 to 8,252 (pixel and vertex),
-the `vw_any`s from 40,389 to 17,276; `MS_VS_Transform_PositionOnly_8d8b5e7b` went from 75 to 23 ballots and 4,623 to
-4,359 DXIL instructions. A mesh yield (s_barrier) resumes with every register kept, so liveness crosses it.
+### Long jumps
 
-One round then serves every ballot, `vw_any` and `vw_count` of the mask the last round took, until something that mask
-reads is written or the block ends (`SuperstepSplitter`): the round's mask buffer holds the whole ballot, so a ballot's
-`.y` no longer takes a round after its `.x`. Up to four readfirstlanes of one mask in a row (a waterfall loop reading
-a descriptor's dwords) also share one round: each thread deposits the four values (`vw_ss_put_values`, with
-`VW_SS_VALUES 4` in the program) and reads value k of the first lane (`vw_ss_first_value`). Over the 8,765 mesh
-programs the stops fell from 406,824 to 316,397 with the shared ballots and to 299,243 with the shared readfirstlanes;
-the most any program has went from 449 to 284, and none has more than 300 (48 had). `MS_VS_TransformD_c5fd36bb`
-(049945c2), whose pipeline the driver did not build in 10 minutes, went from 393 stops to 234 (1,291 to 973 cases); its
-remaining rounds are mostly the 192 branches on "any lane" of a mask.
-
-Before the cut, wave operations whose result every lane of the console wave already holds take no round
-(`UniformWaveOperations`, from the window analysis's console-wave facts, `WindowAnalysis.EntryFacts`):
-`readfirstlane(x)` of a value equal on every lane (or on every active lane under a full EXEC) is `x`; `vw_any(m)` of a
-mask equal on every lane (or EXEC and a uniform value under a full EXEC: a scalar condition as a mask) is `m`; and a
-branch on "any active lane" whose path, run with no lane active, changes nothing read where the paths meet
-(`SkipRegion`) enters the path always, as the console does whenever a lane is active (never a loop's exit test, nor a
-path holding a loop: with no lane of the console wave active, a loop whose exit reads lane values never ends;
-`vfx_triangleClip~CS_DefragHeap_ComputeRelocations` ran to its round bound every frame that way). In
-every 4th mesh program the 621 that take the superstep form went from 23,912 stops to 11,663 (each fewer; the most
-from 186 to 130); `MS_VS_TransformD_c5fd36bb` 018ec975 from 25 to 11 and 049945c2 from 144 to 82. Those programs need
-whole console waves because `readfirstlane` takes a per-lane value: TransformD reads its vertex and primitive counts
-(GS_ALLOC_REQ's m0, and every lane's export test) from the first lane's meshlet record, indexed per lane by instance,
-equal across the wave only by the data.
-
-The same rewrite runs on the superstep form of compute programs, where each such operation is a group round too, and,
-for the values only (no skips: a branch costs less there than running the path), on the native mesh form, where an
-emulated readfirstlane is a ballot and a lane read. Compute and the other stages read their per-lane inputs under other
-names (`in_gtid`, `in_vid`, `in_pos`, ...), which the analysis now treats as lane values; before, an unknown name read
-as its declared value, equal on every lane. `CS_ShadowRenderTiledCascadesCBPPPC`'s superstep form went from 831 stops
-to 216, 1.89 to 1.54 MB of DXIL (with if-conversion), and its RTX 4090 pipeline from 4.2 to 2.7 GB peak memory (81 s
-either way). In every 4th mesh program (2,192) the native forms' readfirstlanes fell from 32,014 to 14,834 and their
-`vw_any`s from 68,732 to 66,814; no floor changed (1,833 at 4 lanes, 359 superstep forms with 9,311 stops, which had
-the rewrite before).
-
-A two-phase mesh program the window analysis holds back that way now exchanges those values instead
-(`FirstLaneExchange`): a v_readfirstlane under a full EXEC before GS_ALLOC_REQ becomes a deposit by console lane 0
-into groupshared memory, a yield to the group's barrier step and a read of lane 0's value by every thread of the
-console wave (slots alternate with the step's parity). It is kept only when the analysis then passes, and the result is
-the console's whether the windows' own first lanes agree or not, so no runtime check or second body is needed. In
-every 4th mesh program 255 of the 625 with a floor of 64 drop to 4, each with 3 exchanges (the thread id and the two
-counts), for three group barriers in place of the superstep form; their native DXIL grows 9 to 29% (12 sampled), but is
-smaller than the superstep form 32-lane GPUs compiled before in 11 of 12 (TransformD 018ec975: 105 KB native and
-140 KB superstep, now 117 KB native only). The thread id needs no exchange: under a full EXEC the console's first lane
-is the console wave's first thread, `in_gid.x * N + (in_gi & ~(VW_WAVE - 1))`, when no line on a path to the
-readfirstlane writes the register after the prologue; that leaves two exchanges (257 programs, DXIL 1 to 7% below the
-three-exchange form). With EXEC full a guarded write is every lane's write, so the analysis keeps its value's facts.
-No exchange may lie in a region windows decide for themselves or after one that holds a yield
-(`WindowAnalysis.Divergent`, `FirstLaneExchange.Converged`): a window that skipped a yield would meet it a round late.
-
-When that is not enough, two more forms are tried, each kept only when the analysis passes. Waterfall loops
-(`WaterfallLoops`: a descriptor in VGPRs walked by readfirstlane, compare, run the matching lanes, until none is left)
-run their body once with each lane's own value; the readfirstlane scalars and what the body derives from them become
-per-lane temporaries, heap indexes built from them `NonUniformResourceIndex`, and the masks, their integer copies and
-SCC end as the loop leaves them. A branch on "any lane" of a mask whose lanes hold the console's bits
-(`AnyLaneExchange`) becomes a tagged groupshared maximum of every thread's bit (`vw_any_put`), a yield, and a branch on
-the console wave's result (`vw_any_get`); when the analysis then finds a yield on a path only a window takes, the
-branch on "any lane" leading there (an s_cbranch_execz, say) is exchanged too. Of the 1,486 mesh programs of the corpus
-with a floor of 64 after the first-lane exchange, 333 drop to 4: 55 with waterfall loops, 278 with any-lane exchanges
-(9 to 42 sites, median 22, one group barrier each time one runs). A program that would need more than 48 keeps its
-whole-wave form: NVIDIA's compiler took 126 s on an MS_VS_Transform_e74ae427 pipeline with 100 and had not ended after
-6 minutes (17 GB) on one with 120, which held the game behind it. Left: 461 branch on a VCC held as an integer,
-251 on `!vw_any(active)`, 237 first-lane effects, 135 on masks whose lanes are not the console's, 22 on SCC; none of the
-61 `MSNC_VS_LinearDepthSkin` programs moves (046d1655 ends on a branch on SCC set from `vw_any`).
-
-A superstep program names its cost in its first body line, `// superstep: <stops> stops, round bound <n>` (the loader
-logs it once per program): a round is a group barrier and a run of the dispatch switch to the next stop, so a large
-program's rounds can outlast the driver's timeout well before the caps' bound (`MSNC_VS_LinearDepthSkin_f1f2249c`:
-1,218 stops, a 1.27 MB DXIL, DEVICE_HUNG on its first DispatchMesh(4, 1, 1) on the RTX 4090).
-`TranslationOptions.RoundsPerStop` (off by default) bounds the rounds at
-k per stop (at least 256) when that is lower; a program cut there culls its draw.
-
-Lower caps cut correct programs short, not only runaways. In the 25,908-program corpus 4,816 of 12,067 pixel programs
-have loops, 1,251 of them ten or more, whose iterations all count against one cap; 1,944 of 2,689 compute programs and
-1,366 mesh programs have loops. No static trip count is known for most of them (their bounds are loaded data), so
-`victory` is a diagnostic setting for hangs, not a default.
-
-victory-gta6 caps each loop at 128 (pixel), 256 (vertex, mesh) and 4,096 (compute) and kills the lane at the cap. Those
-values can cut real loops (light lists, blur kernels); ours trade a little more GPU time for not doing so.
-The caps are literals in the HLSL, so every cache keyed on the text or on the translator keys on them. The guard
-turns a loop that never ends into wrong output for that dispatch instead of a hung GPU; a program that reaches it
-usually reads wrong data or was mistranslated.
-
-`s_getpc; s_add_u32/s_sub_u32; s_addc_u32/s_subb_u32; s_setpc` on one register pair is a long branch and becomes a
-static branch to the `s_getpc` address + 4 + C. Other `s_setpc`/`s_swappc` (indirect jumps) are not supported, except
-the fetch-shader call at a vertex shader's entry. When the pair and SCC are dead at the target (every path writes them
-before reading them; `DeadJumpRegisters`), the s_getpc, s_add and s_addc become s_nop: a remaining s_getpc makes the
-program read its own code, so every s_load checks for a code pointer and the code becomes a table in the program.
-`indirect_diffuse_lighting~CS_ScreenProbes_ActivateRays` (76,697 instructions, 1,377 long jumps, 4.5 MB of DXIL) lost
-its 333 KB code table and 10,041 such checks: 9.33 to 7.23 MB of HLSL. Its size is otherwise its own: no superstep,
-dispatch form or emulated waves (a 32-lane pinned compute program); its top level is the guarded form (13,834 blocks
-under `if (flowN == k)`), which copies no block.
-
-Three programs of the dump (`CS_RTShadowTrace32HQ_Tiled`, `CS_RTShadowTrace32TemporalHQ_Tiled`,
-`CS_RTShadowTrace32TemporalHQ_OneOver8RPP_Tiled`) end with a backward long jump whose C is 8 too large, as if measured
-from the end of the `s_sub_u32`. It lands on the `s_branch` of `s_cbranch_execz L; s_branch FAR`, re-entering the code
-that holds the jump: a loop without exit, which hangs the wave on the hardware. Every other long jump of the same shape
-returns to L. When C measured from the end of the `s_add_u32`/`s_sub_u32` gives exactly that conditional branch's
-target L, the jump goes to L (the three programs then translate structured).
+| Code | Becomes |
+|---|---|
+| `s_getpc; s_add_u32/s_sub_u32; s_addc_u32/s_subb_u32; s_setpc` on one register pair | a static branch to the `s_getpc` address + 4 + C |
+| the fetch-shader call at a vertex shader's entry | supported |
+| any other `s_setpc` / `s_swappc` (indirect jump) | not supported |
+| the jump's `s_getpc`, `s_add`, `s_addc` when the pair and SCC are dead at the target (`DeadJumpRegisters`) | `s_nop`: a remaining `s_getpc` makes the program read its own code, which then becomes a table in the program with a check at every `s_load` |
+| a backward long jump whose C is 8 too large and lands on the `s_branch` of `s_cbranch_execz L; s_branch FAR` (three ray-traced shadow programs of the dump) | a jump to L, as every other long jump of that shape; taken literally it is a loop without exit |
 
 ## Resources
 
