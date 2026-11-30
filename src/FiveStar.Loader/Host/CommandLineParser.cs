@@ -12,6 +12,9 @@ internal sealed class CommandLineParser
 {
     private const double BytesPerGigabyte = 1L << 30;
     private const long BytesPerMebibyte = 1L << 20;
+    private const long DefaultTimelinePresent = 1500;
+    private const int DefaultTimelineFrames = 10;
+    private const int TimelineParts = 2;
 
     private readonly string[] _args;
     private readonly HostOptions _options = new();
@@ -948,6 +951,10 @@ internal sealed class CommandLineParser
                 _options.FrameLog = Math.Max(1, int.Parse(Next(), CultureInfo.InvariantCulture));
 
                 return true;
+            case "--frame-timeline":
+                _options.FrameTimeline = Timeline(Next());
+
+                return true;
             default:
                 return ApplyGpuWork(option);
         }
@@ -994,6 +1001,28 @@ internal sealed class CommandLineParser
             default:
                 return ApplyMemoryHomes(option);
         }
+    }
+
+    /// <summary><c>&lt;file&gt;[@&lt;present&gt;[:&lt;frames&gt;]]</c> of <c>--frame-timeline</c>: present 1,500 and 10 frames by default.</summary>
+    private static (string Path, long Present, int Frames) Timeline(string text)
+    {
+        int at = text.LastIndexOf('@');
+
+        if (at <= 0)
+        {
+            return (Path.GetFullPath(text), DefaultTimelinePresent, DefaultTimelineFrames);
+        }
+
+        string[] parts = text[(at + 1)..].Split(':');
+        int frames = DefaultTimelineFrames;
+
+        if (!long.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out long present)
+            || (parts.Length > 1 && !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out frames)) || parts.Length > TimelineParts)
+        {
+            throw new CommandLineException("--frame-timeline takes <file>[@<present>[:<frames>]]");
+        }
+
+        return (Path.GetFullPath(text[..at]), present, Math.Max(1, frames));
     }
 
     /// <summary><c>&lt;file&gt;@&lt;present&gt;</c> of <c>--texture-state-dump</c>.</summary>

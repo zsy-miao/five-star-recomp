@@ -242,6 +242,8 @@ internal static unsafe class GpuTimings
 
         if (!switches)
         {
+            times.Works[times.Used - 1]++;
+
             return;
         }
 
@@ -249,12 +251,14 @@ internal static unsafe class GpuTimings
         if (times.Used == _perBlock - 1)
         {
             times.Overflow = true;
+            times.Works[times.Used - 1]++;
 
             return;
         }
 
         EndQuery(desktop, (times.Block * _perBlock) + times.Used);
         times.Pipelines[times.Used] = pipeline;
+        times.Works[times.Used] = 1;
         times.Used++;
         times.Kind = kind;
         times.Boundary = false;
@@ -284,6 +288,7 @@ internal static unsafe class GpuTimings
 
         EndQuery(desktop, (times.Block * _perBlock) + times.Used);
         times.Pipelines[times.Used] = MemoryWait;
+        times.Works[times.Used] = 0;
         times.Used++;
         times.Kind = Waiting;
         times.Boundary = true;
@@ -324,7 +329,7 @@ internal static unsafe class GpuTimings
     /// <summary>What the recording's Close resolved: its block and generation, and each pass's first pipeline.</summary>
     private static void Freeze(ListTimes times)
     {
-        times.Closed = new ClosedRecording(times.Block, Generations[times.Block], times.Pipelines[..times.Used], times.Overflow);
+        times.Closed = new ClosedRecording(times.Block, Generations[times.Block], times.Pipelines[..times.Used], times.Works[..times.Used], times.Overflow);
     }
 
     /// <summary>
@@ -516,8 +521,25 @@ internal static unsafe class GpuTimings
                 }
             }
 
+            Timeline(submission, values);
             QueueBusy[submission.Queue] = QueueBusy.GetValueOrDefault(submission.Queue) + Milliseconds(values[passes] - values[0], submission.Clock.Frequency);
             Spans.Add((submission.Clock.ToCpu(values[0]), submission.Clock.ToCpu(values[passes])));
+        }
+    }
+
+    /// <summary>A read submission's passes on <see cref="FrameTimeline"/>'s queue track, when they fall in its window.</summary>
+    private static void Timeline(Submission submission, ulong* values)
+    {
+        var recording = submission.Recording;
+
+        for (int i = 0; i < recording.Pipelines.Length; i++)
+        {
+            var (begin, end) = (submission.Clock.ToCpu(values[i]), submission.Clock.ToCpu(values[i + 1]));
+
+            if (FrameTimeline.Wants(begin, end))
+            {
+                FrameTimeline.Pass(submission.Queue, begin, end, PipelineLabel(recording.Pipelines[i]), recording.Works[i]);
+            }
         }
     }
 
@@ -676,6 +698,9 @@ internal static unsafe class GpuTimings
 
         public nint[] Pipelines { get; } = new nint[PipelineQueriesPerBlock];
 
+        /// <summary>The draws, dispatches and ExecuteIndirects of each pass.</summary>
+        public int[] Works { get; } = new int[PipelineQueriesPerBlock];
+
         /// <summary>A new recording: a new block at its first work.</summary>
         public void Start()
         {
@@ -689,7 +714,7 @@ internal static unsafe class GpuTimings
     }
 
     /// <summary>A closed recording's block (and its generation then), the first pipeline of each pass, and whether its last pass holds the work past the block's passes.</summary>
-    private sealed record ClosedRecording(int Block, int Generation, nint[] Pipelines, bool Overflow);
+    private sealed record ClosedRecording(int Block, int Generation, nint[] Pipelines, int[] Works, bool Overflow);
 
     private readonly record struct Submission(int Queue, QueueClock Clock, nint Fence, ulong Value, ClosedRecording Recording);
 

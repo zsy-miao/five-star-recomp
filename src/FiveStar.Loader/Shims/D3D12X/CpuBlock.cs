@@ -42,6 +42,7 @@ internal static unsafe class CpuBlock
             _event = Kernel32.CreateEventW(0, 0, 0, null);
         }
 
+        long timeline = DebugLayer.FrameTimeline.Begin();
         var work = AwaitedWork.BehindFence(fence, value);
         _ = ((delegate* unmanaged<nint, ulong, nint, int>)ComObject.Slot(fence, SetEventOnCompletionSlot))(fence, value, _event);
         using var wait = BlockingWaits.Enter(site);
@@ -51,6 +52,8 @@ internal static unsafe class CpuBlock
         {
             _ = MemoryWaits.CpuBlocked(work, reason, site);
         }
+
+        DebugLayer.FrameTimeline.Span(timeline, site, (long)value);
     }
 
     private static ulong Completed(nint fence)

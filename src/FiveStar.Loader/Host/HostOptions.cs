@@ -285,6 +285,9 @@ internal sealed record HostOptions
     /// <summary>Every how many frames the CPU frame breakdown is logged (<c>--frame-log</c>); 0 is off.</summary>
     public int FrameLog { get; set; }
 
+    /// <summary>The frame timeline's file, first present and frames (<c>--frame-timeline &lt;file&gt;[@&lt;present&gt;[:&lt;frames&gt;]]</c>); null when off.</summary>
+    public (string Path, long Present, int Frames)? FrameTimeline { get; set; }
+
     /// <summary>Mesh draws launched by an amplification stage of ours instead of clamped by a compute pass (<c>--mesh-launch</c>).</summary>
     public bool MeshLaunch { get; set; }
 

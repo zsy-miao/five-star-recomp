@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using FiveStar.Loader.Diagnostics;
 using FiveStar.Loader.Native;
+using FiveStar.Loader.Shims.D3D12X.DebugLayer;
 
 namespace FiveStar.Loader.Shims.D3D12X.Present;
 
@@ -43,12 +44,16 @@ internal static unsafe class PresentSlots
         try
         {
             var d3d12x = ShimContext.Runtime.D3D12X;
+            FrameTimeline.Presented(d3d12x.Presenter.Presents);
+            long timeline = FrameTimeline.Begin();
 
             if (count > 0 && planes != null)
             {
                 d3d12x.Pacer.Presented(planes->Token);
             }
 
+            FrameTimeline.Span(timeline, "frame pacer");
+            long waits = FrameTimeline.Begin();
             MemoryWaits.Submitting();
 
             // A present does nothing to the memory waits, as on the console. With --release-waits one is not kept
@@ -59,16 +64,23 @@ internal static unsafe class PresentSlots
                 MemoryWaits.ReleaseAll(WaitRelease.Present);
             }
 
+            FrameTimeline.Span(waits, "memory waits at present");
+            long throttle = FrameTimeline.Begin();
             d3d12x.FrameThrottle.Presented();
+            FrameTimeline.Span(throttle, "present throttle");
 
             long called = Stopwatch.GetTimestamp();
             var presenter = d3d12x.Presenter;
+            long presenting = FrameTimeline.Begin();
             int hr = presenter.Present(self->Inner, count, planes, parameters);
+            FrameTimeline.Span(presenting, "Presenter.Present");
 
             if (count > 0 && planes != null)
             {
                 d3d12x.FrameStatistics.Record(planes->Token, count, called, presenter.QueuedAt, presenter.FlippedAt, Stopwatch.GetTimestamp());
             }
+
+            FrameTimeline.Span(timeline, "PresentX", presenter.Presents);
 
             return hr;
         }
@@ -128,7 +140,11 @@ internal static unsafe class PresentSlots
     {
         try
         {
-            return ShimContext.Runtime.D3D12X.Pacer.Wait(type, timeout, flags, token);
+            long timeline = FrameTimeline.Begin();
+            int waited = ShimContext.Runtime.D3D12X.Pacer.Wait(type, timeout, flags, token);
+            FrameTimeline.Span(timeline, "WaitFrameEvent", type);
+
+            return waited;
         }
         catch (Exception exception)
         {

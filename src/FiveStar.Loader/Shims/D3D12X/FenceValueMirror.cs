@@ -194,6 +194,7 @@ internal sealed unsafe class FenceValueMirror : IDisposable
         }
 
         QueueProgress.FenceCall(queue, QueueEventKind.Signal, fence, value);
+        DebugLayer.FrameTimeline.QueueEvent(((XboxQueueObject*)queue)->Number, "game signal", (long)value);
 
         return ((delegate* unmanaged<nint, nint, ulong, int>)ComObject.Slot(queue->Inner, DesktopQueueSignalSlot))(queue->Inner, inner, value);
     }
@@ -207,6 +208,7 @@ internal sealed unsafe class FenceValueMirror : IDisposable
         {
             nint inner = ShimContext.Runtime.D3D12X.Objects.Unwrap(fence);
             QueueProgress.FenceCall(queue, QueueEventKind.Wait, fence, value);
+            DebugLayer.FrameTimeline.QueueEvent(((XboxQueueObject*)queue)->Number, "game wait", (long)value);
 
             return ((delegate* unmanaged<nint, nint, ulong, int>)ComObject.Slot(queue->Inner, DesktopQueueWaitSlot))(queue->Inner, inner, value);
         }

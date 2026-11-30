@@ -391,6 +391,7 @@ internal static unsafe class MemoryWaits
             QueueWaitsFor(queue, run.QueueFence, run.QueueValue);
             nint inner = queue->Header.Inner;
             _ = ((delegate* unmanaged<nint, nint, ulong, int>)ComObject.Slot(inner, QueueWaitSlot))(inner, run.Fence, run.FenceValue);
+            DebugLayer.FrameTimeline.QueueEvent(queue->Number, "wait: after the writer's segment", writerQueue);
         }
 
         Interlocked.Increment(ref _byFence);
@@ -478,6 +479,7 @@ internal static unsafe class MemoryWaits
 
             nint inner = queue->Header.Inner;
             _ = ((delegate* unmanaged<nint, nint, ulong, int>)ComObject.Slot(inner, QueueWaitSlot))(inner, state.Fence, ticket);
+            DebugLayer.FrameTimeline.WaitEnqueued(queue->Number, ticket);
         }
 
         long deferred = Interlocked.Add(ref _deferred, count);
@@ -832,6 +834,7 @@ internal static unsafe class MemoryWaits
     {
         state.Pending.Clear();
         _ = ((delegate* unmanaged<nint, ulong, int>)ComObject.Slot(state.Fence, FenceSignalSlot))(state.Fence, state.Tickets);
+        DebugLayer.FrameTimeline.WaitReleased(((XboxQueueObject*)state.Queue)->Number, state.Tickets);
     }
 
     private static void Pause(ref int polls)
@@ -891,6 +894,7 @@ internal static unsafe class MemoryWaits
                 _ = ((delegate* unmanaged<nint, ulong, int>)ComObject.Slot(state.Fence, FenceSignalSlot))(state.Fence, front.Ticket);
                 Interlocked.Increment(ref _watchedTickets);
                 Interlocked.Add(ref _watchedMilliseconds, Environment.TickCount64 - (front.Deadline - TimeoutMilliseconds));
+                DebugLayer.FrameTimeline.WaitReleased(((XboxQueueObject*)state.Queue)->Number, front.Ticket);
             }
         }
 

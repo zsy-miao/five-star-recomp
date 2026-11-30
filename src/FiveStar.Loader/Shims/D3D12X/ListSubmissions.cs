@@ -102,6 +102,7 @@ internal static unsafe class ListSubmissions
         MemoryWaits.QueueWaitsFor(queue, fence, value);
         nint inner = queue->Header.Inner;
         _ = ((delegate* unmanaged<nint, nint, ulong, int>)ComObject.Slot(inner, QueueWaitSlot))(inner, fence, value);
+        DebugLayer.FrameTimeline.QueueEvent(queue->Number, "wait: the list's last run on another queue", (long)value);
     }
 
     private static void WarnLongWait(nint list, long waited)
@@ -121,6 +122,7 @@ internal static unsafe class ListSubmissions
         ulong value = Interlocked.Increment(ref queue->Signaled);
         nint inner = queue->Header.Inner;
         _ = ((delegate* unmanaged<nint, nint, ulong, int>)ComObject.Slot(inner, QueueSignalSlot))(inner, queue->Fence, value);
+        DebugLayer.FrameTimeline.QueueEvent(queue->Number, "signal", (long)value);
 
         for (uint i = 0; i < count; i++)
         {
