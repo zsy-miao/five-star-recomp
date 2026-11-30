@@ -186,6 +186,9 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
     /// <summary>Device slots 78 to 80, the frame events on a timer.</summary>
     public FramePacer Pacer { get; } = new();
 
+    /// <summary>Device slot 81, the times of recent presents.</summary>
+    public FrameStatistics FrameStatistics { get; } = new();
+
     /// <summary>Keeps the game within a few presents of the GPU (<see cref="GpuFrameThrottle"/>).</summary>
     public GpuFrameThrottle FrameThrottle { get; } = new();
 

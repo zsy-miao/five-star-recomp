@@ -106,7 +106,7 @@ IID next to its out-pointer (call sites, not run-time counts). Slots 0 to 43 fol
 | 73 | 3 | X: create command list | (16-byte desc, allocator, PSO, IID, out) |
 | 74 | 1 | X: register a mapped range (*inferred*) | (address, 0x185c0 pages, out) after the streaming range is mapped (0x141e6c2bb); logged, out zeroed |
 | 78 to 80 | 1, 3, 3 | X: SetFrameIntervalX, ScheduleFrameEventX, WaitFrameEventX (*inferred*) | [present](d3d12x-present.md#frame-pacing) |
-| 81 | 1 | X: frame statistics | once a frame for an earlier frame (0x142482710); unbound: the game skips its missed-frame bookkeeping |
+| 81 | 1 | X: GetFrameStatisticsX | once a frame for the token presented four frames earlier (0x142482710); present and display times of plane 0, [present](d3d12x-present.md#frame-statistics) |
 | 101 | 1 | X: create state object | |
 | 127 | 1 | X: create committed resource (*inferred*) | CreateCommittedResource3 arguments (0x14193e1b4); below |
 | 133 | 3 | X: create resource at a GPU address (*inferred*) | a buffer over game memory ([binding](d3d12x-binding.md#game-memory-on-the-gpu)) or a texture by address |
