@@ -91,7 +91,7 @@ and the console does not read.
 |---|---|
 | `--direct-indirect off\|<text,...>` | pipelines whose mesh records run unclamped; `off` clamps every record |
 | `--indirect-gather` | gather (off by default) |
-| `--indirect-gather-relaxed` | narrower writer rules: a known-range write holds back only overlapping arguments, a dispatch that stores to no buffer is no writer. Drew lights as squares in some boots. `--indirect-gather-strict` names the default |
+| `--indirect-gather-relaxed` | narrower writer rules: a known-range write holds back only overlapping arguments, a dispatch that stores to no buffer is no writer. Drew lights as squares in some boots. |
 | `--indirect-batch`, `--no-indirect-batch` | batch (sets gather); the second keeps one clamp pass per ExecuteIndirect |
 | `--indirect-work-budget <n>` | the budget per recording (default 134,217,728); `--snapshot-self-check` counts the records it runs empty |
 | `--no-clamp-enhanced-barriers` | the three legacy transitions; `--clamp-enhanced-barriers` is still accepted |

@@ -481,7 +481,6 @@ internal sealed class LoaderHost
         ManagedExceptions.Watch(_log);
 
         EnableGpuMarkers();
-        Shims.D3D12X.Binding.CommandListBindingMethods.SkipComputeChains = _options.SkipComputeChains;
         Shims.D3D12X.Binding.CommandListBindingMethods.EmptyIndirectAfterSkip = _options.EmptyIndirectAfterSkip;
         ApplyTraceOptions();
 

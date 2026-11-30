@@ -165,9 +165,7 @@ internal static class HostUsage
                                  WARNING: on an RTX 5090 it lost the device within 100 to 154 s (DEVICE_HUNG, issue #64)
           --indirect-gather      indirect records nothing earlier in their list segment can have written are clamped in
                                  one prelude before the segment instead of one pass per ExecuteIndirect
-          --indirect-gather-strict  as --indirect-gather, but every memory write and dispatch ends gathering
-                                 (default: a memory write only for arguments it overlaps, a dispatch only when it
-                                 stores to buffers)
+
           --indirect-batch       sets --indirect-gather; with it, by default, records not gathered join one clamp pass per
                                  stretch between barriers after writes (a job table filled while recording)
           --no-indirect-batch    with --indirect-gather: a clamp pass for each ExecuteIndirect not gathered, as before
@@ -206,7 +204,6 @@ internal static class HostUsage
                                  retired after 120 presents unmapped and 60 unnamed, their views nulled)
           --frame-rate <r>       30 (the console's, default), 60 or uncapped: the frame events' interval and vsync
           --watch-transient      check the game's transient-memory pool and log the first corrupted node
-          --skip-compute-chains  skip the rest of a command list's dispatches after one skipped for a stand-in
           --empty-indirect-after-skip  a command list's ExecuteIndirects after a compute dispatch skipped for a stand-in run nothing
           --retire-waits-all-queues  a submission holding the game's retire write waits for every other queue
           --serialize-queues     every submission waits for every other queue's submitted work (cross-queue ordering test)
@@ -225,8 +222,7 @@ internal static class HostUsage
           --log-file-reads <text,...>  the sample line counts the DirectStorage requests of files whose path holds a text
           --no-window-guard      programs' stores and atomics through 32-bit pointers reach the descriptor window (by
                                  default they are dropped and counted per program at each captured present)
-          --typed-buffer-views   buffer views at slots programs reach by heap index keep the game's typed or structured
-                                 kind (the behaviour before); by default they are raw, as programs read them
+
           --address-uavs <mode>  buffer UAVs the game makes at an address (device slot 71): bound (default), null (every
                                  one a null view) or off (the call does nothing, the behaviour before)
           --check-null-addresses  root views, indirect argument and count buffers, bottom-of-pipe writes and buffer
@@ -234,10 +230,7 @@ internal static class HostUsage
                                  (the first 8 of each kind, with list and pipeline) and dropped
           --no-depth-twins       UAVs of a depth texture's depth or stencil plane are null views; by default they write a
                                  colour twin, copied into the depth before the next draw that binds it
-          --target-clear-census  every 300 presents, the render targets bound in the frame before, how many the game cleared
-                                 and those it never cleared; GPU-written textures made over one another's memory, once each
-          --clear-targets-each-frame
-                                 diagnostic: each render target is cleared to 0 at its first bind in a frame
+
           --user-data-constants  draws pass their user data as root constants, not a root CBV in upload memory (needs
                                  programs made on demand)
           --trace-pool-stores    programs made on demand log their stores into the transient pool and the game heap

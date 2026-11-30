@@ -401,9 +401,6 @@ internal sealed record HostOptions
     /// <summary>Follow the game's Bink movies: state changes and frame numbers (<c>--watch-movies</c>).</summary>
     public bool WatchMovies { get; set; }
 
-    /// <summary>Skip the rest of a recording's compute after a skipped dispatch (<c>--skip-compute-chains</c>).</summary>
-    public bool SkipComputeChains { get; set; }
-
     /// <summary>A recording's ExecuteIndirects after a skipped compute dispatch run nothing (<c>--empty-indirect-after-skip</c>).</summary>
     public bool EmptyIndirectAfterSkip { get; set; }
 
@@ -452,20 +449,11 @@ internal sealed record HostOptions
     /// <summary>User data as root constants instead of the ring's root CBV (<c>--user-data-constants</c>), with programs made on demand.</summary>
     public bool UserDataConstants { get; set; }
 
-    /// <summary>Buffer views at heap slots programs reach by index keep the game's kind, not raw (<c>--typed-buffer-views</c>).</summary>
-    public bool TypedBufferViews { get; set; }
-
     /// <summary>Operations that would reach a null GPU address or read past their buffer are logged and dropped (<c>--check-null-addresses</c>).</summary>
     public bool CheckNullAddresses { get; set; }
 
     /// <summary>UAVs of depth textures go to colour twins written back into the depth before draws (on; <c>--no-depth-twins</c> turns it off).</summary>
     public bool DepthTwins { get; set; } = true;
-
-    /// <summary>Census lines of the render targets bound, cleared by the game and never cleared, and of GPU-written textures made over one another (<c>--target-clear-census</c>).</summary>
-    public bool TargetClearCensus { get; set; }
-
-    /// <summary>Diagnostic: each render target cleared to 0 at its first bind in a frame (<c>--clear-targets-each-frame</c>).</summary>
-    public bool ClearTargetsEachFrame { get; set; }
 
     /// <summary>Draws the pipeline trace logs also read back their first render target (<c>--d3d12-probe-traced</c>).</summary>
     public bool D3D12ProbeTraced { get; set; }
@@ -550,12 +538,6 @@ internal sealed record HostOptions
 
     /// <summary>How much per-draw text the draw trace writes (<c>--log-draws off|brief|full</c>).</summary>
     public Shims.D3D12X.DebugLayer.DrawLogLevel LogDraws { get; set; } = Shims.D3D12X.DebugLayer.DrawLogLevel.Brief;
-
-    /// <summary>Passes held while a producer is missing this frame (<c>--hold-passes consumer=producer|...;...</c>).</summary>
-    public string? HoldPasses { get; set; }
-
-    /// <summary>Passes whose draws clear their targets to a colour instead (<c>--stub-passes pass=r,g,b,a;...</c>).</summary>
-    public string? StubPasses { get; set; }
 
     /// <summary>Texts whose pipelines and targets every census lists in full (<c>--census-passes</c>, with the draw trace).</summary>
     public IReadOnlyList<string> CensusPasses { get; set; } = [];

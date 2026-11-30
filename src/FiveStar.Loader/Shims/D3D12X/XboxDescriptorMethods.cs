@@ -159,7 +159,7 @@ internal static unsafe class XboxDescriptorMethods
     /// <summary>
     /// Programs read the slot of a record without V# fields as a ByteAddressBuffer: a constant-buffer view in a game heap
     /// that got no raw view over its bytes (noted as a record without V# fields) becomes a null raw SRV, not a CBV
-    /// (<see cref="RawBufferViews"/>); false outside a game heap or when off.
+    /// (<see cref="RawBufferViews"/>); false outside a game heap.
     /// </summary>
     [HotPath]
     private static bool WroteNullRaw(nint inner, ConstantBufferViewDescription* description, nint handle)
@@ -171,7 +171,7 @@ internal static unsafe class XboxDescriptorMethods
             NoteConstantBuffer(description);
         }
 
-        if (!gameHeap || !RawBufferViews.Enabled)
+        if (!gameHeap)
         {
             return false;
         }
@@ -235,11 +235,6 @@ internal static unsafe class XboxDescriptorMethods
 
             CreateDesktopView(self, CreateRenderTargetViewSlot, desktop, view, destination);
             D3D12X.RenderTargets.Note(D3D12X.Objects, destination, resource);
-
-            if (DebugLayer.TargetClears.Any)
-            {
-                DebugLayer.TargetClears.NoteView(destination, desktop, TargetShape(desktop));
-            }
         }
         catch (Exception exception)
         {
@@ -259,11 +254,6 @@ internal static unsafe class XboxDescriptorMethods
             void* view = DepthViewDescriptions.DepthStencilView(desktop, description, copy);
             CreateDesktopView(self, CreateDepthStencilViewSlot, desktop, view, Destination(handle));
             D3D12X.RenderTargets.NoteDepth(D3D12X.Objects, Destination(handle), resource, view);
-
-            if (DebugLayer.TargetClears.Census)
-            {
-                DebugLayer.ReplacedTargets.NoteDepthView(Destination(handle), desktop, TargetShape(desktop));
-            }
 
             if (DepthTwins.Enabled && view != null)
             {
@@ -456,19 +446,6 @@ internal static unsafe class XboxDescriptorMethods
     }
 
     /// <summary>A view desc's format (its first field), 0 without a desc.</summary>
-    /// <summary>"WxH format F" of a desktop texture, for <see cref="DebugLayer.TargetClears"/>.</summary>
-    private static string TargetShape(nint resource)
-    {
-        if (resource == 0)
-        {
-            return "null";
-        }
-
-        ResourceDescription read;
-        _ = ((delegate* unmanaged<nint, ResourceDescription*, ResourceDescription*>)ComObject.Slot(resource, ResourceGetDescSlot))(resource, &read);
-
-        return $"{read.Width}x{read.Height} format {read.Format}";
-    }
 
     private static int Format(void* description)
     {

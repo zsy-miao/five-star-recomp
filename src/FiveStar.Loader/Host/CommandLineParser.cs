@@ -134,7 +134,7 @@ internal sealed class CommandLineParser
                 return SetTraceQueues();
             case "--d3d12-breadcrumbs" or "--gpu-timings" or "--gpu-timings-pipelines":
                 return SetBreadcrumbs(option);
-            case "--d3d12-trace-draws" or "--d3d12-trace-pipeline" or "--d3d12-trace-records" or "--d3d12-describe-views" or "--d3d12-watch-target" or "--d3d12-watch-limit" or "--d3d12-watch-rendered" or "--log-draws" or "--dump-frame" or "--dump-frame-dir" or "--dump-frame-max" or "--dump-frame-filter" or "--dump-frame-min-width" or "--probe-pipeline" or "--census-passes" or "--hold-passes" or "--stub-passes" or "--watch-address" or "--log-skips":
+            case "--d3d12-trace-draws" or "--d3d12-trace-pipeline" or "--d3d12-trace-records" or "--d3d12-describe-views" or "--d3d12-watch-target" or "--d3d12-watch-limit" or "--d3d12-watch-rendered" or "--log-draws" or "--dump-frame" or "--dump-frame-dir" or "--dump-frame-max" or "--dump-frame-filter" or "--dump-frame-min-width" or "--probe-pipeline" or "--census-passes" or "--watch-address" or "--log-skips":
                 return SetTraceDraws(option);
             case "--capture-dir" or "--capture-presents" or "--pix-capture" or "--pix-capture-dir" or "--script-capture-run":
                 return SetCapture(option);
@@ -162,7 +162,7 @@ internal sealed class CommandLineParser
     {
         switch (option)
         {
-            case "--watch-transient" or "--watch-hang" or "--skip-compute-chains" or "--empty-indirect-after-skip" or "--retire-waits-all-queues" or "--serialize-queues" or "--keep-waits-at-present" or "--keep-all-waits" or "--no-split-at-waits" or "--user-data-constants" or "--typed-buffer-views" or "--check-null-addresses" or "--no-window-guard" or "--trace-pool-stores":
+            case "--watch-transient" or "--watch-hang" or "--empty-indirect-after-skip" or "--retire-waits-all-queues" or "--serialize-queues" or "--keep-waits-at-present" or "--keep-all-waits" or "--no-split-at-waits" or "--user-data-constants" or "--check-null-addresses" or "--no-window-guard" or "--trace-pool-stores":
                 return SetWatch(option);
             case "--present-wait-idle" or "--log-file-reads" or "--watch-decorations" or "--release-waits" or "--watch-all-waits":
                 return SetWaitIdleOrFileReads(option);
@@ -886,24 +886,6 @@ internal sealed class CommandLineParser
 
                 return true;
             default:
-                return ApplyTargetClears(option);
-        }
-    }
-
-    /// <summary>The accumulating-image diagnostics: the clear census and the per-frame clear.</summary>
-    private bool ApplyTargetClears(string option)
-    {
-        switch (option)
-        {
-            case "--target-clear-census":
-                _options.TargetClearCensus = true;
-
-                return true;
-            case "--clear-targets-each-frame":
-                _options.ClearTargetsEachFrame = true;
-
-                return true;
-            default:
                 return ApplyPerformance(option);
         }
     }
@@ -976,11 +958,7 @@ internal sealed class CommandLineParser
                 _options.IndirectBatch = false;
 
                 return true;
-            case "--indirect-gather-strict":
-                _options.IndirectGather = true;
-                _options.IndirectGatherStrict = true;
 
-                return true;
             case "--indirect-gather-relaxed":
                 _options.IndirectGather = true;
                 _options.IndirectGatherStrict = false;
@@ -1229,7 +1207,7 @@ internal sealed class CommandLineParser
         return true;
     }
 
-    /// <summary><c>--watch-transient</c>, <c>--watch-hang</c> or <c>--skip-compute-chains</c>.</summary>
+    /// <summary><c>--watch-transient</c>, <c>--watch-hang</c> and the other switches without an argument.</summary>
     private bool SetWatch(string option)
     {
         if (option == "--watch-hang")
@@ -1255,10 +1233,6 @@ internal sealed class CommandLineParser
         {
             _options.UserDataConstants = true;
         }
-        else if (option == "--typed-buffer-views")
-        {
-            _options.TypedBufferViews = true;
-        }
         else if (option == "--check-null-addresses")
         {
             _options.CheckNullAddresses = true;
@@ -1266,10 +1240,6 @@ internal sealed class CommandLineParser
         else if (option == "--no-window-guard")
         {
             _options.NoWindowGuard = true;
-        }
-        else if (option == "--skip-compute-chains")
-        {
-            _options.SkipComputeChains = true;
         }
         else if (option == "--empty-indirect-after-skip")
         {
@@ -1297,11 +1267,6 @@ internal sealed class CommandLineParser
         if (option is "--watch-address" or "--log-skips")
         {
             return SetAddressWatch(option);
-        }
-
-        if (option is "--hold-passes" or "--stub-passes")
-        {
-            return SetPassRules(option);
         }
 
         _options.D3D12TraceDraws = true;
@@ -1425,21 +1390,6 @@ internal sealed class CommandLineParser
         {
             _options.D3D12WatchRendered = true;
         }
-    }
-
-    /// <summary><c>--hold-passes consumer=producer|...;...</c> or <c>--stub-passes pass=r,g,b,a;...</c> (no trace).</summary>
-    private bool SetPassRules(string option)
-    {
-        if (option == "--hold-passes")
-        {
-            _options.HoldPasses = Next();
-        }
-        else
-        {
-            _options.StubPasses = Next();
-        }
-
-        return true;
     }
 
     private bool SetCaptureDirectory()

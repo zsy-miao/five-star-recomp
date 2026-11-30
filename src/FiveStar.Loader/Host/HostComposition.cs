@@ -118,15 +118,10 @@ internal static class HostComposition
         Shims.D3D12X.Binding.VramTwins.Mebibytes = options.VramTwinMebibytes;
 
         Shims.D3D12X.DebugLayer.DrawCensus.Passes = options.CensusPasses;
-        Shims.D3D12X.Binding.PassControls.Rules = Shims.D3D12X.Binding.PassRules.Parse(options.HoldPasses, options.StubPasses);
-        Shims.D3D12X.Binding.RawBufferViews.Enabled = !options.TypedBufferViews;
         Shims.D3D12X.DebugLayer.NullAddressCheck.Enabled = options.CheckNullAddresses;
         Shims.D3D12X.XboxAddressUnorderedViews.Mode = Shims.D3D12X.XboxAddressUnorderedViews.ParseMode(options.AddressUavs);
 
         Shims.D3D12X.Resources.DepthTwins.Enabled = options.DepthTwins;
-
-        Shims.D3D12X.DebugLayer.TargetClears.Census = options.TargetClearCensus;
-        Shims.D3D12X.DebugLayer.TargetClears.ClearEachFrame = options.ClearTargetsEachFrame;
 
         // No acceleration structure is built without --raytracing: programs made on demand miss every BVH node.
         Shims.D3D12X.Binding.BvhMiss.Enabled = !options.RayTracing;
