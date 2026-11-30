@@ -232,6 +232,24 @@ public sealed unsafe class MemoryWaitOrderTests
     }
 
     [Fact]
+    public void A_cross_queue_message_of_the_debug_layer_is_counted_with_the_waits_of_the_list_that_caused_it()
+    {
+        const string Message = "ID3D12CommandQueue1::ExecuteCommandLists: Simultaneous-access or Buffer Resource (0x000002007E570010:'Unnamed Object') is still referenced by write GPU operations in-flight on another Command Queue (0x000002007E570020:'Unnamed ID3D12CommandQueue Object'). It is not safe to start write GPU operations now on this Command Queue (0x000002007E570030:'Unnamed ID3D12CommandQueue Object').";
+
+        // A list without waits, then one that waits on a cell with no writer submitted: neither is ordered after that queue.
+        FiveStar.Loader.Shims.D3D12X.DebugLayer.QueueHazards.List(3, 0);
+        FiveStar.Loader.Shims.D3D12X.DebugLayer.QueueHazards.Message(Message);
+        FiveStar.Loader.Shims.D3D12X.DebugLayer.QueueHazards.List(4, 0);
+        FiveStar.Loader.Shims.D3D12X.DebugLayer.QueueHazards.Waited(-1);
+        FiveStar.Loader.Shims.D3D12X.DebugLayer.QueueHazards.Message(Message);
+        FiveStar.Loader.Shims.D3D12X.DebugLayer.QueueHazards.Message("another message");
+
+        string[] lines = FiveStar.Loader.Shims.D3D12X.DebugLayer.QueueHazards.Lines();
+        Assert.Contains(lines, line => line.Contains("buffer 0x2007e570010") && line.Contains("started on queue #3") && line.EndsWith(": None", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.Contains("started on queue #4") && line.EndsWith(": OnOtherCells", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void A_present_takes_the_first_allocator_whose_frame_is_done_and_none_while_all_are_queued()
     {
         // Allocators whose last frames end at fence values 7, 8 and 9; one never used (0).

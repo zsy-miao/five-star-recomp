@@ -89,6 +89,7 @@ internal sealed unsafe class InfoQueueLog
 
             _cookie = cookie;
             _callback = !HResult.Failed(hr);
+            QueueHazards.Enabled |= _callback;
             _queue = queue1;
             _log.Info($"  [d3d12-debug] info-queue messages through RegisterMessageCallback -> {HResult.Format(hr)}");
 
@@ -143,6 +144,14 @@ internal sealed unsafe class InfoQueueLog
     {
         string name = severity >= 0 && severity < SeverityNames.Length ? SeverityNames[severity] : severity.ToString(System.Globalization.CultureInfo.InvariantCulture);
         string line = $"[d3d12-debug] {name} #{id}: {description}";
+
+        if (id == QueueHazards.MessageId && QueueHazards.Message(description))
+        {
+            foreach (string hazard in QueueHazards.Lines())
+            {
+                _log.Info($"  [queue hazards] {hazard}");
+            }
+        }
 
         if (severity > WarningSeverity)
         {

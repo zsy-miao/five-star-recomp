@@ -84,6 +84,9 @@ internal static unsafe class MemoryWaits
     private static readonly Dictionary<nint, List<QueueEdge>> Edges = [];
     private static readonly Dictionary<nint, SegmentSignals> SegmentFences = [];
 
+    /// <summary>A copy of <see cref="Followed"/> read without <see cref="Gate"/> (<see cref="QueueNumber"/>).</summary>
+    private static nint[] _followedQueues = [];
+
     private static Thread? _watcher;
     private static LoaderLog? _log;
     private static long _recorded;
@@ -162,6 +165,7 @@ internal static unsafe class MemoryWaits
 
             Queues.Clear();
             Followed.Clear();
+            Volatile.Write(ref _followedQueues, []);
             Edges.Clear();
             SegmentFences.Clear();
         }
@@ -331,6 +335,11 @@ internal static unsafe class MemoryWaits
             }
 
             var wait = new PendingWait(waits->Address[i], waits->Bytes[i], waits->Comparison[i], waits->Value[i], waits->Mask[i]) { Pipeline = ListActivity.Of((XboxObject*)list)->Pipeline, List = list, Flags = waits->Flags[i] };
+
+            if (DebugLayer.QueueHazards.Enabled)
+            {
+                NoteForHazards(wait);
+            }
 
             if (!wait.Resolve())
             {
@@ -1004,6 +1013,38 @@ internal static unsafe class MemoryWaits
         return $"queue #{queue}'s list 0x{wait.List:x} ({QueueProgress.PipelineName(wait.Pipeline)}) has waited {pending} ms for 0x{wait.Address:x} (op {wait.Comparison}, flags {wait.Flags}) to reach 0x{wait.Value:x}, which holds 0x{wait.Current():x}; writers: {MemoryWaitWriters.Describe(wait.Address)}";
     }
 
+    /// <summary>With the debug layer on: the queue that writes the wait's cell, for <see cref="DebugLayer.QueueHazards"/>.</summary>
+    private static void NoteForHazards(in PendingWait wait)
+    {
+        int writerQueue = NoQueue;
+
+        if (MemoryWaitWriters.Submitted(wait.Address, wait.Comparison, wait.Value, wait.Mask, out var writer))
+        {
+            writerQueue = writer.Queue;
+        }
+
+        DebugLayer.QueueHazards.Waited(writerQueue);
+    }
+
+    /// <summary>
+    /// The number of the followed queue whose desktop queue is <paramref name="inner"/>; -1 when it is not one. Called
+    /// from the debug layer's message callback, which runs under the layer's own lock, so it never takes
+    /// <see cref="Gate"/>: a thread under Gate calls into the device (a queue Wait, a fence's Signal or completed
+    /// value), and the two locks taken in turn stopped every queue in four debug-layer boots.
+    /// </summary>
+    public static int QueueNumber(nint inner)
+    {
+        foreach (nint queue in Volatile.Read(ref _followedQueues))
+        {
+            if (((XboxQueueObject*)queue)->Header.Inner == inner)
+            {
+                return ((XboxQueueObject*)queue)->Number;
+            }
+        }
+
+        return NoQueue;
+    }
+
     /// <summary>A queue whose submissions are followed (its shim fence exists, <see cref="ListSubmissions"/>); added once.</summary>
     public static void Follow(XboxQueueObject* queue)
     {
@@ -1012,6 +1053,7 @@ internal static unsafe class MemoryWaits
             if (!Followed.Contains((nint)queue))
             {
                 Followed.Add((nint)queue);
+                Volatile.Write(ref _followedQueues, [.. Followed]);
             }
         }
     }

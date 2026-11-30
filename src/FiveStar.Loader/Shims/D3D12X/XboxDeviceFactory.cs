@@ -90,7 +90,7 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
         AddressBuffers = new AddressBufferViews(GameMemory);
         AddressViews = new AddressShaderViews(Textures, AddressBuffers, Warnings, log);
         MemoryViews = new GameMemoryViews(memory, SectionHeaps, Warnings, log);
-        PlacedResources.Addresses.Observe(MemoryViews.Add, MemoryViews.Remove);
+        PlacedResources.Addresses.Observe(Placed, MemoryViews.Remove);
         memory.ObservePages(MemoryViews.PageChanged);
 
         // The GPU detile of video planes reads game memory through the address map.
@@ -579,6 +579,11 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
             _log.Info($"  [memory wait table] {line}");
         }
 
+        foreach (string line in DebugLayer.QueueHazards.Lines())
+        {
+            _log.Info($"  [queue hazards] {line}");
+        }
+
         Pipelines?.Cache?.Dispose();
 
         Presenter.Dispose();
@@ -790,5 +795,12 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
         }
 
         _log.Detail(text.Append(')').ToString());
+    }
+
+    /// <summary>A desktop buffer was placed over game memory: programs find it through the address map, and with the debug layer on its range is logged.</summary>
+    private void Placed(AddressRange range)
+    {
+        MemoryViews.Add(range);
+        DebugLayer.QueueHazards.Placed(range, _log);
     }
 }

@@ -235,6 +235,7 @@ internal static unsafe class XboxQueueMethods
 
             if (i > start)
             {
+                NoteBatch(queue, lists[start], desktop[start]);
                 execute(inner, i - start, desktop + start);
                 ListSubmissions.Submitted(queue, lists + start, i - start, objects);
             }
@@ -254,6 +255,25 @@ internal static unsafe class XboxQueueMethods
         }
     }
 
+    /// <summary>With the debug layer on, its cross-queue messages are joined with what is being submitted (<see cref="DebugLayer.QueueHazards"/>).</summary>
+    [HotPath]
+    private static void NoteBatch(XboxQueueObject* queue, nint first, nint desktop)
+    {
+        if (!DebugLayer.QueueHazards.Enabled)
+        {
+            return;
+        }
+
+        nint pipeline = 0;
+
+        if (first != desktop)
+        {
+            pipeline = ListActivity.Of((XboxObject*)first)->Pipeline;
+        }
+
+        DebugLayer.QueueHazards.List(queue->Number, pipeline);
+    }
+
     /// <summary>
     /// The segments of <paramref name="list"/> (a wrapper whose desktop list is <paramref name="last"/>), each after its
     /// waits; a last segment that failed Close is left out (the desktop must not run it), its waits kept.
@@ -264,6 +284,11 @@ internal static unsafe class XboxQueueMethods
         var segments = ListSegments.Of((XboxObject*)list);
         bool lastFailed = ListMemoryWaits.Of((XboxObject*)list)->LastCloseFailed != 0;
         nint inner = queue->Header.Inner;
+
+        if (DebugLayer.QueueHazards.Enabled)
+        {
+            DebugLayer.QueueHazards.List(queue->Number, ListActivity.Of((XboxObject*)list)->Pipeline);
+        }
 
         for (int s = 0; s <= segments->Count; s++)
         {

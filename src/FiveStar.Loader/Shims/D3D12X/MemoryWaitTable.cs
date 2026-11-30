@@ -20,7 +20,7 @@ internal static class MemoryWaitTable
 
     private const int Shown = 24;
 
-    private static readonly ConcurrentDictionary<WaitKind, long> Rows = new();
+    private static readonly ConcurrentDictionary<WaitKind, WaitCells> Rows = new();
 
     /// <summary>Waits that ended as <paramref name="outcome"/> so far.</summary>
     public static long Count(WaitOutcome outcome)
@@ -31,7 +31,7 @@ internal static class MemoryWaitTable
         {
             if (kind.Outcome == outcome)
             {
-                count += waits;
+                count += waits.Count;
             }
         }
 
@@ -42,13 +42,13 @@ internal static class MemoryWaitTable
     public static void Ended(nint pipeline, int queue, uint flags, ulong address, WaitOutcome outcome, int writerQueue)
     {
         var kind = new WaitKind(pipeline, queue, flags, address < ImageEnd, outcome, writerQueue);
-        Rows.AddOrUpdate(kind, 1, static (_, count) => count + 1);
+        Rows.AddOrUpdate(kind, static (_, cell) => new WaitCells(1, cell, cell), static (_, cells, cell) => new WaitCells(cells.Count + 1, Math.Min(cells.First, cell), Math.Max(cells.Last, cell)), address);
     }
 
     /// <summary>The <see cref="Shown"/> most frequent kinds, one a line.</summary>
     public static string[] Lines()
     {
-        var rows = Rows.ToArray().OrderByDescending(row => row.Value).Take(Shown);
+        var rows = Rows.ToArray().OrderByDescending(row => row.Value.Count).Take(Shown);
 
         return [.. rows.Select(row => Line(row.Key, row.Value))];
     }
@@ -71,7 +71,7 @@ internal static class MemoryWaitTable
         }
     }
 
-    private static string Line(WaitKind kind, long count)
+    private static string Line(WaitKind kind, WaitCells cells)
     {
         string cell = "a record's cell";
 
@@ -87,8 +87,11 @@ internal static class MemoryWaitTable
             writer = string.Create(CultureInfo.InvariantCulture, $"writer on queue #{kind.WriterQueue}");
         }
 
-        return string.Create(CultureInfo.InvariantCulture, $"x{count} {QueueProgress.PipelineName(kind.Pipeline)} on queue #{kind.Queue}, flags {kind.Flags}, {cell}: {kind.Outcome}, {writer}");
+        return string.Create(CultureInfo.InvariantCulture, $"x{cells.Count} {QueueProgress.PipelineName(kind.Pipeline)} on queue #{kind.Queue}, flags {kind.Flags}, {cell} (0x{cells.First:x} to 0x{cells.Last:x}): {kind.Outcome}, {writer}");
     }
+
+    /// <summary>One row's count and the lowest and highest cell address waited on.</summary>
+    private readonly record struct WaitCells(long Count, ulong First, ulong Last);
 
     /// <summary>One row's key.</summary>
     private readonly record struct WaitKind(nint Pipeline, int Queue, uint Flags, bool ImageCell, WaitOutcome Outcome, int WriterQueue);
