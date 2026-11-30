@@ -976,11 +976,7 @@ internal sealed class CommandLineParser
                 _options.IndirectBatch = false;
 
                 return true;
-            case "--indirect-gather-strict":
-                _options.IndirectGather = true;
-                _options.IndirectGatherStrict = true;
 
-                return true;
             case "--indirect-gather-relaxed":
                 _options.IndirectGather = true;
                 _options.IndirectGatherStrict = false;

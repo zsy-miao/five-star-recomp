@@ -29,7 +29,7 @@ internal static class PipelineStores
     /// <summary>
     /// Image stores: through a T# they write a desktop texture, committed or in a texture-only heap
     /// (<see cref="Resources.PlacedTextureHeaps"/>), which shares no memory with a buffer; they count only with
-    /// <c>--indirect-gather-strict</c>.
+    /// the strict rules (the default; <c>--indirect-gather-relaxed</c> turns them off).
     /// </summary>
     private static readonly string[] ImagePrefixes = ["image_store", "image_atomic"];
 

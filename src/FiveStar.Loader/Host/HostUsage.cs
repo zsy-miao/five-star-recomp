@@ -165,9 +165,7 @@ internal static class HostUsage
                                  WARNING: on an RTX 5090 it lost the device within 100 to 154 s (DEVICE_HUNG, issue #64)
           --indirect-gather      indirect records nothing earlier in their list segment can have written are clamped in
                                  one prelude before the segment instead of one pass per ExecuteIndirect
-          --indirect-gather-strict  as --indirect-gather, but every memory write and dispatch ends gathering
-                                 (default: a memory write only for arguments it overlaps, a dispatch only when it
-                                 stores to buffers)
+
           --indirect-batch       sets --indirect-gather; with it, by default, records not gathered join one clamp pass per
                                  stretch between barriers after writes (a job table filled while recording)
           --no-indirect-batch    with --indirect-gather: a clamp pass for each ExecuteIndirect not gathered, as before

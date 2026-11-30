@@ -57,7 +57,7 @@ internal static unsafe class IndirectGather
     public static bool Enabled { get; set; }
 
     /// <summary>
-    /// <c>--indirect-gather-strict</c>: every memory write and dispatch ends gathering as before the narrower rules
+    /// The default (off with <c>--indirect-gather-relaxed</c>): every memory write and dispatch ends gathering, not only those of the narrower rules
     /// (<see cref="WroteMemory"/>, <see cref="Dispatched"/>); every memory wait ends it either way (<see cref="WaitRecorded"/>).
     /// </summary>
     public static bool Strict { get; set; }
