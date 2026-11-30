@@ -31,6 +31,7 @@ internal sealed class LoaderHost
     private readonly LoaderLog _log;
     private readonly int _processId;
     private readonly StabilityReport _stability;
+    private readonly GuardedSummaries _summaries;
 
     public LoaderHost(HostOptions options, LoaderRuntime runtime, LoaderLog log, int processId)
     {
@@ -39,6 +40,7 @@ internal sealed class LoaderHost
         _log = log;
         _processId = processId;
         _stability = StabilitySources.Create(runtime);
+        _summaries = new GuardedSummaries(log);
     }
 
     public int Run()
@@ -771,13 +773,28 @@ internal sealed class LoaderHost
         return CommitAccounting.Format(figures);
     }
 
-    /// <summary>The loader counters each thread sample logs.</summary>
+    /// <summary>
+    /// The loader counters each thread sample logs (the hang watch logs them too). Every provider is guarded
+    /// (<see cref="GuardedSummaries"/>): their counters are written by the game's threads as the line is made.
+    /// </summary>
     private string SampledCounters()
     {
-        Shims.D3D12X.Binding.WindowGuard.ReportCaps(_runtime.D3D12X.Presenter.Presents, _log);
+        long pages = 0;
+        long helpers = 0;
+        _summaries.Run("window guard caps", () => Shims.D3D12X.Binding.WindowGuard.ReportCaps(_runtime.D3D12X.Presenter.Presents, _log));
+        string pipelines = _summaries.Of("pipelines", SampledPipelines);
+        _summaries.Run("live pages", () => pages = _runtime.XMemPhysical.LivePages * (long)XMemPhysicalMemory.PageSize);
+        _summaries.Run("helper processes", () => helpers = Shims.D3D12X.Pipelines.CompileBudget.HelperPrivateBytes() + (Shims.D3D12X.Pipelines.PipelineHost.Current?.PrivateBytes ?? 0));
 
+        string memory = _summaries.Of("memory", () => SampledMemory(pages, helpers));
+
+        return string.Join("; ", JoinedCounters(pipelines, memory, pages, helpers)) + string.Concat(AppendedCounters());
+    }
+
+    /// <summary>The pipeline slots' part of the sample line, with the journal prebuild's when one runs.</summary>
+    private string SampledPipelines()
+    {
         string pipelines = _runtime.D3D12X.Pipelines?.Summary ?? "pipeline slots off";
-
         var prebuild = Shims.D3D12X.Pipelines.JournalPrebuild.Current;
 
         if (prebuild is not null)
@@ -785,10 +802,14 @@ internal sealed class LoaderHost
             pipelines += "; " + prebuild.Summary;
         }
 
-        long pages = _runtime.XMemPhysical.LivePages * (long)XMemPhysicalMemory.PageSize;
+        return pipelines;
+    }
+
+    /// <summary>The process's and the machine's memory, and the GPU budget's sample when there is one.</summary>
+    private string SampledMemory(long pages, long helpers)
+    {
         string memory = ProcessMemory.Summary(_runtime.XMem.LiveBytes, pages);
         ulong? gpuSystem = null;
-
         var budget = _runtime.D3D12X.SectionHeaps.Budget;
 
         if (budget is not null && budget.TryReadSystem(out _, out var usage))
@@ -796,7 +817,6 @@ internal sealed class LoaderHost
             gpuSystem = usage;
         }
 
-        long helpers = Shims.D3D12X.Pipelines.CompileBudget.HelperPrivateBytes() + (Shims.D3D12X.Pipelines.PipelineHost.Current?.PrivateBytes ?? 0);
         memory += "; " + ProcessMemory.Machine(pages, helpers, gpuSystem);
 
         if (budget is not null)
@@ -804,9 +824,60 @@ internal sealed class LoaderHost
             memory += "; " + budget.Sample();
         }
 
-        string audio = $"audio: {_runtime.Audio.Summary}; XDsp {_runtime.XDsp.Submitted} commands";
+        return memory;
+    }
 
-        return $"DirectStorage {_runtime.Storage.Summary()}; {pipelines}; {_runtime.D3D12X.Presenter.Presents} presents, {_runtime.D3D12X.FrameThrottle.Summary}; {Shims.D3D12X.ListSubmissions.Summary}; {Shims.D3D12X.States.ResourceBarrierSlots.Summary}; {Shims.D3D12X.MemoryWaitReleases.Summary}; {Stability()}; {_runtime.D3D12X.Residency?.Summary ?? "section windows resident"}; {_runtime.Input.Summary}; {audio}; {memory}; {MemorySnapshot.Summary()}; {WriteCombinedMemory.Summary()}; {Commit(pages, helpers)}; {CommandObjectCounts.Summary}; {Shims.D3D12X.Binding.RawBufferViews.Summary}; {Shims.D3D12X.Binding.RtStandIns.Summary}{_runtime.BvhBuilder.Summary}; {Shims.D3D12X.Resources.MapReadback.Summary}{Shims.D3D12X.IndirectGather.Summary}{Shims.D3D12X.IndirectBatch.Summary}{Shims.D3D12X.Present.GpuKeepAwake.Summary}{GpuTimes()}{ViewChecks()}{Shims.D3D12X.DebugLayer.SnapshotSelfCheck.Summary}{Shims.D3D12X.Binding.SubmissionMirror.Summary}{_runtime.D3D12X.DescriptorHeaps.WholeHeapSummary}{_runtime.D3D12X.Textures.Conversion.Summary()}{_runtime.D3D12X.Textures.Detiles.Summary()}{Shims.D3D12X.Resources.TextureRefreshCauses.Summary()}{Shims.D3D12X.Resources.TextureUploadFrames.Summary()}{Shims.D3D12X.Resources.TextureUploadProfile.Summary()}{Memory.MemoryCensus.Summary()}";
+    /// <summary>The parts of the sample line that "; " joins, in the line's order.</summary>
+    private string[] JoinedCounters(string pipelines, string memory, long pages, long helpers)
+    {
+        var d3d12 = _runtime.D3D12X;
+
+        return
+        [
+            _summaries.Of("DirectStorage", () => $"DirectStorage {_runtime.Storage.Summary()}"),
+            pipelines,
+            _summaries.Of("frame throttle", () => $"{d3d12.Presenter.Presents} presents, {d3d12.FrameThrottle.Summary}"),
+            _summaries.Of("list submissions", () => Shims.D3D12X.ListSubmissions.Summary),
+            _summaries.Of("resource barriers", () => Shims.D3D12X.States.ResourceBarrierSlots.Summary),
+            _summaries.Of("memory wait releases", () => Shims.D3D12X.MemoryWaitReleases.Summary),
+            _summaries.Of("stability", Stability),
+            _summaries.Of("section windows", () => d3d12.Residency?.Summary ?? "section windows resident"),
+            _summaries.Of("input", () => _runtime.Input.Summary),
+            _summaries.Of("audio", () => $"audio: {_runtime.Audio.Summary}; XDsp {_runtime.XDsp.Submitted} commands"),
+            memory,
+            _summaries.Of("memory snapshot", () => MemorySnapshot.Summary()),
+            _summaries.Of("write-combined memory", () => WriteCombinedMemory.Summary()),
+            _summaries.Of("commit", () => Commit(pages, helpers)),
+            _summaries.Of("command objects", () => CommandObjectCounts.Summary),
+            _summaries.Of("raw buffer views", () => Shims.D3D12X.Binding.RawBufferViews.Summary),
+            _summaries.Of("ray tracing stand-ins", () => Shims.D3D12X.Binding.RtStandIns.Summary),
+            _summaries.Of("map readback", () => Shims.D3D12X.Resources.MapReadback.Summary),
+        ];
+    }
+
+    /// <summary>The parts of the sample line that begin with their own "; " (empty when their feature is off), in the line's order.</summary>
+    private string[] AppendedCounters()
+    {
+        var d3d12 = _runtime.D3D12X;
+
+        return
+        [
+            _summaries.Appended("ray-tracing structures", () => _runtime.BvhBuilder.Summary),
+            _summaries.Appended("indirect gather", () => Shims.D3D12X.IndirectGather.Summary),
+            _summaries.Appended("indirect batch", () => Shims.D3D12X.IndirectBatch.Summary),
+            _summaries.Appended("GPU keep-awake", () => Shims.D3D12X.Present.GpuKeepAwake.Summary),
+            _summaries.Appended("GPU timings", GpuTimes),
+            _summaries.Appended("view checks", ViewChecks),
+            _summaries.Appended("snapshot self-check", () => Shims.D3D12X.DebugLayer.SnapshotSelfCheck.Summary),
+            _summaries.Appended("submission mirror", () => Shims.D3D12X.Binding.SubmissionMirror.Summary),
+            _summaries.Appended("whole-heap mirror", () => d3d12.DescriptorHeaps.WholeHeapSummary),
+            _summaries.Appended("texture conversion", () => d3d12.Textures.Conversion.Summary()),
+            _summaries.Appended("texture detiles", () => d3d12.Textures.Detiles.Summary()),
+            _summaries.Appended("texture refresh causes", () => Shims.D3D12X.Resources.TextureRefreshCauses.Summary()),
+            _summaries.Appended("texture upload frames", () => Shims.D3D12X.Resources.TextureUploadFrames.Summary()),
+            _summaries.Appended("texture upload profile", () => Shims.D3D12X.Resources.TextureUploadProfile.Summary()),
+            _summaries.Appended("memory census", () => Memory.MemoryCensus.Summary()),
+        ];
     }
 
     /// <summary><c>--keep-waits</c>: the named release paths keep their memory waits (unknown names are warned about).</summary>

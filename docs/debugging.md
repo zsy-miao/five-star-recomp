@@ -38,7 +38,9 @@ suspends it, reads its context, copies its stack and resumes it without returnin
 collection never waits on a suspended thread; holding it across our own P/Invokes froze a whole run once), then
 unwinds the copy through `.pdata`; the hang watch reads its fence-wait registers the same way. The routine runs on a worker and a snapshot that does not come back in 250 ms is skipped (`[sample] stack capture stuck on thread N`), its worker, handle and buffers abandoned, so the sampler and the hang watch go on; the copy is skipped when rsp lies below the stack's committed limit (a stack the game switched to), which could fault the thread suspended.
 The calling thread is
-never captured: suspending itself, it would never resume.
+never captured: suspending itself, it would never resume. Each part of the counter line and each step of a sample is
+guarded (`GuardedSummaries`): a part that throws, its counters being written by the game's threads meanwhile, is logged
+once (`ERROR [sample] <part> threw`) and reads `<part> failed` in the line; the sampler never ends the game.
 The walk stops at the first address outside a module (JIT code). `--cpu-sample` uses the same snapshot (64 KiB of
 stack at most) and, when the walk ends in managed code, scans the copy above it for the first return address into a
 mapped image with a call before it: the game's call into our shim, named from its IAT slot (the call-trace thunk or

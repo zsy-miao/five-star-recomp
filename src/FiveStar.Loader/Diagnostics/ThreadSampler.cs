@@ -22,6 +22,7 @@ internal sealed class ThreadSampler
     private readonly Func<string> _counters;
     private readonly LoaderLog _log;
     private readonly ThreadProfiler? _profiler;
+    private readonly GuardedSummaries _steps;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private Dictionary<string, ulong> _lastTotals = new(StringComparer.Ordinal);
 
@@ -36,6 +37,7 @@ internal sealed class ThreadSampler
         _counters = counters;
         _log = log;
         _profiler = profile ? new ThreadProfiler(images, log) : null;
+        _steps = new GuardedSummaries(log);
     }
 
     public void Start(TimeSpan interval)
@@ -50,11 +52,21 @@ internal sealed class ThreadSampler
         for (int number = 1; ; number++)
         {
             Thread.Sleep(interval);
-            _log.Info($"{Prefix}#{number} at {_clock.Elapsed.TotalSeconds:F1} s: {_counters()}");
-            LogCalls();
-            _stacks.Log(_log, Prefix);
-            _profiler?.Run(_stacks.Modules());
+            LogCounters(number);
+            _steps.Run("calls since the last sample", LogCalls);
+            _steps.Run("thread stacks", () => _stacks.Log(_log, Prefix));
+            _steps.Run("thread profile", () => _profiler?.Run(_stacks.Modules()));
         }
+    }
+
+    /// <summary>
+    /// The sample's line of counters. This thread only reads what the game's threads write: a step of a sample that
+    /// throws is logged once (<see cref="GuardedSummaries"/>) and the sampling goes on, it never ends the game.
+    /// </summary>
+    internal void LogCounters(int number)
+    {
+        string counters = _steps.Of("sample counters", _counters);
+        _log.Info($"{Prefix}#{number} at {_clock.Elapsed.TotalSeconds:F1} s: {counters}");
     }
 
     private void LogCalls()
