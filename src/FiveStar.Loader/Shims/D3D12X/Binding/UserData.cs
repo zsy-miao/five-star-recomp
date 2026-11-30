@@ -15,6 +15,10 @@ internal static unsafe class UserData
     public const uint GraphicsBase = 8;
     public const uint ComputeBase = 4;
 
+    /// <summary>The dwords a graphics stage's SGPRs span (s0 to s31) and a compute program's (s0 to s15): what every upload holds at least.</summary>
+    public const uint GraphicsDwords = GraphicsBase + RootLayouts.GraphicsSgprs;
+    public const uint ComputeDwords = ComputeBase + RootLayouts.ComputeSgprs;
+
     /// <summary>System SGPRs before the user data of merged (mesh, geometry) programs.</summary>
     private const uint MergedShift = 8;
 
@@ -100,8 +104,12 @@ internal static unsafe class UserData
 
     /// <summary>
     /// The user-data dwords a draw or dispatch must upload: up to the last SGPR of the bind point's root signature (the
-    /// graphics base covers dwords 0 to 7, the copy mesh programs read), rounded up to 16 bytes; all 128 without a
-    /// known layout.
+    /// graphics base covers dwords 0 to 7, the copy mesh programs read), rounded up to 16 bytes, and never fewer than the
+    /// stage's user SGPRs (<see cref="GraphicsDwords"/>, <see cref="ComputeDwords"/>); all 128 without a known layout.
+    /// A program reads SGPRs its root signature has no parameter for: PS_DeferredPedTexturedNC takes its texture table
+    /// from s15 and its sampler table from s16 where the root signature ends at s14 (7 SGPRs, 16 dwords uploaded).
+    /// Past the upload such an SGPR read what the ring block held from the recording that had it before: s16 was not 0
+    /// in one draw in ten, and that draw sampled with other samplers.
     /// </summary>
     [HotPath]
     public static uint Used(CommandListBindings* bindings, bool compute)
@@ -114,13 +122,20 @@ internal static unsafe class UserData
         }
 
         uint used = GraphicsBase;
+        uint least = GraphicsDwords;
 
         if (compute)
         {
             used = ComputeBase;
+            least = ComputeDwords;
         }
 
         used = (used + (uint)layout->Sgprs() + DwordsPerVector - 1) & ~(DwordsPerVector - 1);
+
+        if (used < least)
+        {
+            used = least;
+        }
 
         if (used > CommandListBindings.UserDataDwords)
         {

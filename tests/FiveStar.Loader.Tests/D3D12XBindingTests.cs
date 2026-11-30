@@ -186,14 +186,21 @@ public sealed unsafe class D3D12XBindingTests
         Assert.Equal(new byte[] { 1, 3, 2, 1 }, new[] { layout.Sizes[0], layout.Sizes[1], layout.Sizes[2], layout.Sizes[3] });
         Assert.Equal(7, layout.Sgprs());
 
-        // A draw uploads the dwords up to the root signature's last SGPR, in 16-byte steps: compute s4 + 7, graphics s8 + 7.
+        // A draw uploads the dwords up to the root signature's last SGPR, in 16-byte steps, and at least every SGPR its
+        // stage has (a program reads SGPRs past the root signature's): compute s0 to s15, graphics s0 to s31.
         var bindings = (CommandListBindings*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)sizeof(CommandListBindings));
         Assert.Equal((uint)CommandListBindings.UserDataDwords, UserData.Used(bindings, true));
 
         bindings->ComputeLayout = &layout;
         bindings->GraphicsLayout = &layout;
-        Assert.Equal(12u, UserData.Used(bindings, true));
-        Assert.Equal(16u, UserData.Used(bindings, false));
+        Assert.Equal(UserData.ComputeDwords, UserData.Used(bindings, true));
+        Assert.Equal(UserData.GraphicsDwords, UserData.Used(bindings, false));
+
+        layout.Sizes[1] = 30;
+        layout.Offsets[2] = 31;
+        layout.Offsets[3] = 33;
+        Assert.Equal(40u, UserData.Used(bindings, true));
+        Assert.Equal(44u, UserData.Used(bindings, false));
         System.Runtime.InteropServices.NativeMemory.Free(bindings);
     }
 
