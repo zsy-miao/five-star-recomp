@@ -37,6 +37,9 @@ internal static class FrameTimeline
     private static readonly Dictionary<int, List<ulong>> PendingWaits = [];
     private static readonly Lock Gate = new();
 
+    [ThreadStatic]
+    private static long _last;
+
     private static string? _path;
     private static string? _screen;
     private static bool _screenSeen;
@@ -130,6 +133,37 @@ internal static class FrameTimeline
         }
     }
 
+    /// <summary>A moment on this thread's track, with a value.</summary>
+    public static void Moment(string name, long arg)
+    {
+        if (Open)
+        {
+            long now = Stopwatch.GetTimestamp();
+            Add(new Event('i', CpuProcess, Thread(), now, now, name, arg));
+        }
+    }
+
+    /// <summary>Microseconds since this thread's last call (0 the first time), for the gap between its submissions.</summary>
+    public static long SinceLast()
+    {
+        long now = Stopwatch.GetTimestamp();
+        long last = _last;
+        _last = now;
+
+        if (last == 0)
+        {
+            return 0;
+        }
+
+        return Microseconds(now - last);
+    }
+
+    /// <summary>Stopwatch ticks in whole microseconds.</summary>
+    public static long Microseconds(long ticks)
+    {
+        return (long)(ticks * MicrosecondsPerSecond / Stopwatch.Frequency);
+    }
+
     /// <summary>A moment on <paramref name="queue"/>'s track (a wait or signal enqueued), with a value such as a fence value or ticket.</summary>
     [HotPath]
     public static void QueueEvent(int queue, string name, long arg)
@@ -205,7 +239,7 @@ internal static class FrameTimeline
         {
             if (!ThreadNames.ContainsKey(id))
             {
-                ThreadNames[id] = System.Threading.Thread.CurrentThread.Name ?? $"thread {id}";
+                ThreadNames[id] = System.Threading.Thread.CurrentThread.Name ?? $"{Diagnostics.ThreadStacks.Name(Native.Kernel32.GetCurrentThreadId())} ({id})";
             }
         }
 

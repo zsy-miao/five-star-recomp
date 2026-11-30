@@ -88,7 +88,9 @@ internal static unsafe class MapReadback
         }
         else
         {
+            long timeline = DebugLayer.FrameTimeline.Begin();
             WaitAndFill(device, texture, throttle, game);
+            DebugLayer.FrameTimeline.Span(timeline, "Map readback wait");
             Trace(texture, game, "read after a wait");
         }
 

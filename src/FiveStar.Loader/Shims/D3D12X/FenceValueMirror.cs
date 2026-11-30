@@ -255,6 +255,7 @@ internal sealed unsafe class FenceValueMirror : IDisposable
         }
 
         long latency = Stopwatch.GetTimestamp() - at;
+        DebugLayer.FrameTimeline.Moment("fence cell updated (us since the game's signal)", DebugLayer.FrameTimeline.Microseconds(latency));
 
         if (latency > Volatile.Read(ref _longestLatency))
         {

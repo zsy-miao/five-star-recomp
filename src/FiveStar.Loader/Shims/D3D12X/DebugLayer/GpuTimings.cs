@@ -29,8 +29,12 @@ namespace FiveStar.Loader.Shims.D3D12X.DebugLayer;
 /// </summary>
 internal static unsafe class GpuTimings
 {
-    /// <summary>Query blocks in the ring, one per recording; at about 300 recordings a frame and 1-2 frames a second the ring turns every 4-7 s.</summary>
-    private const int Blocks = 2048;
+    /// <summary>
+    /// Query blocks in the ring, one per recording. The game records thousands of lists a second (2,048 blocks left
+    /// 100,000 to 560,000 recordings untimed every 30 s at the Move around prompt), so a block is also free again once
+    /// its submission was read.
+    /// </summary>
+    private const int Blocks = 16384;
 
     /// <summary>
     /// Queries per recording: up to 255 passes and the end; later boundaries extend the last pass. An indirect execution
@@ -503,6 +507,12 @@ internal static unsafe class GpuTimings
             }
 
             Read(submission);
+
+            // Read: the block is free for a new recording unless a newer one holds it already.
+            if (Volatile.Read(ref Generations[submission.Recording.Block]) == submission.Recording.Generation)
+            {
+                Volatile.Write(ref LastUse[submission.Recording.Block], 0);
+            }
         }
     }
 
