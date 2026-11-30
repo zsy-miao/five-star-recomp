@@ -307,6 +307,21 @@ public sealed class StageLinkerTests
         Assert.Equal(fitted, StageLinker.FitMeshOutputs(fitted));
     }
 
+    [Fact]
+    public void A_mesh_program_that_fits_only_without_cull_flags_culls_by_degenerate_indices()
+    {
+        var members = string.Concat(Enumerable.Range(0, 15).Select(index => $"  float4 param{index} : TEXCOORD{index};\n"));
+        var producer = $"struct Out {{\n{members}  float4 pos0 : SV_Position;\n}};\n"
+            + "void main(uint in_gi : SV_GroupIndex, out vertices Out verts[128], out indices uint3 tris[128], out primitives MSPrim prims[128]) {\n"
+            + "  tris[in_gi] = uint3(0u, 1u, 2u); prims[in_gi].cull = in_gi > 3u;\n}\n";
+
+        var fitted = StageLinker.FitMeshOutputs(producer);
+
+        Assert.Contains("param14 : TEXCOORD14", fitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("out primitives", fitted, StringComparison.Ordinal);
+        Assert.Contains("if (in_gi > 3u) { tris[in_gi] = uint3(0u, 0u, 0u); }", fitted, StringComparison.Ordinal);
+    }
+
     private static PsvElement Element(string name, int index, int row)
     {
         return new PsvElement(name, index, 1, row, 4, 0, true, PsvSemanticKind.Arbitrary, 3, 2);

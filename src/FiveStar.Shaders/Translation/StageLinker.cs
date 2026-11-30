@@ -86,8 +86,14 @@ public static partial class StageLinker
         }
 
         linked = OutputNarrowing.Apply(linked, layout.Narrowed);
+        linked = Drop(linked, dropped);
 
-        return Drop(linked, dropped);
+        if (dropUnread)
+        {
+            return CullByIndices(linked);
+        }
+
+        return linked;
     }
 
     /// <summary>
@@ -98,6 +104,7 @@ public static partial class StageLinker
     /// </summary>
     public static string FitMeshOutputs(string hlsl)
     {
+        hlsl = CullByIndices(hlsl);
         var entry = MeshCountsPattern().Match(hlsl);
         var match = OutStructPattern().Match(hlsl);
 
@@ -131,6 +138,36 @@ public static partial class StageLinker
         var group = match.Groups["members"];
 
         return Drop(hlsl[..group.Index] + string.Join("\n", kept) + hlsl[(group.Index + group.Length)..], dropped);
+    }
+
+    /// <summary>
+    /// A mesh program whose vertex outputs fit 32 KB only without the cull flag of each primitive: it outputs no
+    /// primitive attributes, and a culled primitive gets the degenerate indices (0, 0, 0) instead, which cover no pixel
+    /// (PS_DeferredPedDecalTextured reads 15 whole params: 64 scalars a vertex, 32 KB with nothing left for the flags).
+    /// As it is otherwise.
+    /// </summary>
+    private static string CullByIndices(string hlsl)
+    {
+        var entry = MeshCountsPattern().Match(hlsl);
+        var match = OutStructPattern().Match(hlsl);
+
+        if (!entry.Success || !match.Success)
+        {
+            return hlsl;
+        }
+
+        var vertices = int.Parse(entry.Groups["vertices"].Value, CultureInfo.InvariantCulture);
+        var primitives = int.Parse(entry.Groups["primitives"].Value, CultureInfo.InvariantCulture);
+        var scalars = match.Groups["members"].Value.Split('\n').Select(Parse).Sum(Scalars);
+
+        if (((scalars * vertices) + primitives) * ScalarBytes <= MeshOutputBytes || scalars * vertices * ScalarBytes > MeshOutputBytes)
+        {
+            return hlsl;
+        }
+
+        hlsl = PrimitiveOutputPattern().Replace(hlsl, string.Empty);
+
+        return CullWritePattern().Replace(hlsl, "if (${cull}) { tris[in_gi] = uint3(0u, 0u, 0u); }");
     }
 
     /// <summary>The 4-byte scalars of an output: its vector width times its array length.</summary>
@@ -353,6 +390,12 @@ public static partial class StageLinker
 
     [GeneratedRegex(@"out vertices Out verts\[(?<vertices>\d+)\].*?out primitives MSPrim prims\[(?<primitives>\d+)\]")]
     private static partial Regex MeshCountsPattern();
+
+    [GeneratedRegex(@", out primitives MSPrim prims\[\d+\]")]
+    private static partial Regex PrimitiveOutputPattern();
+
+    [GeneratedRegex(@"prims\[in_gi\]\.cull = (?<cull>[^;]+);")]
+    private static partial Regex CullWritePattern();
 
     [GeneratedRegex(@"^struct Out \{\n(?<members>.*?)\n\};", RegexOptions.Singleline | RegexOptions.Multiline)]
     private static partial Regex OutStructPattern();

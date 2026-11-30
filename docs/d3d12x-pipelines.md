@@ -370,5 +370,6 @@ On an estimate alone the guard only warns; the log line names its source.
 `--skip-pipelines <text,...>` keeps pipelines whose programs' names hold one of the texts as stand-ins: never built or
 loaded, their draws skipped and logged once each. A text ending in `@superstep` holds only the mesh programs this
 adapter would run in the superstep form. Prologue boots hold
-`LinearDepthSkin,bvh_,rtdirectionalshadows,ScreenProbes_EvaluateRayRequests_RayBinning`: the linear-depth skinned
-passes alone cost several hundred milliseconds of GPU a frame.
+`bvh_,rtdirectionalshadows,ScreenProbes_EvaluateRayRequests_RayBinning`, all ray-tracing work. `LinearDepthSkin` is no
+longer held: its programs now run in their native wave form, and drawing its 21 pipelines in the yard boot cost 2 ms of
+GPU a frame (253 against 251 ms), where the superstep form had cost several hundred.
