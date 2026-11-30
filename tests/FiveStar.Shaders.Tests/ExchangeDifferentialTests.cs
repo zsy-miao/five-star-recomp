@@ -92,7 +92,7 @@ public sealed class ExchangeDifferentialTests : IClassFixture<WarpFixture>
     }
 
     /// <summary>The programs FIVESTAR_DIFF_NAMES names, or null.</summary>
-    private static List<string>? Named()
+    internal static List<string>? Named()
     {
         var names = Environment.GetEnvironmentVariable(NamesVariable);
 
@@ -106,7 +106,7 @@ public sealed class ExchangeDifferentialTests : IClassFixture<WarpFixture>
         return [.. Directory.GetFiles(RealProgramTheoryAttribute.Folder!, "*.fssm").Where(path => parts.Any(part => Path.GetFileName(path).Contains(part, StringComparison.Ordinal))).Order(StringComparer.Ordinal)];
     }
 
-    private static int Number(string variable, int fallback)
+    internal static int Number(string variable, int fallback)
     {
         if (int.TryParse(Environment.GetEnvironmentVariable(variable), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
         {

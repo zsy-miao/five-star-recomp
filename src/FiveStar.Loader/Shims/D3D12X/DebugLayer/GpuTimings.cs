@@ -46,7 +46,8 @@ internal static unsafe class GpuTimings
     /// </summary>
     private const int PipelineQueriesPerBlock = 1024;
 
-    private const int PipelinesShown = 15;
+    // Enough to price every superstep and group-wave program a scene runs, not only the heaviest.
+    private const int PipelinesShown = 80;
 
     /// <summary>ID3D12GraphicsCommandList::EndQuery and ::ResolveQueryData; ID3D12CommandQueue::GetTimestampFrequency; ID3D12Fence::GetCompletedValue (d3d12.h).</summary>
     private const int EndQuerySlot = 53;

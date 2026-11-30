@@ -67,6 +67,13 @@ internal sealed partial class ProgramEmitter
             text = text.Replace("CodeLoadLane(", "CodeLoad(", StringComparison.Ordinal);
         }
 
+        if (_state.HalfLanes)
+        {
+            // Written into the program, not the runtime header, so no other program's source changes.
+            text = text.Replace("vw_read(", "vw_half_read(", StringComparison.Ordinal);
+            text = text.Replace(PreludeInclude + "\n", PreludeInclude + "\n" + HalfLanesHelpers, StringComparison.Ordinal);
+        }
+
         return Finish(text);
     }
 
@@ -91,6 +98,11 @@ internal sealed partial class ProgramEmitter
         if (_state.ComputeLanes)
         {
             lines[0] = "#define VW_COMPUTE_LANES 1\n" + lines[0];
+        }
+
+        if (_state.HalfLanes)
+        {
+            lines[0] = HlslTranslator.HalfLanesDefine + "\n" + lines[0];
         }
 
         if (_state.ComputeWindows is not null)
@@ -632,6 +644,25 @@ internal sealed partial class ProgramEmitter
     }
 
     private const string PreludeInclude = "#include \"rdna_prelude.hlsli\"";
+
+    /// <summary>
+    /// A program in 32-lane halves (Waves.HalfLanes): the thread's new group index, 32 times its hardware wave's number
+    /// (taken in arrival order) plus its hardware lane, so hardware wave k is console lanes 32k .. 32k+31 in order
+    /// whatever order the hardware gives a group's threads (NVIDIA puts a 2D group's in 2x2 quads); and a lane read, the
+    /// hardware read of the lane within the half.
+    /// </summary>
+    private const string HalfLanesHelpers = """
+        groupshared uint g_vw_halves;
+        uint vw_half_thread(uint gi) {
+            if (gi == 0u) g_vw_halves = 0u;
+            GroupMemoryBarrierWithGroupSync();
+            uint wave = 0u;
+            if (WaveIsFirstLane()) InterlockedAdd(g_vw_halves, 1u, wave);
+            return WaveReadLaneFirst(wave) * 32u + WaveGetLaneIndex();
+        }
+        uint vw_half_read(uint x, uint lane) { return WaveReadLaneAt(x, lane & 31u); }
+
+        """;
 
     [GeneratedRegex(@"\bRW(Texture[123]D(?:Array)?|ByteAddressBuffer|Buffer|StructuredBuffer)\b")]
     private static partial Regex WritableViewPattern();

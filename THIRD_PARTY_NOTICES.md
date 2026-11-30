@@ -134,6 +134,15 @@ the rule of `src/FiveStar.Loader/Shims/D3D12X/IndirectWidth.cs`: an indirect dis
 whole on AMD and NVIDIA cards, where D3D12 names 65,535 for a direct dispatch. The rule and the cards it holds on are
 theirs; the code is written anew, with the credit in the file.
 
+## VIctory-Drumroll
+
+https://github.com/liam-mcelhaney122/VIctory-Drumroll, GPL-3.0, a fork in the VIctory family (copyright the VIctory
+contributors). Revision `b3e7d82` (`crates/victory-shader/src/emit/lower.rs`, the wave decision for compute programs
+and `thread_id`) gave the rule of `src/FiveStar.Shaders/Translation/Waves/HalfLanes.cs`: a wave64 compute program whose
+lane reads stay inside 32-lane halves runs exactly in 32-lane waves once each hardware wave is numbered as one half of a
+console wave. The rule is theirs; the code is written anew (the window analysis decides what a half cannot see, and
+the threads are numbered from the hardware waves through a groupshared counter, not from the first lane's index).
+
 ## Kelvaroq
 
 https://github.com/fablinoo/kelvaroq, revision `132217b5734b06cd8d40ac2e6889f46b2768ee4b`, GPL-3.0, a fork in the VIctory

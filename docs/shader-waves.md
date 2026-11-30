@@ -163,6 +163,30 @@ so a plain store or an atomic after a read not yet ordered gets a barrier as wel
 reads`; `cs_lds_write_after_read_w64`). Stores after stores are not ordered. shadPS4 does the same for one-wave groups
 (facts only). 6 of 14 such programs in a 400-program sample get 1 to 3.
 
+**Halves** (`Translation/Waves/HalfLanes`, after VIctory-Drumroll's rule, THIRD_PARTY_NOTICES.md). A wave64 compute
+program that would be pinned to 64 lanes for its lane reads runs exactly in 32-lane waves instead, without a group-wave
+or superstep form, when all of these hold:
+
+| Condition | Why |
+|---|---|
+| every lane read stays inside an aligned group of 32 lanes (`LaneReach`: DPP rows, `ds_swizzle`, `v_permlane16`/`x16`; not `v_readlane` of lane 32 or a lane in an SGPR, `ds_bpermute`) | a half reads only itself |
+| the window analysis in its compute form passes | ballots, "any lane", first lanes and LDS between barriers give the console's results in halves |
+| the group holds more than 32 threads, in whole halves | each hardware wave is one half |
+
+Such a program starts with `#define VW_HALF_LANES 1`, is pinned to 32 lanes and numbers its threads from the hardware
+waves: a groupshared counter gives each wave a number in arrival order, and `in_gi = 32 * wave + WaveGetLaneIndex()`
+(the thread ids follow from it), so hardware wave k is console lanes 32k .. 32k+31 in order whatever order the hardware
+gives a group's threads (NVIDIA puts a 2D group's in 2x2 quads). A lane read is the hardware read of the lane within the
+half (`vw_half_read`). Both helpers are written into the program, so no other program's source changes. WARP refuses
+the 32-lane pin; the tests run these forms with `FIVESTAR_TEST_ADAPTER=hardware`.
+
+In the yard scene 6 of the 145 programs pinned to 64 lanes take it: `cascadeshadows_processing~CS_ComputeMinMax`,
+`depth_pyramid~CS_DepthPyramid2` and the 2- and 3-level `im~CS_Texture2DMipmap*` (`CS_Texture2DMipmap3_RGBA` took
+3.2 ms a frame as its group-wave form). The 4-level mips, `CS_MinMaxDilate*`, `CS_MinMaxGenerateMipMaps` and the trail
+map reductions also read lanes 32 and 36 (`v_readlane`) and stay as they were. Mesh programs in their superstep form
+all wait on results across halves (the first lane's GS_ALLOC_REQ count, branches on "any lane" of the whole wave or on
+VCC), so the rule changes none of them.
+
 **Variant selection** (`FiveStar.Graphics.Programs.VariantSelector`). `fivestar shader translate` writes
 `<out>/variants.json` (`ShaderManifest`): per compiled program its stage, native DXIL, console wave, floor, pinned
 wave size, wave32 variant and mesh fallback, so a runtime picks the DXIL without reading HLSL. For an adapter

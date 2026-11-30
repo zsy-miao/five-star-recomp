@@ -13,6 +13,8 @@ namespace FiveStar.Shaders.Tests;
 /// </summary>
 public sealed class ComputeShaderTests : IClassFixture<WarpFixture>
 {
+    private const int HalfWave = 32;
+
     private const string FullWaveReason = "needs a PC wave as wide as the AMD wave (32 or 64 lanes); WARP runs 4-lane waves";
 
     private readonly WarpFixture _fixture;
@@ -38,6 +40,40 @@ public sealed class ComputeShaderTests : IClassFixture<WarpFixture>
         var mismatches = new ComputeCaseRunner(_fixture).RunGroupWave(ComputeCases.Find(name));
 
         Assert.True(mismatches.Count == 0, $"{mismatches.Count} mismatches:\n{string.Join("\n", mismatches.Take(16))}");
+    }
+
+    /// <summary>
+    /// A wave64 program whose lane reads stay inside 32-lane halves runs pinned to 32 lanes with its threads numbered from
+    /// the hardware waves (Waves.HalfLanes) and gives every thread the console's result; the others are not in halves. On
+    /// a device with 32-lane waves only (FIVESTAR_TEST_ADAPTER=hardware).
+    /// </summary>
+    [WarpTheory]
+    [MemberData(nameof(Wave64Cases))]
+    public void A_wave64_program_whose_lane_reads_stay_in_halves_runs_in_32_lane_waves(string name)
+    {
+        // The form is pinned to 32 lanes, which WARP (4-lane waves) refuses: it runs with FIVESTAR_TEST_ADAPTER=hardware.
+        if (_fixture.ComputeWaveSize < HalfWave)
+        {
+            return;
+        }
+
+        var mismatches = new ComputeCaseRunner(_fixture).RunHalfLanes(ComputeCases.Find(name));
+
+        Assert.True(mismatches is null || mismatches.Count == 0, $"{mismatches?.Count} mismatches:\n{string.Join("\n", (mismatches ?? []).Take(16))}");
+    }
+
+    /// <summary>Swizzles stay in halves; a readlane of lane 32 and above reads the other half.</summary>
+    [WarpFact]
+    public void Swizzles_run_in_halves_and_a_readlane_does_not()
+    {
+        var runner = new ComputeCaseRunner(_fixture);
+        var wave64 = ComputeWaveCases.All().Where(testCase => testCase.Wave == 64).ToList();
+        var swizzle = runner.HalfLanesForm(wave64.First(testCase => testCase.Name.StartsWith("cs_ds_swizzle", StringComparison.Ordinal)));
+
+        Assert.NotNull(swizzle);
+        Assert.Contains("[WaveSize(32)]\n[numthreads(", swizzle, StringComparison.Ordinal);
+        Assert.Contains("in_gi = vw_half_thread(in_gi);", swizzle, StringComparison.Ordinal);
+        Assert.Null(runner.HalfLanesForm(wave64.First(testCase => testCase.Name.StartsWith("cs_readlane", StringComparison.Ordinal))));
     }
 
     // Raw programs number their threads for 64-thread groups; ds_permute's loop over lanes has no superstep form.

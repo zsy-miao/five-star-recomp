@@ -101,6 +101,14 @@ internal sealed class TranslationState
     /// </summary>
     public string? ComputeWindows { get; set; }
 
+    /// <summary>The program is translated to be pinned to a wave size (TranslationOptions.PinWaveSize), so it may run in halves.</summary>
+    public bool PinsWaves { get; init; }
+
+    /// <summary>
+    /// A wave64 compute program that runs as 32-lane halves, exactly (Waves.HalfLanes, rdna_prelude.hlsli's VW_HALF_LANES).
+    /// </summary>
+    public bool HalfLanes { get; set; }
+
     /// <summary>A mesh program the window analysis rejects may keep the native form, approximately (TranslationOptions.FastWaves).</summary>
     public bool FastWaves { get; init; }
 
