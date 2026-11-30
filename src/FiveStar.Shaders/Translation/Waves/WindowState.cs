@@ -157,7 +157,12 @@ internal sealed class WindowState
                     ballot = null;
                 }
 
-                fact = fact with { Uniform = fact.AllUniform, Held = fact.Exact, ActiveExact = 0, BallotOf = ballot };
+                fact = fact with { Uniform = fact.AllUniform, Held = fact.Exact, ActiveExact = 0, BallotOf = ballot, BallotWider = false };
+            }
+            else if (!ActiveLaneFacts.Disabled && fact.BallotOf is not null and not MaskKind.Uniform)
+            {
+                // A ballot of a mask inside EXEC holds lanes that are inactive from here on.
+                fact = fact with { BallotWider = true };
             }
 
             entry = fact;

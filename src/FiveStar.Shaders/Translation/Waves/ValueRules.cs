@@ -221,6 +221,30 @@ internal static partial class ValueRules
     }
 
     /// <summary>
+    /// The kind <c>lane_bit(lo, hi)</c> has as a lane mask now: the ballot's (<see cref="LaneBitKind"/>), but nothing
+    /// known for a ballot of a mask inside EXEC taken before EXEC shrank (<see cref="ValueFact.BallotWider"/>: it holds
+    /// lanes that are inactive now, so an EXEC read back from it grows); null for any other expression.
+    /// </summary>
+    public static MaskKind? LaneBitMask(string text, WindowState state)
+    {
+        var kind = LaneBitKind(text, state);
+
+        if (kind is null or MaskKind.Uniform)
+        {
+            return kind;
+        }
+
+        var bit = LaneBitPattern().Match(text);
+
+        if (Operand(bit.Groups["lo"].Value, state).BallotWider || Operand(bit.Groups["hi"].Value, state).BallotWider)
+        {
+            return MaskKind.Other;
+        }
+
+        return kind;
+    }
+
+    /// <summary>
     /// <c>vw_any(mask)</c> of a mask that is active and a uniform value: on a window holding an active lane both the
     /// window and the console answer the uniform value.
     /// </summary>

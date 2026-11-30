@@ -39,6 +39,13 @@ internal readonly record struct ValueFact(uint Exact, uint Held, uint Uniform, u
     public MaskKind? BallotOf { get; init; }
 
     /// <summary>
+    /// For <see cref="BallotOf"/>: EXEC shrank after the ballot was taken. The mask is still its uniform value on the
+    /// lanes active now, but it holds lanes outside EXEC: read back by <c>lane_bit</c> it is no mask inside EXEC, and an
+    /// EXEC restored from it has grown.
+    /// </summary>
+    public bool BallotWider { get; init; }
+
+    /// <summary>
     /// The bits that equal the console's value on every lane active now in the window (with EXEC itself the console's): a
     /// value written under <c>if (active)</c> from such inputs, whatever the inactive lanes keep. Valid while EXEC only
     /// shrinks; read through <see cref="OnActive"/>, which includes <see cref="Exact"/>.
@@ -79,7 +86,7 @@ internal readonly record struct ValueFact(uint Exact, uint Held, uint Uniform, u
         return new ValueFact(exact, held, uniform, allUniform, kind, nonEmpty, constant)
         {
             Full = first.Full && second.Full, OwnBits = first.HasOwnBits && second.HasOwnBits, BallotOf = SameBallot(first, second),
-            ActiveExact = first.OnActive & second.OnActive,
+            ActiveExact = first.OnActive & second.OnActive, BallotWider = first.BallotWider || second.BallotWider,
         };
     }
 

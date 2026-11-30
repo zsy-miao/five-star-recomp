@@ -63,6 +63,64 @@ public sealed class WindowFactsTests
         Assert.Equal(0u, state.Get("v8").OnActive);
     }
 
+    [Fact]
+    public void Exec_read_back_from_a_ballot_taken_before_it_shrank_has_grown()
+    {
+        // EXEC saved as ballot halves and shrunk; under the smaller EXEC a value is written and a first lane read.
+        var state = Run(
+            "active = active && (v5 == 0u);",
+            "m_s24 = active;",
+            "s24 = vw_ballot(m_s24).x;",
+            "s25 = vw_ballot(m_s24).y;",
+            "active = active && (in_gi < 7u);",
+            "v8 = vw_count(active);",
+            "if (active) v8 = 5u;",
+            "if (active) v9 = s3;",
+            "s7 = readfirstlane(v9, active);");
+
+        Assert.Equal(ValueFact.AllBits, state.Get("v8").OnActive);
+        Assert.True(state.Get("s7").IsHeld);
+
+        // The lanes active again kept v8's other value, and a window may hold one of them and none the first lane was
+        // read from.
+        Apply(state, "active = lane_bit(s24, s25);");
+        Assert.True(state.Get("active").IsExact);
+        Assert.Equal(0u, state.Get("v8").OnActive);
+        Assert.False(state.Get("s7").IsHeld);
+    }
+
+    [Fact]
+    public void A_ballot_taken_before_exec_shrank_is_no_mask_inside_exec()
+    {
+        var state = Run(
+            "active = active && (v5 == 0u);",
+            "m_s24 = active;",
+            "s24 = vw_ballot(m_s24).x;",
+            "s25 = vw_ballot(m_s24).y;",
+            "active = active && (in_gi < 7u);",
+            "m_s6 = lane_bit(s24, s25);");
+
+        // Still its uniform value on the lanes active now, and each lane's bit the console's.
+        Assert.True(state.Get("m_s6").IsExact);
+        Assert.True(state.Get("m_s6").IsActiveUniform);
+        Assert.False(ValueFact.IsSubset(state.Get("m_s6").Kind));
+    }
+
+    [Fact]
+    public void Exec_read_back_from_a_ballot_of_itself_keeps_the_active_lanes_facts()
+    {
+        var state = Run(
+            "active = active && (v5 == 0u);",
+            "m_s24 = active;",
+            "s24 = vw_ballot(m_s24).x;",
+            "s25 = vw_ballot(m_s24).y;",
+            "v8 = vw_count(active);",
+            "if (active) v8 = 5u;",
+            "active = lane_bit(s24, s25);");
+
+        Assert.Equal(ValueFact.AllBits, state.Get("v8").OnActive);
+    }
+
     private static WindowState Run(params string[] statements)
     {
         var state = new WindowState();
