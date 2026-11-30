@@ -281,10 +281,7 @@ internal static unsafe class CommandListBindingMethods
     {
         try
         {
-            ShimContext.Runtime.D3D12X.GameMemory.TryFind(address, out _);
-            Memory.MemoryCensus.Gpu(address, 1, write: false);
-            TransientPoolWatch.Note(address, ListActivity.Of(self)->Pipeline, true);
-            UserData.WriteAddress(CommandListBindings.Of(self), true, parameter, address);
+            RootAddress(self, parameter, address, compute: true, unordered: false);
         }
         catch (Exception exception)
         {
@@ -298,15 +295,50 @@ internal static unsafe class CommandListBindingMethods
     {
         try
         {
-            ShimContext.Runtime.D3D12X.GameMemory.TryFind(address, out _);
-            Memory.MemoryCensus.Gpu(address, 1, write: false);
-            TransientPoolWatch.Note(address, ListActivity.Of(self)->Pipeline, false);
-            UserData.WriteAddress(CommandListBindings.Of(self), false, parameter, address);
+            RootAddress(self, parameter, address, compute: false, unordered: false);
         }
         catch (Exception exception)
         {
             UnmanagedGuard.Caught(exception, "CommandListBindingMethods.SetGraphicsRootAddress");
         }
+    }
+
+    /// <summary>A root UAV: as <see cref="SetComputeRootAddress"/>, and the memory census counts a GPU write there.</summary>
+    [HotPath]
+    [UnmanagedCallersOnly]
+    public static void SetComputeRootUnorderedAccess(XboxObject* self, uint parameter, ulong address)
+    {
+        try
+        {
+            RootAddress(self, parameter, address, compute: true, unordered: true);
+        }
+        catch (Exception exception)
+        {
+            UnmanagedGuard.Caught(exception, "CommandListBindingMethods.SetComputeRootUnorderedAccess");
+        }
+    }
+
+    [HotPath]
+    [UnmanagedCallersOnly]
+    public static void SetGraphicsRootUnorderedAccess(XboxObject* self, uint parameter, ulong address)
+    {
+        try
+        {
+            RootAddress(self, parameter, address, compute: false, unordered: true);
+        }
+        catch (Exception exception)
+        {
+            UnmanagedGuard.Caught(exception, "CommandListBindingMethods.SetGraphicsRootUnorderedAccess");
+        }
+    }
+
+    [HotPath]
+    private static void RootAddress(XboxObject* self, uint parameter, ulong address, bool compute, bool unordered)
+    {
+        ShimContext.Runtime.D3D12X.GameMemory.TryFind(address, out _);
+        Memory.MemoryCensus.Gpu(address, 1, unordered, ListActivity.Of(self)->Pipeline);
+        TransientPoolWatch.Note(address, ListActivity.Of(self)->Pipeline, compute);
+        UserData.WriteAddress(CommandListBindings.Of(self), compute, parameter, address);
     }
 
     /// <summary>
@@ -612,7 +644,7 @@ internal static unsafe class CommandListBindingMethods
             NoteIndirect(self, signature, maxCount, arguments, argumentOffset, stride, count != 0, dispatch);
 
             var indirect = new IndirectCall(signature, kind, stride, maxCount, ArgumentAddress(arguments, argumentOffset));
-            NoteReads(indirect.ArgumentsAt, (ulong)stride * maxCount, BufferCopies.GameAddress(count, countOffset));
+            NoteReads(indirect.ArgumentsAt, (ulong)stride * maxCount, BufferCopies.GameAddress(count, countOffset), ListActivity.Of(self)->Pipeline);
 
             if (dispatch && DispatchCaptures.Enabled)
             {
@@ -658,10 +690,10 @@ internal static unsafe class CommandListBindingMethods
 
     /// <summary>An ExecuteIndirect's reads of game memory: the memory census, and those from a GPU upload heap (<see cref="BarHeapMemory"/>).</summary>
     [HotPath]
-    private static void NoteReads(ulong arguments, ulong bytes, ulong count)
+    private static void NoteReads(ulong arguments, ulong bytes, ulong count, nint pipeline)
     {
-        Memory.MemoryCensus.Gpu(arguments, bytes, write: false);
-        Memory.MemoryCensus.Gpu(count, sizeof(uint), write: false);
+        Memory.MemoryCensus.Gpu(arguments, bytes, write: false, pipeline);
+        Memory.MemoryCensus.Gpu(count, sizeof(uint), write: false, pipeline);
         BarHeapMemory.IndirectRead(false, arguments, bytes);
         BarHeapMemory.IndirectRead(true, count, sizeof(uint));
     }

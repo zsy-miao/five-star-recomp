@@ -102,6 +102,9 @@ internal sealed unsafe class CensusGuards
     /// <summary>Guards VirtualProtect refused.</summary>
     public long Refused => Interlocked.Read(ref _refused);
 
+    /// <summary>Called (game instruction address, address read) for each read the game's code took a guard hit on.</summary>
+    public Action<ulong, ulong>? GameRead { get; set; }
+
     /// <summary>The ring's start, for a test of <see cref="EntryCode"/>: its count, low, high, then at + 64 entries of 32 bytes.</summary>
     public static byte* RingStart => Ring;
 
@@ -222,6 +225,7 @@ internal sealed unsafe class CensusGuards
             else
             {
                 blocks.Bump(address, CensusCounter.CpuRead);
+                GameRead?.Invoke(rip, address);
             }
         }
     }

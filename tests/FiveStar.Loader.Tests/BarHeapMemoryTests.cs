@@ -95,6 +95,68 @@ public sealed unsafe class BarHeapMemoryTests
         }
     }
 
+    [Theory]
+    [InlineData(0, true, true, "no device")]
+    [InlineData(1, false, true, "the device has no GPU upload heaps")]
+    [InlineData(1, true, false, "does not fit the GPU's local budget")]
+    public void Without_a_device_gpu_upload_heaps_or_room_the_graphics_heap_stays_system_memory_and_says_why(int device, bool supports, bool room, string why)
+    {
+        var text = new StringWriter();
+        var heaps = new BarHeapMemory(() => device, new LoaderLog(text, null, false)) { Supports = _ => supports, Room = _ => room };
+
+        Assert.Equal(0, heaps.Allocate(GameHeapBytes));
+        Assert.Contains(why, text.ToString(), StringComparison.Ordinal);
+    }
+
+    [WarpFact]
+    public void A_heap_that_cannot_be_mapped_at_the_address_is_dropped_and_logged()
+    {
+        using var gpu = GpuDevice.CreateWarp(debugLayer: false);
+        Elsewhere(gpu.Device.NativePointer);
+    }
+
+    /// <summary>The same on the machine's own adapter, only with FIVESTAR_BAR_HARDWARE=1.</summary>
+    [Fact]
+    public void On_the_hardware_adapter_a_heap_that_cannot_be_mapped_at_the_address_is_dropped_and_logged()
+    {
+        if (Environment.GetEnvironmentVariable("FIVESTAR_BAR_HARDWARE") != "1")
+        {
+            return;
+        }
+
+        Vortice.Direct3D12.D3D12.D3D12CreateDevice((Vortice.DXGI.IDXGIAdapter?)null, Vortice.Direct3D.FeatureLevel.Level_12_1, out Vortice.Direct3D12.ID3D12Device? hardware).CheckError();
+
+        using (hardware)
+        {
+            Elsewhere(hardware!.NativePointer);
+        }
+    }
+
+    /// <summary>An address the test holds itself: the driver's mapping cannot land there.</summary>
+    private static void Elsewhere(nint device)
+    {
+        var text = new StringWriter();
+        ulong bytes = BarHeapMemory.MinimumBytes;
+        nint held = Native.Kernel32.VirtualAlloc(0, (nuint)bytes, Native.Win32Constants.MemReserve, Native.Win32Constants.PageNoAccess);
+        var heaps = new BarHeapMemory(() => device, new LoaderLog(text, null, false)) { Room = _ => true, Place = _ => held };
+
+        try
+        {
+            if (!heaps.Supports(device))
+            {
+                return;
+            }
+
+            // The mapping lands elsewhere, or the driver finds no room with the rest held: either way a warning.
+            Assert.Equal(0, heaps.Allocate((nuint)bytes));
+            Assert.Contains("[d3d12_xs]", text.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            _ = Native.Kernel32.VirtualFree(held, 0, Native.Win32Constants.MemRelease);
+        }
+    }
+
     private static void Probe(nint device, nuint bytes)
     {
         var text = new StringWriter();

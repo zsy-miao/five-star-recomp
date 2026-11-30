@@ -47,6 +47,9 @@ internal sealed class MemoryCensus : IDisposable
         _isGame = isGame;
         _presents = presents;
         _log = log;
+
+        Passes = new CensusPasses(Allocations);
+        Guards.GameRead = Passes.CpuRead;
     }
 
     /// <summary>The census of this run; null without <c>--memory-census</c>.</summary>
@@ -62,6 +65,9 @@ internal sealed class MemoryCensus : IDisposable
     public CensusWriteWatch WriteWatch { get; } = new();
 
     public CensusGuards Guards { get; } = new();
+
+    /// <summary>The GPU accesses lists name, by the pipeline bound at the time.</summary>
+    public CensusPasses Passes { get; }
 
     /// <summary>Makes <paramref name="census"/> the active one and starts its scans.</summary>
     public static void Start(MemoryCensus census)
@@ -105,6 +111,21 @@ internal sealed class MemoryCensus : IDisposable
         }
 
         census.Blocks.AddRange(cpu, bytes, counter);
+    }
+
+    /// <summary>The same, named by a list with <paramref name="pipeline"/> bound: also counted for that pipeline (<see cref="CensusPasses"/>).</summary>
+    [HotPath]
+    public static void Gpu(ulong address, ulong bytes, bool write, nint pipeline)
+    {
+        Gpu(address, bytes, write);
+        var census = Active;
+
+        if (census is null || address == 0 || pipeline == 0)
+        {
+            return;
+        }
+
+        census.Passes.Add(pipeline, (ulong)census._memory.CpuAddress((nint)address), bytes, write);
     }
 
     /// <summary>One event of <paramref name="counter"/> over [<paramref name="address"/>, + <paramref name="bytes"/>) (CPU addresses).</summary>
@@ -208,8 +229,14 @@ internal sealed class MemoryCensus : IDisposable
             }
 
             File.Move(temporary, Path, overwrite: true);
+            File.WriteAllText(Path + ".passes.txt", Passes.Report(PassName));
             _log.Detail($"  [memory census] {blocks.Count} blocks, {allocations.Count} allocations written to {Path}; {XMemMemoryTypes.Summary}");
         }
+    }
+
+    private static string PassName(nint pipeline)
+    {
+        return Shims.D3D12X.DebugLayer.GpuTimings.PassName(Shims.D3D12X.QueueProgress.PipelineName(pipeline));
     }
 
     /// <summary>The sample line's fragment: blocks counted and what the scans could not do.</summary>

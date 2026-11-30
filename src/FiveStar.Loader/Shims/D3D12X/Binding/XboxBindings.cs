@@ -111,12 +111,17 @@ internal sealed unsafe class XboxBindings
         List(objects, CommandListBindingMethods.SetComputeRoot32BitConstantsSlot, (nint)computeConstants);
         List(objects, CommandListBindingMethods.SetComputeRoot32BitConstantsSlot + 1, (nint)graphicsConstants);
 
-        // Root CBV, SRV and UAV (slots 41 to 46): compute and graphics alternate.
-        for (int slot = CommandListBindingMethods.FirstRootAddressSlot; slot <= CommandListBindingMethods.LastRootAddressSlot; slot += BindPoints)
+        // Root CBV, SRV and UAV (slots 41 to 46, in that order): compute and graphics alternate.
+        for (int slot = CommandListBindingMethods.FirstRootAddressSlot; slot < CommandListBindingMethods.LastRootAddressSlot; slot += BindPoints)
         {
             List(objects, slot, (nint)computeAddress);
             List(objects, slot + 1, (nint)graphicsAddress);
         }
+
+        delegate* unmanaged<XboxObject*, uint, ulong, void> computeUav = &CommandListBindingMethods.SetComputeRootUnorderedAccess;
+        delegate* unmanaged<XboxObject*, uint, ulong, void> graphicsUav = &CommandListBindingMethods.SetGraphicsRootUnorderedAccess;
+        List(objects, CommandListBindingMethods.LastRootAddressSlot, (nint)computeUav);
+        List(objects, CommandListBindingMethods.LastRootAddressSlot + 1, (nint)graphicsUav);
     }
 
     private static void RegisterWork(XboxObjects objects)

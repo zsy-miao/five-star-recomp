@@ -256,7 +256,10 @@ game reserves or commits memory, from the attributes it asks for:
 address space around that call puts it at the game's address, for 32 MiB to 3 GiB (smaller heaps come from an
 existing driver mapping). CPU writes reach the GPU at the next ExecuteCommandLists, GPU writes are seen after the
 fence. Windows refuses VirtualProtect, decommit and release on the mapping, so the game's own VirtualFree cannot pull
-it from under the GPU. Adjacent 64 MiB pieces of one range can have different homes.
+it from under the GPU. Adjacent 64 MiB pieces of one range can have different homes. Without GPU upload heaps (D3D12
+options 16: no resizable BAR, or an older driver or Windows), without the heap's size plus 1 GiB left in the local
+budget, or when the heap cannot be made or placed at the game's address, the memory stays system memory with one
+warning naming why, and the boot goes on.
 
 **Why the device was lost.** The heap was made with flag 0x800, meant as ALLOW_WRITE_WATCH (0x200) but
 D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT: the GPU's first write into the never-resident heap hung it (Aftermath: a
@@ -266,11 +269,13 @@ WriteBufferImmediate, query resolves). `FIVESTAR_BAR_PROBE=1` (with the option) 
 the heap's last page once a second and each of the game's first copies into it first (`BarHeapProbe`); the
 removal report counts the GPU writes recorded into the heap by kind.
 
-**State: works, off by default.** With the flag fixed the heap holds the whole 2.2 GiB through the boot and the
-GPU's busiest queue does about 40% less work a frame ([Measured](#measured)). It stays an A/B until more boots with
-capture runs show whether one frame of a stretched streak in the one such boot (I10) is its doing.
+**State: works, off by default.** With the flag fixed the heap holds the whole 2.2 GiB through the boot, and on the
+current main the GPU's busiest queue does about half the work a frame ([Measured](#measured)): the hair simulation's
+passes take a third of their time per run and the hundreds of small passes past the top fifteen 40%; skinning and the
+matrix multiply cost the same per run, as their data is not in this heap. It stays an A/B until captured boots on a
+main with the band fix pass.
 
-**The write-combined page ranges (not started).** The census's 1,664 MiB of 0x2404 pages are two ranges
+**The write-combined page ranges (tried, parked).** The census's 1,664 MiB of 0x2404 pages are two ranges
 (census of a 250 s boot, 64 KiB blocks):
 
 | Range | Blocks | Each block mapped | CPU writes, reads | GPU reads, writes (recorded) | DirectStorage | Under textures |
@@ -288,9 +293,40 @@ A frame mapped once and never again is what a BAR heap can hold: its bytes live 
 | Remap, unmap, free | copy the bytes back to the section page and unbind, or refuse the heap for that reservation from then on; none seen in a boot |
 | Budget | 1.6 GiB more local memory on top of 2.2 GiB: needs a local-budget check and the system-memory path as the fallback |
 
-The piece is where the gain is: it is read by the GPU on almost every recorded access, and it is small. The big
-range is GPU-only and mostly under textures, whose desktop copies already live in video memory, so it would gain
+The piece is where the gain looked to be: it is read by the GPU on almost every recorded access, and it is small. The
+big range is GPU-only and mostly under textures, whose desktop copies already live in video memory, so it would gain
 little. Not yet confirmed: which pool's frames the big range takes (the 0x380 streaming pool's, by its size).
+
+A trial built the steps above for the GPU pool's write-combined pieces (the 47 MiB 0x2404 one and, sharing its heap,
+the 27 MiB 0x8404 one) and lost: the loader's descriptor mirroring reads the table records in those pieces on the CPU,
+and through the BAR that runs at about 50 MB/s ([Measured](#measured)). The pieces can go to video memory once the
+mirror stops reading them there (a system-memory copy of the records, or no CPU read).
+
+**Where the GPU's accesses land.** Accesses the shim records (a view, copy or argument naming a range, not bytes),
+by allocation, same census:
+
+| Allocation | MiB | Home today | GPU reads | GPU writes | CPU writes | CPU reads |
+|---|---|---|---|---|---|---|
+| GPU pool piece 0x2004 (cached, GPU read-write) | 100 | section import | 15,974,372 | 16,513 | 12,975 | 23,077 |
+| GPU pool piece 0x8404 (write-combined, GPU read-only) | 27 | section import | 4,820,211 | 432 | 23,921 | 1,325 |
+| GPU pool piece 0x2404 (write-combined, GPU read-write) | 47 | section import | 3,053,589 | 22,767 | 720 | 13 |
+| streaming pages (0x4 reservation) | 24,576 reserved | section import | 2,666,170 | 518 | 17,071 | 139,513 |
+| graphics heap 0x2404 | 2,199 | commit import (`--bar-graphics-memory`: BAR) | 1,955,249 | 33,947 | 62,963 | 0 |
+| coherent heap 0x22004 | 1,172 | commit import | 140,657 | 29,439 | 477,021 | 0 |
+| 1.6 GiB range 0x2404 | 1,617 | section import | 6,519 | 6,926 | 0 | 0 |
+
+Where each block belongs, by who touches it:
+
+| Use | Home |
+|---|---|
+| GPU writes, CPU never reads (the 1.6 GiB range; GPU outputs) | plain video memory (a default heap): the GPU is fastest there, writes included |
+| CPU writes, GPU reads, no CPU reads back (the graphics heap) | video memory behind the BAR, at the game's address |
+| The CPU reads it, the loader included (the 0x2004 piece, streaming pages; the table records the descriptor mirror reads in the 0x8404 and 0x2404 pieces) | shared system memory: a CPU read through the BAR runs at about 50 MB/s |
+
+`--memory-census` also writes `<census>.passes.txt` (`CensusPasses`): the accesses a list names with its pipeline
+bound (root addresses, vertex and index buffers, indirect arguments) by pipeline and allocation, and with
+`--memory-census-guards` the game's guarded CPU reads by instruction address. Views written into descriptor heaps
+are not tied to a draw, so programs bound only through descriptor tables (skinning, the matrix multiply) do not show.
 
 ## Measured
 
@@ -307,10 +343,13 @@ RTX 4090 unless named; queue #1 GPU ms a frame where a scene is named.
 | Leading programs replayed alone (`fivestar shader replay --game-memory video\|system`, median of 10) | CS_HairTileClassify 33 to 38 ms in the frame, 0.011 ms replayed in either memory; CS_PedStandardSkinning_8 15 to 17 ms (268 dispatches), 0.005; CS_MatMulAlignedOperation 12 to 20 ms, 0.004 to 0.005; CS_ScreenProbes_GenerateShaderBins 7.5 to 9 ms, 0.011 to 0.012; CS_ProjDecalClassify 5 to 17 ms, 0.010 to 0.012 |
 | `--indirect-batch` over a boot | 5 million clamps to 340 thousand passes; 303.9 to 241.7 and 149.7 to 119.9 ms, every program's pass time unchanged |
 | `--bar-graphics-memory`, before the heap flag fix | device lost about 25 s into boot (the heap was made not resident) |
-| `--bar-graphics-memory` against without, two boots each, prologue to the "Move around" screen | queue #1 busy 95 and 96 against 164 and 165 ms a frame at 90 s, 107 and 110 against 181 and 183 at 120 s, 174 and 175 against 272 and 276 at 150 s; the screen reached at 164 and 166 s against 180 s; frames there 302 and 316 against 379 ms; the stability gate's rows pass in all four; I10 (one boot each with a capture run) passes without, fails with: one frame of 34 with a white streak (worst block 113 against 75) |
+| `--bar-graphics-memory` against without, two boots each, prologue to the "Move around" screen | queue #1 busy 95 and 96 against 164 and 165 ms a frame at 90 s, 107 and 110 against 181 and 183 at 120 s, 174 and 175 against 272 and 276 at 150 s; the screen reached at 164 and 166 s against 180 s; frames there 302 and 316 against 379 ms; the stability gate's rows pass in all four; I10 (one boot each with a capture run) passes without, fails with: one frame of 34 with a white streak (worst block 113 against 75), main's intermittent band |
+| `--bar-graphics-memory` against without on a later main, one boot each | queue #1 busy 51 and 57 against 119 and 132 ms a frame at 90 and 120 s; 222 and 237 frames in 30 s against 140; per run (all queues): smh_sim CS_SolvePerVertConstraint 2.0 against 6.6 ms, smh_gen CS_InterpolateStrands 3.9 against 11.5, the pipelines past the top fifteen 0.032 against 0.081; CS_PedStandardSkinning_5 1.36 against 1.38, CS_MatMulAlignedOperation 1.25 against 1.21 (the boot with it ended at 135 s in a constant copy of an unmapped page, since fixed) |
+| The GPU pool's write-combined pieces in video memory too (trial, two boots) | a loss: 30 to 65 frames in 30 s against 140 without; the loader's submit path takes 0.8 to 1.1 s a frame, of it descriptor mirroring 0.6 to 0.8 s, reading table records in the pieces through the BAR |
 
-So a frame is bound by how its work is serialized (a pass's `--gpu-timings` time includes what its queue waited
-for), not by where game memory lives; the next speed-up is in the barriers around indirect work.
+The twin and replay rows said a frame is bound by how its work is serialized, not by where game memory lives; the
+heap in video memory says otherwise for the passes reading the graphics heap: system memory read over PCIe costs them
+two to three times their time.
 
 ## Unknown
 

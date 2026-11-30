@@ -44,7 +44,7 @@ internal static unsafe class InputBuffers
                 return;
             }
 
-            var desktop = Translated(*view);
+            var desktop = Translated(*view, ListActivity.Of(self)->Pipeline);
             state->Index = desktop;
             state->Set |= ListReplayState.IndexBit;
             set(inner, &desktop);
@@ -83,7 +83,7 @@ internal static unsafe class InputBuffers
 
             for (uint i = 0; i < used; i++)
             {
-                desktop[i] = Translated(views[i]);
+                desktop[i] = Translated(views[i], ListActivity.Of(self)->Pipeline);
             }
 
             ShimContext.Runtime.D3D12X.DrawTrace?.VertexBuffers(self, startSlot, used, views);
@@ -118,9 +118,9 @@ internal static unsafe class InputBuffers
 
     /// <summary>The view with its desktop address (<see cref="Fit"/>); one outside known memory is unbound, warned once.</summary>
     [HotPath]
-    private static VertexBufferView Translated(VertexBufferView view)
+    private static VertexBufferView Translated(VertexBufferView view, nint pipeline)
     {
-        Memory.MemoryCensus.Gpu(view.Location, view.Size, write: false);
+        Memory.MemoryCensus.Gpu(view.Location, view.Size, write: false, pipeline);
 
         if (view.Location == 0 || !ShimContext.Runtime.D3D12X.GameMemory.TryFind(view.Location, out var range))
         {
