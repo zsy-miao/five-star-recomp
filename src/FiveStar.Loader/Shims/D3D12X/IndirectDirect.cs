@@ -53,17 +53,17 @@ internal static unsafe class IndirectDirect
     /// <summary>ExecuteIndirects of the named pipelines clamped because work was skipped shortly before.</summary>
     public static long ClampedBehindSkip => Interlocked.Read(ref _behindSkip);
 
-    /// <summary>"; direct indirect: ..." for the sample line; empty when off.</summary>
+    /// <summary>"; direct indirect: ..." for the sample line (empty when off), then the mesh record census when that is on.</summary>
     public static string Summary
     {
         get
         {
             if (_texts.Count == 0)
             {
-                return string.Empty;
+                return MeshRecordCensus.Summary;
             }
 
-            return string.Create(CultureInfo.InvariantCulture, $"; direct indirect ({string.Join(",", _texts)}): {Ran} mesh ExecuteIndirects ran on the game's own records ({Interlocked.Read(ref _ordered)} argument fetches ordered after earlier writes), {ClampedBehindSkip} clamped behind skipped work");
+            return string.Create(CultureInfo.InvariantCulture, $"; direct indirect ({string.Join(",", _texts)}): {Ran} mesh ExecuteIndirects ran on the game's own records ({Interlocked.Read(ref _ordered)} argument fetches ordered after earlier writes), {ClampedBehindSkip} clamped behind skipped work{MeshRecordCensus.Summary}");
         }
     }
 

@@ -226,6 +226,7 @@ internal static class HostUsage
                                  GPU timestamp queries, written to their cells once the GPU ran them
           --keep-all-waits       with --release-waits: no release lets a memory wait go unmet (a test)
           --table-census         count view records the game rewrites between binds, submissions and the GPU's execution
+          --mesh-record-census   count mesh records by their second and third counts, per pipeline and indirect path
           --keep-waits <reason,...>  with --release-waits: those release paths keep their memory waits (Present,
                                  PresentHold, Throttle, CpuBlock, PresentBlock; a test)
           --keep-waits-at-present  with --release-waits: a present does not release the queues' pending memory waits

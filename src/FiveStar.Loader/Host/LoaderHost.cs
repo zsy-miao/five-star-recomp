@@ -998,6 +998,11 @@ internal sealed class LoaderHost
             _log.Info($"  [memory wait table] {line}");
         }
 
+        foreach (string line in Shims.D3D12X.MeshRecordCensus.Lines())
+        {
+            _log.Info($"  [mesh record census] {line}");
+        }
+
         foreach (string line in _stability.Block())
         {
             _log.Info(line);
