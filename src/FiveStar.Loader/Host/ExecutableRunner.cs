@@ -58,11 +58,13 @@ internal sealed unsafe class ExecutableRunner
             if (RunEnd.IsRequested)
             {
                 _log.Info($"run ended on request: {RunEnd.Reason}");
+                LogQueueHazards();
 
                 return TimedOut;
             }
 
             ReportHung(limit!.Value);
+            LogQueueHazards();
 
             return TimedOut;
         }
@@ -124,5 +126,14 @@ internal sealed unsafe class ExecutableRunner
         }
 
         _faults.WriteThreadState($"TIMEOUT: main thread still running after {limit.TotalSeconds} s", id, context);
+    }
+
+    /// <summary>With the debug layer on: its cross-queue messages by kind (<see cref="Shims.D3D12X.DebugLayer.QueueHazards"/>); a run that ends this way skips the device's Dispose, which logs them too.</summary>
+    private void LogQueueHazards()
+    {
+        foreach (string line in Shims.D3D12X.DebugLayer.QueueHazards.Lines())
+        {
+            _log.Info($"  [queue hazards] {line}");
+        }
     }
 }

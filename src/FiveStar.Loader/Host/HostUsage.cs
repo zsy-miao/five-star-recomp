@@ -218,6 +218,9 @@ internal static class HostUsage
                                  by default a wait holds until its write lands and only a cycle of ours ends one (an error)
           --watch-all-waits      every unmet memory wait is watched in memory by the shim's thread; by default one whose
                                  writer is already submitted waits on the GPU for that submission's fence
+
+          --cpu-timestamps       bottom-of-pipe timestamps are the CPU clock at recording, as before; by default they are
+                                 GPU timestamp queries, written to their cells once the GPU ran them
           --keep-all-waits       with --release-waits: no release lets a memory wait go unmet (a test)
           --table-census         count view records the game rewrites between binds, submissions and the GPU's execution
           --keep-waits <reason,...>  with --release-waits: those release paths keep their memory waits (Present,

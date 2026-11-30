@@ -281,6 +281,26 @@ public sealed unsafe class MemoryWaitOrderTests
     }
 
     [Fact]
+    public void A_gpu_tick_lands_on_the_consoles_clock_through_the_queues_calibration()
+    {
+        const ulong GpuFrequency = 25_000_000;
+        const long CpuFrequency = 10_000_000;
+
+        // Calibration: GPU tick 1,000,000 at CPU counter 30,000,000 (3 s). A tick 0.5 s later is 3.5 s at 100 MHz.
+        Assert.Equal(350_000_000ul, GpuTimestamps.ToConsole(1_000_000 + 12_500_000, GpuFrequency, 1_000_000, 30_000_000, CpuFrequency));
+
+        // A tick before the calibration, and two ticks of one list 1 ms apart, keep their distance.
+        Assert.Equal(290_000_000ul, GpuTimestamps.ToConsole(500_000, GpuFrequency, 3_000_000, 30_000_000, CpuFrequency));
+        ulong first = GpuTimestamps.ToConsole(5_000_000, GpuFrequency, 1_000_000, 30_000_000, CpuFrequency);
+        ulong second = GpuTimestamps.ToConsole(5_025_000, GpuFrequency, 1_000_000, 30_000_000, CpuFrequency);
+        Assert.Equal(100_000ul, second - first);
+
+        // No frequency (a queue without timestamps): the tick as it is.
+        Assert.Equal(42ul, GpuTimestamps.ToConsole(42, 0, 0, 0, CpuFrequency));
+        Assert.True(new FiveStar.Loader.Host.CommandLineParser(["--cpu-timestamps"]).Parse().CpuTimestamps);
+    }
+
+    [Fact]
     public void A_present_takes_the_first_allocator_whose_frame_is_done_and_none_while_all_are_queued()
     {
         // Allocators whose last frames end at fence values 7, 8 and 9; one never used (0).

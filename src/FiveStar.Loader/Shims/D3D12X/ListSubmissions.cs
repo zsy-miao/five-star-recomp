@@ -149,6 +149,7 @@ internal static unsafe class ListSubmissions
             {
                 *ListSubmission.Of(list) = new ListSubmission { Fence = queue->Fence, Value = value };
                 MemoryWaitWriters.Ran(list, queue->Fence, value);
+                GpuTimestamps.Submitted(queue, list, value);
                 GpuBreadcrumbs.Submitted(list, queue->Fence, value, (int)i);
             }
         }
