@@ -22,6 +22,9 @@ public static partial class HlslTranslator
     private const int DefaultComputeThreads = 64;
     private const int GroupAxes = 3;
 
+    /// <summary>A wave64 compute program that runs in 32-lane halves (Waves.HalfLanes): pinned to 32 lanes.</summary>
+    internal const string HalfLanesDefine = "#define VW_HALF_LANES 1";
+
     /// <summary>The program's own groupshared memory (the prelude's exchange buffers are in rdna_prelude.hlsli).</summary>
     private const string GroupsharedLds = "groupshared uint g_lds[";
 
@@ -181,6 +184,12 @@ public static partial class HlslTranslator
         }
 
         var pin = waveSize.Value;
+
+        // Halves of a console wave are 32-lane hardware waves (Waves.HalfLanes): its threads are numbered for them.
+        if (hlsl.Contains(HalfLanesDefine + "\n", StringComparison.Ordinal))
+        {
+            return hlsl.Insert(entry, $"[WaveSize({Wave32})]\n");
+        }
 
         if (pin == Wave64 && groupThreads <= Wave32)
         {

@@ -46,6 +46,36 @@ public sealed class ComputeCaseRunner
     }
 
     /// <summary>
+    /// Runs a case in its pinned translation when that is the half form (Waves.HalfLanes: pinned to 32 lanes, the threads
+    /// numbered from the hardware waves): every thread is compared with full-wave expectations. Null when the program does
+    /// not run in halves.
+    /// </summary>
+    public IReadOnlyList<string>? RunHalfLanes(ComputeCase testCase)
+    {
+        var pinned = HalfLanesForm(testCase);
+
+        if (pinned is null)
+        {
+            return null;
+        }
+
+        return Run(testCase, _ => pinned);
+    }
+
+    /// <summary>The pinned translation of a case when it runs in halves, else null.</summary>
+    public string? HalfLanesForm(ComputeCase testCase)
+    {
+        var pinned = HlslTranslator.Translate(Program(testCase), new TranslationOptions(StructuredControlFlow: true, PinWaveSize: true, EmulateWaveSize: true)).Hlsl;
+
+        if (!pinned.Contains("#define VW_HALF_LANES 1", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return pinned;
+    }
+
+    /// <summary>
     /// Runs a case in the superstep form (HlslTranslator.SuperstepVariant) with groups of two console waves, which
     /// branch apart: every thread is compared with full-wave expectations. <paramref name="carry"/> adds the liveness
     /// carry (TranslationOptions.SuperstepCarry).
@@ -148,10 +178,20 @@ public sealed class ComputeCaseRunner
 
     private static string GroupWave(ShaderProgram program)
     {
-        // As the corpus builds it: structured (WARP's shader compiler crashes on barriers in the dispatch switch).
-        var structured = HlslTranslator.Translate(program, new TranslationOptions(StructuredControlFlow: true, PinWaveSize: true, EmulateWaveSize: true));
+        // As the corpus builds it: structured (WARP's shader compiler crashes on barriers in the dispatch switch), from
+        // the 64-lane pin, which a program in halves (Waves.HalfLanes) does not take.
+        FiveStar.Shaders.Translation.Waves.HalfLanes.Disabled = true;
 
-        return HlslTranslator.GroupWaveVariant(structured.Hlsl);
+        try
+        {
+            var structured = HlslTranslator.Translate(program, new TranslationOptions(StructuredControlFlow: true, PinWaveSize: true, EmulateWaveSize: true));
+
+            return HlslTranslator.GroupWaveVariant(structured.Hlsl);
+        }
+        finally
+        {
+            FiveStar.Shaders.Translation.Waves.HalfLanes.Disabled = false;
+        }
     }
 
     private List<string> Run(ComputeCase testCase, Func<ShaderProgram, string>? variant)

@@ -34,7 +34,7 @@ internal static partial class ProgramTranslator
         // Compute programs pin their wave size instead; geometry programs run one lane per HLSL invocation.
         var emulate = options.EmulateWaveSize && !copyShader && stage is ShaderStage.Pixel or ShaderStage.Vertex or ShaderStage.Mesh;
 
-        return Emit(coherent => new TranslationState(program, instructions, stage, copyShader) { EmulateWaves = emulate, FastWaves = options.FastWaves, TypedImageViews = options.TypedImageViews, SharedExponentSamples = options.SharedExponentSamples, MeshPayload = options.MeshPayload, Coherent = coherent, Loops = options.Loops ?? LoopCaps.Default }, options);
+        return Emit(coherent => new TranslationState(program, instructions, stage, copyShader) { EmulateWaves = emulate, PinsWaves = options.PinWaveSize, FastWaves = options.FastWaves, TypedImageViews = options.TypedImageViews, SharedExponentSamples = options.SharedExponentSamples, MeshPayload = options.MeshPayload, Coherent = coherent, Loops = options.Loops ?? LoopCaps.Default }, options);
     }
 
     /// <summary>
@@ -374,6 +374,12 @@ internal static partial class ProgramTranslator
         var lines = state.Prologue.Concat(state.Blocks.SelectMany(block => block.Lines)).Concat(state.Blocks.Select(block => block.Exit.Condition).OfType<string>()).ToList();
         state.ComputeLanes = RowsInWave(state) && lines.Any(line => LaneCallPattern().IsMatch(line)) && !lines.Any(line => LaneIndexedPattern().IsMatch(line));
         state.ComputeWindows = new WindowAnalysis(state.Blocks, state.Prologue, state.GroupThreads) { Compute = true }.Check();
+        state.HalfLanes = state.PinsWaves && HalfLanes.Apply(state.ComputeWindows, state.LaneReach, state.GroupThreads, lines.Any(line => LaneIndexedPattern().IsMatch(line)));
+
+        if (state.HalfLanes)
+        {
+            state.ComputeLanes = true;
+        }
     }
 
     /// <summary>

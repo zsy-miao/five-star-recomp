@@ -110,6 +110,15 @@ internal sealed class BodyWriter
             // The wave32 variant of a wave64 program (HlslTranslator.GroupWaveVariant) runs the group as the wave.
             lines.AddRange(["#if VW_GROUP_WAVE", "  vw_begin(in_gi);", "#endif"]);
 
+            if (_state.HalfLanes)
+            {
+                // Each 32-lane hardware wave becomes one half of a console wave, every lane at its console lane's place
+                // (Waves.HalfLanes): the group's threads are numbered from the hardware waves, and the thread ids follow.
+                var threads = _state.Config.Compute?.NumThreads ?? new Containers.ThreadGroupSize(_state.GroupThreads, 1, 1);
+                lines.Add("  in_gi = vw_half_thread(in_gi);");
+                lines.Add($"  in_gtid = uint3(in_gi % {threads.X}u, (in_gi / {threads.X}u) % {threads.Y}u, in_gi / {threads.X * threads.Y}u);");
+            }
+
             if (_state.ComputeLanes)
             {
                 // Console waves are consecutive group indices: lane numbers on any hardware wave (VW_COMPUTE_LANES).

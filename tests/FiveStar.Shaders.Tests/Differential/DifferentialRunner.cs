@@ -251,6 +251,86 @@ public sealed class DifferentialRunner
     }
 
     /// <summary>
+    /// A wave64 compute program that runs in 32-lane halves (Waves.HalfLanes) against the form it ran in before on
+    /// 32-lane hardware: its group-wave variant (a group of at most 64 threads) or its superstep form, both console results
+    /// on any hardware wave. Skipped when the program does not run in halves.
+    /// </summary>
+    public DifferentialOutcome RunHalfLanes(string path)
+    {
+        const int OneWave = 64;
+        var name = Path.GetFileNameWithoutExtension(path);
+        var program = new ProgramLoader(new RdnaDecoder()).Load(path, null).Program;
+
+        if (program is null || program.Stage != ShaderStage.Compute || program.Config.WaveSize != OneWave)
+        {
+            return new DifferentialOutcome(name, "cs", DifferentialVerdict.Skipped, "not a wave64 compute program");
+        }
+
+        try
+        {
+            var pinned = Structured with { PinWaveSize = true };
+            var half = HlslTranslator.Translate(program, pinned).Hlsl;
+
+            if (!half.Contains(HlslTranslator.HalfLanesDefine, StringComparison.Ordinal))
+            {
+                return new DifferentialOutcome(name, "cs", DifferentialVerdict.Skipped, "not in halves");
+            }
+
+            var reference = EarlierForm(program, pinned);
+            var first = Prepare(name + ".reference", ShaderStage.Compute, reference, string.Empty, barriers: true);
+            var second = Prepare(name + ".half", ShaderStage.Compute, half, string.Empty, barriers: true);
+
+            if (first.Error is not null || second.Error is not null)
+            {
+                return CompileOutcome(name, "cs", first.Error, second.Error);
+            }
+
+            lock (_gpu)
+            {
+                if (_stalled is not null)
+                {
+                    return new DifferentialOutcome(name, "cs", DifferentialVerdict.Skipped, $"{NotRunNote} {_stalled}");
+                }
+
+                return Execute(name, "cs", first, second, StableSeed(name));
+            }
+        }
+        catch (UnsupportedProgramException exception)
+        {
+            return new DifferentialOutcome(name, "cs", DifferentialVerdict.Skipped, Cut("unsupported: " + exception.Message));
+        }
+    }
+
+    /// <summary>The form a wave64 compute program ran in on 32-lane hardware before halves: group-wave or superstep.</summary>
+    private static string EarlierForm(ShaderProgram program, TranslationOptions pinned)
+    {
+        const int OneWave = 64;
+        HalfLanes.Disabled = true;
+
+        try
+        {
+            var threads = program.Config.Compute?.NumThreads;
+            var group = OneWave;
+
+            if (threads is not null)
+            {
+                group = threads.Value.X * threads.Value.Y * threads.Value.Z;
+            }
+
+            if (group <= OneWave)
+            {
+                return HlslTranslator.GroupWaveVariant(HlslTranslator.Translate(program, pinned).Hlsl);
+            }
+
+            return HlslTranslator.SuperstepVariant(program, Dispatch);
+        }
+        finally
+        {
+            HalfLanes.Disabled = false;
+        }
+    }
+
+    /// <summary>
     /// A wave64 compute program's superstep form with and without the uniform wave operations (Waves.UniformWaveOperations):
     /// skipped when the rewrite leaves the form as it was.
     /// </summary>
