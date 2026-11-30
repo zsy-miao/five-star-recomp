@@ -268,70 +268,75 @@ The shim's records carry the OOB_SELECT of their view's kind (raw 3, structured 
 
 | Stage | Entry | Inputs | Outputs |
 |---|---|---|---|
-| PS | `Out main(PSIn pin, SV_Position, SV_IsFrontFace, SV_SampleIndex, SV_Coverage, SV_Barycentrics)` (only those used) | attrN = the input register the FSSM interpolant table names for it (the console numbers only the inputs a program reads: PS_ShadowRenderNoMisc reads TEXCOORD1 and TEXCOORD2 as attr0 and attr1; `PixelAttributes`), without an entry the N-th non-system ISG1 register, original semantics and types; `v_interp_mov p0` → nointerpolation; p10/p20 → `GetAttributeAtVertex` | mrtN → SV_TargetN with the OSG1 type, mrtz → SV_Depth (SV_DepthLessEqual / SV_DepthGreaterEqual, clamped to the rasterized depth, under CONSERVATIVE_Z_EXPORT); DEPTH_BEFORE_SHADER without a depth export → `[earlydepthstencil]` |
-| VS | `Out main(SV_VertexID, SV_InstanceID[, FetchIn fin])` | fetch-shader attributes → `FetchIn` members `ATTR<n>` | paramN → the OSG1 register the FSSM parameter table names for it ([fssm.md](fssm.md#vertex-shader-block-stage-4): a register packed into an earlier param's f16 halves has no param, a clip distance can be param0; none for a system value), without a table the N-th non-system register; its members and halves are numbered by that register's position among the non-system ones, as the PS numbers its inputs; pos0 → SV_Position; pos1.. → clip/cull distances |
+| PS | `Out main(PSIn pin, ...)` with the system values it uses (position, front face, sample index, coverage, barycentrics) | attrN = the input register the FSSM interpolant table names (`PixelAttributes`; the console numbers only the inputs a program reads), else the N-th non-system ISG1 register; `v_interp_mov p0` → nointerpolation; p10/p20 → `GetAttributeAtVertex` | mrtN → SV_TargetN with the OSG1 type; mrtz → SV_Depth (the conservative forms under CONSERVATIVE_Z_EXPORT); DEPTH_BEFORE_SHADER without a depth export → `[earlydepthstencil]` |
+| VS | `Out main(SV_VertexID, SV_InstanceID[, FetchIn fin])` | fetch-shader attributes → `FetchIn` members `ATTR<n>` | paramN → the OSG1 register the FSSM parameter table names ([fssm.md](fssm.md#vertex-shader-block-stage-4)), else the N-th non-system register; pos0 → SV_Position; pos1.. → clip and cull distances |
 | CS | `[numthreads(x, y, z)] main(SV_GroupID, SV_GroupThreadID)` | group and thread ids | none; LDS → `groupshared uint g_lds[]` |
-| MS | `[numthreads(n,1,1)] [outputtopology("triangle")] main(..., out vertices Out verts[], out indices uint3 tris[], out primitives MSPrim prims[])` | group id, group index | as VS; prim export → `tris` + `SV_CullPrimitive` |
-| GS | `[maxvertexcount(n)] main(<prim> GSIn gin[], SV_PrimitiveID, inout <Stream><Out>)` | ISG1 registers | via the copy shader |
+| MS | `[numthreads(n,1,1)] [outputtopology("triangle")] main(..., out vertices, out indices, out primitives)` | group id, group index | as VS; prim export → `tris` + `SV_CullPrimitive` |
+| GS | `[maxvertexcount(n)] main(<prim> GSIn gin[], SV_PrimitiveID, inout <Stream><Out>)` | ISG1 registers | through the copy shader |
 
-**Pixel shaders.** `active` starts as `!IsHelperLane()` and the entry has `[WaveOpsIncludeHelperLanes]`, so wave and
-quad operations see helper lanes. An `s_wqm` of the initial EXEC straight from the entry (no branch, discard or other EXEC write before it; the body's `do { } while (false)` runs once) is `active = true` (`ProgramEmitter.WholeQuadEntry`): a quad runs only with a covered pixel, so every lane the GPU runs is in it, and the compiler folds the select of each vector write under it (the deferred G-buffer programs' DXIL shrank 6-12%). A run of four or more vector writes under EXEC whose values read no other lane (no wave, quad, sample or gather operation) is one branch, `if (active) { v = (uint)(x); ... }`, instead of one select per write (`ActiveRuns`): ps_light_proxy_conservative 8501a4a1 went from 5,924 such selects to 1,014 in 410 branches, its DXIL from 120,631 instructions to 115,056. The final export (`done vm`) discards lanes with EXEC clear. With primitive-ordered
-shading (POPS) every writable view becomes `RasterizerOrdered*`, the exiting-wave-id wait passes at once and
-`MSG_ORDERED_PS_DONE` does nothing.
+### Pixel shaders
 
-**Packed f16 attributes.** A PS reading half of an attribute channel reads `ATTRLO<n>`/`ATTRHI<n>`; a VS with up to 10
-params (a mesh shader with up to 2) also exports each param unpacked into those two halves.
+| Rule | Detail |
+|---|---|
+| Helper lanes | `active` starts as `!IsHelperLane()` and the entry has `[WaveOpsIncludeHelperLanes]`, so wave and quad operations see them |
+| `s_wqm` of the initial EXEC straight from the entry | `active = true` (`ProgramEmitter.WholeQuadEntry`): a quad runs only with a covered pixel, and the compiler then folds the select of each vector write |
+| Four or more vector writes in a row under EXEC that read no other lane | one branch `if (active) { ... }` instead of a select per write (`ActiveRuns`) |
+| The final export (`done vm`) | discards lanes with EXEC clear |
+| Primitive-ordered shading (POPS) | every writable view becomes `RasterizerOrdered*`; the exiting-wave-id wait passes at once |
+| Packed f16 attributes | a PS reading half of an attribute channel reads `ATTRLO<n>` / `ATTRHI<n>`; a VS with up to 10 params (a mesh shader with up to 2) also exports each param unpacked into those halves |
 
-**Linkage.** D3D12 links a VS and a PS by semantic and register, and dxc assigns registers in declaration order. A VS
-declares its params in number order, then the unpacked halves; a PS declares every non-system ISG1 register, read or
-not, then `ATTRLO<k>`/`ATTRHI<k>` pairs from 0 up to the highest half it reads. A pair compiled together by the game
-then links. A VS that does not export every param of its signature still shifts the later registers.
+### Linkage
 
-Translated on its own, a producer does not link with every PS it runs with. The runtime compares semantics,
-registers and masks (not interpolation modes), and on the console cache's pairs it fails three ways: dxc never packs
-elements of different interpolation modes into one register, and a PS gives its inputs modes (`nointerpolation` for
-flat and integer reads) the producer lacks, so two outputs sharing a register sit in two in the PS; the PS declares
-`SV_Position` after its halves while a VS declares it before; and a PS declares inputs the producer does not export
-(signature registers it never writes, f16 halves of a producer with too many params).
+D3D12 links a producer (VS, MS) and a PS by semantic and register, and registers follow declaration order. A VS
+declares its params in number order, then the unpacked halves; a PS declares every non-system ISG1 register, then the
+`ATTRLO`/`ATTRHI` pairs up to the highest half it reads. A pair the game compiled together then links, but a producer
+translated on its own does not link with every PS it runs with:
 
-**Pair-time linking** (`StageLinker.Link(producerHlsl, psInputs)`) rewrites the producer's `Out` struct (VS, MS or
-mesh-fallback VS) from the PS's PSV0 input elements: the members the PS reads come first, in the PS's order and with
-its modes, then the producer's other outputs. dxc packs a prefix the same way in both stages, so every input lands in
-the PS's register; the PS's own layout stays as described above. A PS input the producer lacks is added: an
-`ATTRLO<k>`/`ATTRHI<k>` half is computed from the members of param k (where the producer fills `o`, or at each export
-of a mesh shader that writes its outputs directly), anything else is 0. `fivestar shader link` applies it to the pairs
-of the console pipeline cache (see Commands), and the loader to every pair the runtime would refuse
+| Why a pair fails | Cause |
+|---|---|
+| Two outputs share a register in the producer and sit in two in the PS | dxc never packs elements of different interpolation modes into one register, and the PS gives its inputs modes the producer lacks |
+| `SV_Position` at another place | a PS declares it after its halves, a VS before |
+| An input nothing exports | signature registers the producer never writes, or f16 halves of a producer with too many params |
+
+**Pair-time linking** (`StageLinker.Link(producerHlsl, psInputs)`) rewrites the producer's `Out` struct from the
+PS's PSV0 input elements: the members the PS reads come first, in the PS's order and with its modes, then the
+producer's other outputs, so every input lands in the PS's register. A PS input the producer lacks is added (a
+half is computed from the members of its param, anything else is 0). `fivestar shader link` applies it to the pairs
+of the console pipeline cache, and the loader to every pair the runtime would refuse
 ([d3d12x-pipelines.md](d3d12x-pipelines.md#linked-producers)).
 
-A mesh producer linked to a PS's full layout can pass the 32 KB a mesh shader has for the outputs of its 128 vertices
-(`PS_DeferredTextured` + `MS_VS_TransformD`: 9 registers, 8 halves and the position, 18 rows of 16 bytes per vertex).
-`StageLinker.TrimInputs(psHlsl)` drops the `PSIn` members the PS never reads (registers kept only for the layout,
-halves below the ones it reads); the producer is then linked to the trimmed PS.
+A mesh producer linked to a PS's full layout can pass the 32 KB a mesh shader has for the outputs of its 128
+vertices. `StageLinker.TrimInputs(psHlsl)` drops the `PSIn` members the PS never reads first; the producer is then
+linked to the trimmed PS.
 
-**Mesh shaders (NGG).** `s_sendmsg(MSG_GS_ALLOC_REQ)` (M0 = primitives << 12 | vertices) records the output counts.
-When every export follows a barrier that follows the allocation, the program runs in two phases: phase 1 without
-output writes until that barrier, then `SetMeshOutputCounts` at top level, then phase 2 resumes and writes `verts`,
-`tris` and `prims` directly. Phase 2 has its own barrier only when a block it can run (from the resume points after a
-barrier) yields again: NVIDIA's driver (RTX 5070, 621.40) hangs the group (DEVICE_HUNG) on dxc's optimized form of a
-program whose phase 2 carries a barrier it never reaches, while dxc `-Od` and the DXIL backend run it. A console
-s_barrier waits only for waves that have not ended; a D3D12 group barrier waits for every thread. So a thread that
-reached `s_endpgm` keeps meeting each phase barrier, counted out of `g_ms_live` (three rotating counters, as
-`vw_ss_step`'s), and the loop ends when no thread runs. Phase 1 ends on GS_ALLOC_REQ's flag read after the barrier
-and before a second one in the native form: read without it, a thread that resumed first could set the flag before a
-slower one read it, the two left phase 1 at different rounds and the group hung. The superstep form keeps one barrier
-per round: the thread that sends GS_ALLOC_REQ marks it in the step's own rotating buffer (`vw_ss_allocated`), which
-every thread reads after that step's barrier. The loops of the looping mesh programs (`MSNC_VS_LinearDepthSkin`,
-`MS_VS_TransformTerrainNormalTint`, `MSNC_VS_PropFoliageSkinDeferred`) all run before GS_ALLOC_REQ, in phase 1, so
-their rounds had two barriers each. Otherwise
-exports are staged in compact `groupshared` structs (at most 28 KB with LDS) and copied out after the loop. A
-primitive export holds three 9-bit indices at bits 0/10/20; bit 31 culls. Thread index code uses a virtual wave64 lane
-(`in_gi & 63`).
+### Mesh shaders (NGG)
 
-**Geometry shaders (legacy GS).** One HLSL invocation is one lane with a private `static uint g_lds[]`. The input
-vertices are written at `GS_IN_BASE` (register r component c at dword r × 4 + c, stride `GS_IN_STRIDE`), and the vertex
-offsets in v0/v1/v3 point there. The ring-table load returns 0 and `mbcnt` 0, so output records start at 0. `GS_EMIT`
-calls the translated copy shader as the function `gs_copy(record, 0)` and appends its `Out`; `GS_CUT` restarts the
-strip. The record size `GS_VTX_DW` is derived from the LDS write offsets between emits.
+`s_sendmsg(MSG_GS_ALLOC_REQ)` (M0 = primitives << 12 | vertices) records the output counts. A primitive export holds
+three 9-bit indices at bits 0, 10 and 20; bit 31 culls. Thread index code uses a virtual wave64 lane (`in_gi & 63`).
+
+| Form | When | How |
+|---|---|---|
+| Two-phase | every export follows a barrier that follows the allocation | phase 1 runs without output writes until that barrier; `SetMeshOutputCounts` at top level; phase 2 resumes and writes `verts`, `tris` and `prims` directly |
+| Staged | otherwise | exports are staged in compact `groupshared` structs (at most 28 KB with LDS) and copied out after the loop |
+| Superstep | the program needs its whole console wave ([shader-waves.md](shader-waves.md)) | one barrier per round; the thread that sends GS_ALLOC_REQ marks it in the step's rotating buffer (`vw_ss_allocated`), which every thread reads after that step's barrier |
+
+| Barrier rule | Reason |
+|---|---|
+| A thread that reached `s_endpgm` keeps meeting each phase barrier, counted out of `g_ms_live` | a console `s_barrier` waits only for waves that have not ended; a D3D12 group barrier waits for every thread |
+| Phase 1 ends on GS_ALLOC_REQ's flag, read after the barrier and before a second one | read without it, threads could leave phase 1 at different rounds and the group hung |
+| Phase 2 has a barrier of its own only when a block it can run yields again | NVIDIA's driver hangs the group on dxc's optimized form of a program whose phase 2 carries a barrier it never reaches |
+
+### Geometry shaders (legacy GS)
+
+One HLSL invocation is one lane with a private `static uint g_lds[]`.
+
+| Item | Rule |
+|---|---|
+| Input vertices | written at `GS_IN_BASE` (register r component c at dword r × 4 + c, stride `GS_IN_STRIDE`); the vertex offsets in v0/v1/v3 point there |
+| Ring-table load, `mbcnt` | return 0, so output records start at 0 |
+| `GS_EMIT` | calls the translated copy shader as `gs_copy(record, 0)` and appends its `Out` |
+| `GS_CUT` | restarts the strip |
+| Record size `GS_VTX_DW` | derived from the LDS write offsets between emits |
 
 ## Limits and fallbacks
 
