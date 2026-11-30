@@ -269,11 +269,10 @@ WriteBufferImmediate, query resolves). `FIVESTAR_BAR_PROBE=1` (with the option) 
 the heap's last page once a second and each of the game's first copies into it first (`BarHeapProbe`); the
 removal report counts the GPU writes recorded into the heap by kind.
 
-**State: works, off by default.** With the flag fixed the heap holds the whole 2.2 GiB through the boot, and on the
+**State: on by default** (`--no-bar-graphics-memory` turns it off). With the flag fixed the heap holds the whole 2.2 GiB through the boot, and on the
 current main the GPU's busiest queue does about half the work a frame ([Measured](#measured)): the hair simulation's
 passes take a third of their time per run and the hundreds of small passes past the top fifteen 40%; skinning and the
-matrix multiply cost the same per run, as their data is not in this heap. It stays an A/B until captured boots on a
-main with the band fix pass.
+matrix multiply cost the same per run, as their data is not in this heap. Captured boots on the main with the band fix: [Measured](#measured).
 
 **The write-combined page ranges (tried, parked).** The census's 1,664 MiB of 0x2404 pages are two ranges
 (census of a 250 s boot, 64 KiB blocks):
@@ -345,6 +344,7 @@ RTX 4090 unless named; queue #1 GPU ms a frame where a scene is named.
 | `--bar-graphics-memory`, before the heap flag fix | device lost about 25 s into boot (the heap was made not resident) |
 | `--bar-graphics-memory` against without, two boots each, prologue to the "Move around" screen | queue #1 busy 95 and 96 against 164 and 165 ms a frame at 90 s, 107 and 110 against 181 and 183 at 120 s, 174 and 175 against 272 and 276 at 150 s; the screen reached at 164 and 166 s against 180 s; frames there 302 and 316 against 379 ms; the stability gate's rows pass in all four; I10 (one boot each with a capture run) passes without, fails with: one frame of 34 with a white streak (worst block 113 against 75), main's intermittent band |
 | `--bar-graphics-memory` against without on a later main, one boot each | queue #1 busy 51 and 57 against 119 and 132 ms a frame at 90 and 120 s; 222 and 237 frames in 30 s against 140; per run (all queues): smh_sim CS_SolvePerVertConstraint 2.0 against 6.6 ms, smh_gen CS_InterpolateStrands 3.9 against 11.5, the pipelines past the top fifteen 0.032 against 0.081; CS_PedStandardSkinning_5 1.36 against 1.38, CS_MatMulAlignedOperation 1.25 against 1.21 (the boot with it ended at 135 s in a constant copy of an unmapped page, since fixed) |
+| On by default against `--no-bar-graphics-memory`, main with the band fix, two boots against one, 380-present capture runs | queue #1 busy 104 and 101 against 26 ms a frame at 90 s (the boot without was a minute behind), 170 and 172 against 255 at 215 to 280 s; "Move around" at 166 and 168 s against 209 s; frames there 306 and 312 against 398 ms; gate rows pass in all three; one-frame check: 0 frames over in one boot with and the one without, 5 over (worst block 123) in the other boot with: single frames where the refractive window glass turns to bright blocks; worst frame to frame block about 178 at x120 y600 in all three, the one without included |
 | The GPU pool's write-combined pieces in video memory too (trial, two boots) | a loss: 30 to 65 frames in 30 s against 140 without; the loader's submit path takes 0.8 to 1.1 s a frame, of it descriptor mirroring 0.6 to 0.8 s, reading table records in the pieces through the BAR |
 
 The twin and replay rows said a frame is bound by how its work is serialized, not by where game memory lives; the
@@ -368,7 +368,7 @@ two to three times their time.
 | `--in-place-window <MB>` | the largest heap opened in place over game memory (64 to 1024 MB, a power of two, default 1024): sections and, with ID3D12Device13, the game's own allocations open in windows of it as used. XCL users on NVIDIA lost the device at the world load less often with 512 |
 | `--evict-windows` | prototype, off: section windows as a cache over the budget ([GPU visibility](#gpu-visibility)) |
 | `--reserve-gpu-system-memory <GB>` | debugging: upload buffers of this size held from device creation, so the budget is as tight as on a machine with less RAM; they take that much RAM |
-| `--bar-graphics-memory`, `--bar-graphics-memory-mib <n>` | off, an A/B: the game's committed write-combined graphics memory (at least 32 MiB, address left to the system) is a GPU upload heap at the game's address; the second puts only the first n MiB of each such allocation there (a bisect by range). `FIVESTAR_BAR_PROBE=1` adds the probe ([Homes by attribute](#homes-by-attribute)) |
+| `--bar-graphics-memory`, `--no-bar-graphics-memory`, `--bar-graphics-memory-mib <n>` | on (the second turns it off): the game's committed write-combined graphics memory (at least 32 MiB, address left to the system) is a GPU upload heap at the game's address; the second puts only the first n MiB of each such allocation there (a bisect by range). `FIVESTAR_BAR_PROBE=1` adds the probe ([Homes by attribute](#homes-by-attribute)) |
 | `--gpu-upload-heaps` | an A/B, off: the descriptor window, address map and user-data ring in GPU upload heaps where the device has them (D3D12 options 16; `GpuUploadHeaps`, after Kelvaroq's patches 0022 and 0039) |
 | `--vram-twin-ceiling <presents>[,pool][,<MiB>]` | a measurement, not for play: twins in video memory ([the ceiling](#the-ceiling-twins-that-are-never-synced), `VramTwins`) |
 | `--memory-census <file>`, `--memory-census-guards <n>` | the census ([Memory census](#memory-census)) |

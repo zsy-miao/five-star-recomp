@@ -533,8 +533,8 @@ internal sealed record HostOptions
     /// <summary>CPU-mapped textures that change every frame are detiled on the GPU from game memory (on by default; <c>--no-gpu-detile</c> turns it off).</summary>
     public bool GpuDetile { get; set; } = true;
 
-    /// <summary>Write-combined graphics memory the game commits lives in GPU upload heaps at its address (<c>--bar-graphics-memory</c>).</summary>
-    public bool BarGraphicsMemory { get; set; }
+    /// <summary>Write-combined graphics memory the game commits lives in GPU upload heaps at its address; on by default (<c>--no-bar-graphics-memory</c>).</summary>
+    public bool BarGraphicsMemory { get; set; } = true;
 
     /// <summary>With it, only the first this many MiB of each such allocation are a GPU upload heap (<c>--bar-graphics-memory-mib</c>); 0 for all.</summary>
     public int BarGraphicsMebibytes { get; set; }
