@@ -654,9 +654,18 @@ internal sealed class CommandLineParser
         return true;
     }
 
-    /// <summary><c>--capture-dispatch &lt;text&gt;[@n],...</c> and <c>--capture-dispatch-dir &lt;dir&gt;</c>.</summary>
+    private const int MebibyteShift = 20;
+
+    /// <summary><c>--capture-dispatch &lt;text&gt;[@n],...</c>, <c>--capture-dispatch-dir &lt;dir&gt;</c> and <c>--capture-dispatch-cap &lt;MiB&gt;</c>.</summary>
     private bool SetCaptureDispatch(string option)
     {
+        if (option == "--capture-dispatch-cap")
+        {
+            Shims.D3D12X.DebugLayer.CaptureViews.MaxSourceBytes = ulong.Parse(Next(), System.Globalization.CultureInfo.InvariantCulture) << MebibyteShift;
+
+            return true;
+        }
+
         if (option == "--capture-dispatch-dir")
         {
             _options.CaptureDispatchDirectory = Path.GetFullPath(Next());
@@ -755,7 +764,7 @@ internal sealed class CommandLineParser
                 return SetViewLiveness();
             case "--d3d12-nan-scan" or "--d3d12-nan-scan-dwords" or "--trace-exposure" or "--trace-views":
                 return SetNanScan(option);
-            case "--capture-dispatch" or "--capture-dispatch-dir":
+            case "--capture-dispatch" or "--capture-dispatch-dir" or "--capture-dispatch-cap":
                 return SetCaptureDispatch(option);
             case "--keep-unmapped-textures":
                 _options.KeepUnmappedTextures = true;

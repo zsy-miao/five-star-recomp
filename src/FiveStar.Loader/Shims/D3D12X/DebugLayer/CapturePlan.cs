@@ -42,6 +42,9 @@ internal sealed class CapturePlan
     /// <summary>Console address ranges the program can read, before they are merged into <see cref="Mapped"/>.</summary>
     public List<(ulong Start, ulong Bytes)> Memory { get; } = [];
 
+    /// <summary>Ranges named by V#s found in buffers (<see cref="CapturePlanner"/>): kept after those of <see cref="Memory"/>, while the cap has room.</summary>
+    public List<(ulong Start, ulong Bytes)> Pointed { get; } = [];
+
     /// <summary>Desktop textures already among <see cref="Sources"/>, by resource.</summary>
     public Dictionary<nint, CaptureSource> Textures { get; } = [];
 

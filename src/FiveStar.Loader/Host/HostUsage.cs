@@ -208,6 +208,7 @@ internal static class HostUsage
                                  of a compute pipeline whose name contains t, with what it reads and writes,
                                  for fivestar shader replay
           --capture-dispatch-dir <dir>  where the captures go (default: captures)
+          --capture-dispatch-cap <MiB>  bytes one capture keeps at most, before and after together (default: 768)
           --keep-unmapped-textures  keep textures over memory the game unmapped that no view record names (default:
                                  retired after 120 presents unmapped and 60 unnamed, their views nulled)
           --frame-rate <r>       30 (the console's, default), 60 or uncapped: the frame events' interval and vsync

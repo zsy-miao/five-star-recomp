@@ -36,6 +36,10 @@ internal static unsafe class CapturePlanner
     /// <summary>Bytes kept of one V#'s range.</summary>
     private const ulong MaxRangeBytes = 64UL << 20;
 
+    /// <summary>A buffer up to this size is searched for the V#s it holds (<see cref="Pointed"/>), pair of dwords by pair.</summary>
+    private const ulong PointerBufferBytes = 1 << 16;
+    private const int PointerDwords = 2;
+
     /// <summary>ID3D12Device::GetDescriptorHandleIncrementSize and D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV (d3d12.h).</summary>
     private const int IncrementSlot = 15;
     private const int ViewHeapType = 0;
@@ -121,12 +125,12 @@ internal static unsafe class CapturePlanner
 
         for (ulong offset = pointer; offset < end && offset < DescriptorWindow.NullTableBase; offset += DescriptorWindow.ViewRecordBytes)
         {
-            Record(list, plan, heap, (uint*)(window.Data + offset));
+            Record(list, plan, heap, (uint*)(window.Data + offset), pointer != 0);
         }
     }
 
     /// <summary>A V# with a console base: its range of game memory; any other record: the view its desktop index names.</summary>
-    private static void Record(XboxObject* list, CapturePlan plan, (nint Start, uint Increment) heap, uint* record)
+    private static void Record(XboxObject* list, CapturePlan plan, (nint Start, uint Increment) heap, uint* record, bool own)
     {
         uint high = record[BaseHighDword] & HighMask;
         bool buffer = record[TypeDword] >> TypeShift < FirstImageType;
@@ -139,7 +143,8 @@ internal static unsafe class CapturePlanner
 
             if (bytes != 0)
             {
-                AddMemory(plan, address, Math.Min(bytes, MaxRangeBytes));
+                Named(plan, address, Math.Min(bytes, MaxRangeBytes), own);
+                Pointed(plan, address, bytes);
             }
 
             return;
@@ -196,6 +201,80 @@ internal static unsafe class CapturePlanner
             {
                 AddMemory(plan, address, RootViewBytes);
             }
+        }
+    }
+
+    /// <summary>
+    /// The V#s a small buffer of game memory holds: a program loads a view's base from such a buffer and reads through
+    /// it (the skinning programs take their vertex buffers so), which left those ranges zeros in a replay. Every pair
+    /// of dwords that is a console address the address map has a page for adds its range: the records after it times
+    /// its stride when the dwords read as a V#, else <see cref="RootViewBytes"/>. One level only.
+    /// </summary>
+    private static void Pointed(CapturePlan plan, ulong address, ulong bytes)
+    {
+        if (bytes > PointerBufferBytes)
+        {
+            return;
+        }
+
+        uint[] dwords = new uint[bytes / sizeof(uint)];
+        nint cpu = ShimContext.Runtime.XMemPhysical.CpuAddress((nint)address);
+
+        fixed (uint* data = dwords)
+        {
+            if (dwords.Length == 0 || !Memory.GuardedRead.TryCopy(cpu, data, (nuint)dwords.Length * sizeof(uint)))
+            {
+                return;
+            }
+        }
+
+        var views = ShimContext.Runtime.D3D12X.MemoryViews;
+
+        for (int at = 0; at + PointerDwords <= dwords.Length; at += PointerDwords)
+        {
+            uint high = dwords[at + BaseHighDword] & HighMask;
+            ulong target = dwords[at] | ((ulong)high << HighShift);
+
+            if (high != 0 && high < AddressMap.Spans && views.Maps(target, 1))
+            {
+                plan.Pointed.Add((target, PointedBytes(dwords, at)));
+            }
+        }
+    }
+
+    /// <summary>The bytes behind a pointer found at <paramref name="at"/>: a V#'s records times its stride, capped, when two more dwords follow.</summary>
+    private static ulong PointedBytes(uint[] dwords, int at)
+    {
+        if (at + TypeDword >= dwords.Length || dwords[at + TypeDword] >> TypeShift >= FirstImageType)
+        {
+            return RootViewBytes;
+        }
+
+        ulong stride = (dwords[at + BaseHighDword] >> StrideShift) & StrideMask;
+        ulong bytes = dwords[at + RecordsDword] * Math.Max(stride, 1);
+
+        if (bytes == 0)
+        {
+            return RootViewBytes;
+        }
+
+        return Math.Min(bytes, MaxRangeBytes);
+    }
+
+    /// <summary>
+    /// A range a table record names. The table at window offset 0 (an SGPR that holds no table reads as one: 1,024
+    /// records naming some 230 MiB the program does not view by a constant offset) ranks with the ranges found through
+    /// buffers, behind the program's own tables: it took the room of a skinning dispatch's output buffers.
+    /// </summary>
+    private static void Named(CapturePlan plan, ulong address, ulong bytes, bool own)
+    {
+        if (own)
+        {
+            AddMemory(plan, address, bytes);
+        }
+        else if (address != 0)
+        {
+            plan.Pointed.Add((address, bytes));
         }
     }
 
