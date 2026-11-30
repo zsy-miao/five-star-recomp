@@ -289,7 +289,7 @@ One line per option; the page in the last column has the mechanism. `fivestar-lo
 | `--direct-indirect off\|<text,...>` | `PS_Deferred,PS_TexturedDeferred,CascadeShadows` | mesh ExecuteIndirects of the named pipelines run on the game's own records, unclamped, while no work was skipped for a pipeline still being built; with every mesh pipeline named a boot drew a stretched band in 2 of 40 frames, so the others stay clamped | [D3D12.X shim](d3d12x-shim.md) |
 | `--release-waits` with `--keep-all-waits`, `--keep-waits`, `--keep-waits-at-present`, `--present-wait-idle <ms>`; `--watch-all-waits`, `--no-split-at-waits` | waits held | memory-wait tests | [D3D12.X shim](d3d12x-shim.md#option-details) |
 | `--serialize-queues`, `--retire-waits-all-queues` | off | cross-queue ordering tests | [D3D12.X shim](d3d12x-shim.md) |
-| `--empty-indirect-after-skip`, `--hold-passes`, `--stub-passes`, `--draw-all-quad-masks` | off | tests of what skipped or masked work does to later work | [pipelines](d3d12x-pipelines.md#stand-ins) |
+| `--empty-indirect-after-skip`, `--draw-all-quad-masks` | off | tests of what skipped or masked work does to later work | [pipelines](d3d12x-pipelines.md#stand-ins) |
 | `--gpu-keep-awake`, `--gpu-keep-awake-turns` | off | a small looped dispatch keeps the GPU's clocks up; lost the device on one card | [D3D12.X shim](d3d12x-shim.md#option-details) |
 | `--no-gpu-timeout` | off | the game's queues without the GPU timeout | |
 | `--force-cull-none <text>`, `--depth-func-override <text=Func;...>` | none | override culling or the depth test of named pipelines (a check) | [GPU resources](gpu-resources.md#options) |

@@ -360,7 +360,7 @@ internal static unsafe class CommandListBindingMethods
     {
         try
         {
-            if (PipelinePending(self, draw: true, writesTargets: true))
+            if (PipelinePending(self, writesTargets: true))
             {
                 return;
             }
@@ -403,7 +403,7 @@ internal static unsafe class CommandListBindingMethods
     {
         try
         {
-            if (PipelinePending(self, draw: true, writesTargets: true))
+            if (PipelinePending(self, writesTargets: true))
             {
                 return;
             }
@@ -498,7 +498,7 @@ internal static unsafe class CommandListBindingMethods
     {
         try
         {
-            if (PipelinePending(self, draw: true, writesTargets: true))
+            if (PipelinePending(self, writesTargets: true))
             {
                 return;
             }
@@ -1078,7 +1078,7 @@ internal static unsafe class CommandListBindingMethods
     /// (a draw or a draw-kind ExecuteIndirect), for <c>--dump-frame</c>'s pass names.
     /// </summary>
     [HotPath]
-    private static bool PipelinePending(XboxObject* self, bool draw, bool writesTargets)
+    private static bool PipelinePending(XboxObject* self, bool writesTargets)
     {
         var standIns = ShimContext.Runtime.D3D12X.Pipelines?.StandIns;
         var activity = ListActivity.Of(self);
@@ -1096,17 +1096,10 @@ internal static unsafe class CommandListBindingMethods
             activity->Skipped = 0;
             trace?.Census(self, RectangleListState.Of(self)->Pipeline, skipped: false, writesTargets);
 
-            // --hold-passes / --stub-passes: recorded work of a held or stubbed pass is skipped all the same.
-            return PassControls.Rules.Enabled && PassControls.Intercept(self, RectangleListState.Of(self)->Pipeline, draw);
+            return false;
         }
 
         trace?.Census(self, activity->StandIn, skipped: true, writesTargets);
-
-        if (PassControls.Rules.Enabled && standIns is not null)
-        {
-            PassControls.Skipped(standIns.Name(activity->StandIn));
-        }
-
         standIns?.Skipped(activity->StandIn);
         activity->Skipped = activity->StandIn;
 
@@ -1136,7 +1129,7 @@ internal static unsafe class CommandListBindingMethods
     {
         var bindings = CommandListBindings.Of(self);
 
-        if (!PipelinePending(self, draw: false, writesTargets: !producer))
+        if (!PipelinePending(self, writesTargets: !producer))
         {
             return false;
         }

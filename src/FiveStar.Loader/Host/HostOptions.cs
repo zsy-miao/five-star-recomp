@@ -542,12 +542,6 @@ internal sealed record HostOptions
     /// <summary>How much per-draw text the draw trace writes (<c>--log-draws off|brief|full</c>).</summary>
     public Shims.D3D12X.DebugLayer.DrawLogLevel LogDraws { get; set; } = Shims.D3D12X.DebugLayer.DrawLogLevel.Brief;
 
-    /// <summary>Passes held while a producer is missing this frame (<c>--hold-passes consumer=producer|...;...</c>).</summary>
-    public string? HoldPasses { get; set; }
-
-    /// <summary>Passes whose draws clear their targets to a colour instead (<c>--stub-passes pass=r,g,b,a;...</c>).</summary>
-    public string? StubPasses { get; set; }
-
     /// <summary>Texts whose pipelines and targets every census lists in full (<c>--census-passes</c>, with the draw trace).</summary>
     public IReadOnlyList<string> CensusPasses { get; set; } = [];
 

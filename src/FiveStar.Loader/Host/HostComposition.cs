@@ -99,7 +99,6 @@ internal static class HostComposition
         Shims.D3D12X.Binding.VramTwins.Mebibytes = options.VramTwinMebibytes;
 
         Shims.D3D12X.DebugLayer.DrawCensus.Passes = options.CensusPasses;
-        Shims.D3D12X.Binding.PassControls.Rules = Shims.D3D12X.Binding.PassRules.Parse(options.HoldPasses, options.StubPasses);
         Shims.D3D12X.DebugLayer.NullAddressCheck.Enabled = options.CheckNullAddresses;
         Shims.D3D12X.XboxAddressUnorderedViews.Mode = Shims.D3D12X.XboxAddressUnorderedViews.ParseMode(options.AddressUavs);
 
