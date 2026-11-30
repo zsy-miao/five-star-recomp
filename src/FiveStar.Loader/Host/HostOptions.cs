@@ -434,6 +434,9 @@ internal sealed record HostOptions
     /// <summary>With <c>--release-waits</c>: no release path lets a memory wait go unmet; only the timeout does (<c>--keep-all-waits</c>, a test).</summary>
     public bool KeepAllWaits { get; set; }
 
+    /// <summary><c>--table-census</c>: how the game writes its descriptor tables' records (Shims.D3D12X.Binding.TableRewrites).</summary>
+    public bool TableCensus { get; set; }
+
     /// <summary>A boot that ends with a hard row of the stability report above 0 exits with code 4 (<c>--stability-gate</c>).</summary>
     public bool StabilityGate { get; set; }
 

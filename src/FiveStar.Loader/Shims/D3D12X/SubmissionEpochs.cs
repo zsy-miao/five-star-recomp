@@ -40,6 +40,17 @@ internal static class SubmissionEpochs
         set => Interlocked.Exchange(ref _present, value);
     }
 
+    /// <summary>Every submission up to this number has finished, as the fences say now (a lock; <see cref="Passed"/> is as of the last submission).</summary>
+    public static ulong PassedNow()
+    {
+        lock (Gate)
+        {
+            Advance();
+        }
+
+        return Volatile.Read(ref _passed);
+    }
+
     /// <summary>A submission begins: its number.</summary>
     public static ulong Begin()
     {

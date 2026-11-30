@@ -405,7 +405,7 @@ internal sealed unsafe class ShaderVisibleHeap
     /// reads an S# through a 32-bit pointer from the sampler records, prelude SamplerPtrLoad).
     /// </summary>
     [HotPath]
-    public uint Table(uint index, uint extent)
+    public uint Table(uint index, uint extent, ulong epoch = 0, nint pipeline = 0)
     {
         uint left = Count - index;
 
@@ -414,7 +414,7 @@ internal sealed unsafe class ShaderVisibleHeap
             extent = left;
         }
 
-        Mirror(index, extent);
+        Mirror(index, extent, epoch, pipeline);
 
         return index * _layout.RecordBytes;
     }
@@ -494,7 +494,7 @@ internal sealed unsafe class ShaderVisibleHeap
     /// compare, no bounds checks): 1,024 unchanged records took 1.14 µs before, through <see cref="MirrorOne"/> each.
     /// </summary>
     [HotPath]
-    private void Mirror(uint index, uint count)
+    private void Mirror(uint index, uint count, ulong epoch = 0, nint pipeline = 0)
     {
         byte* window = _window.Data;
 
@@ -517,7 +517,12 @@ internal sealed unsafe class ShaderVisibleHeap
 
             if (Vector128.Load(record) != Vector128.LoadUnsafe(ref Unsafe.As<UInt128, byte>(ref seen)))
             {
-                Write(i, (uint*)record, ref seen, window);
+                Write(i, (uint*)record, ref seen, window, epoch);
+            }
+
+            if (epoch != 0 && TableRewrites.Enabled && _layout.RecordBytes == DescriptorWindow.ViewRecordBytes)
+            {
+                TableRewrites.Read(i, epoch, pipeline);
             }
         }
     }
@@ -529,7 +534,7 @@ internal sealed unsafe class ShaderVisibleHeap
     /// later mirror repaired until the record changed again. The record is copied once under its range's lock, and
     /// shadow and window are both written from that copy.
     /// </summary>
-    private void Write(uint index, uint* record, ref UInt128 seen, byte* window)
+    private void Write(uint index, uint* record, ref UInt128 seen, byte* window, ulong epoch = 0)
     {
         uint* copy = stackalloc uint[CopiedDwords];
         uint bytes = Math.Min(Increment, CopiedDwords * sizeof(uint));
@@ -540,6 +545,11 @@ internal sealed unsafe class ShaderVisibleHeap
             Buffer.MemoryCopy(record, copy, CopiedDwords * sizeof(uint), bytes);
             seen = *(UInt128*)copy;
             MirrorTo(window, index, copy);
+        }
+
+        if (TableRewrites.Enabled && _layout.RecordBytes == DescriptorWindow.ViewRecordBytes)
+        {
+            TableRewrites.Written(index, epoch);
         }
     }
 
@@ -604,7 +614,7 @@ internal sealed unsafe class ShaderVisibleHeap
             return;
         }
 
-        Write(index, record, ref _shadow[index], window);
+        Write(index, record, ref _shadow[index], window, TableRewrites.Created);
     }
 
     /// <summary>A record's desktop index, or the null descriptor for one that names none (a null or unwritten descriptor).</summary>

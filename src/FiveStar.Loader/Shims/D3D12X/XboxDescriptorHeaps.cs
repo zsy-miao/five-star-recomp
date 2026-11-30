@@ -204,7 +204,7 @@ internal sealed unsafe class XboxDescriptorHeaps
     /// submission (<paramref name="epoch"/> not 0) the ring descriptors the records name are kept until it has finished.
     /// </summary>
     [HotPath]
-    public void MirrorTable(uint windowOffset, uint records, ulong epoch = 0)
+    public void MirrorTable(uint windowOffset, uint records, ulong epoch = 0, nint pipeline = 0)
     {
         var views = _views;
 
@@ -217,7 +217,7 @@ internal sealed unsafe class XboxDescriptorHeaps
 
         if (index < views.Count)
         {
-            views.Table(index, records);
+            views.Table(index, records, epoch, pipeline);
             Interlocked.Increment(ref _reachMirrors);
 
             if (epoch != 0 && _ring is not null)
@@ -299,7 +299,7 @@ internal sealed unsafe class XboxDescriptorHeaps
     public long TableTicks => Volatile.Read(ref _tableTicks);
 
     /// <summary>Table binds so far and the time their mirroring took (<see cref="ShaderVisibleHeap.Table"/>).</summary>
-    public string TableSummary => $"{Volatile.Read(ref _tableBinds)} table binds mirrored in {Stopwatch.GetElapsedTime(0, Volatile.Read(ref _tableTicks)).TotalMilliseconds:F0} ms, {Volatile.Read(ref _reachMirrors)} tables mirrored further at draws for programs' reach";
+    public string TableSummary => $"{Volatile.Read(ref _tableBinds)} table binds mirrored in {Stopwatch.GetElapsedTime(0, Volatile.Read(ref _tableTicks)).TotalMilliseconds:F0} ms, {Volatile.Read(ref _reachMirrors)} tables mirrored further at draws for programs' reach{Binding.TableRewrites.Summary}";
 
     /// <summary>The desktop sink for views no desktop descriptor is left for (warned once).</summary>
     [HotPath]
@@ -380,6 +380,8 @@ internal sealed unsafe class XboxDescriptorHeaps
             _viewRecords = DescriptorWindow.ViewRecords(desktopCount);
             _viewDesktopStart = desktopStart;
             _views = new ShaderVisibleHeap(memory, description->Count, increment, desktopStart, _viewRecords, remap, _window, null);
+
+            Binding.TableRewrites.Attach(description->Count);
             _memoryViews.Attach(device, desktopStart, increment, remap);
             _log.Detail($"  [d3d12_xs]   game views on {remap.Capacity} desktop pages of {DescriptorRemap.PageSize} descriptors, mapped on first write");
         }
