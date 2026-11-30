@@ -1,6 +1,6 @@
 # Status
 
-GTA VI does not run yet. Updated 29 November 2026.
+GTA VI does not run yet. Updated 30 November 2026.
 
 ## Where it is
 
@@ -8,13 +8,13 @@ GTA VI does not run yet. Updated 29 November 2026.
 |---|---|---|
 | Boot | logo, intro, first-run screens, story load and the opening scenes run | longer boots past the prologue |
 | Geometry, normals, depth | right | |
-| Surface colour | right for most surfaces; characters and clothing draw when the skinned passes run | hair, vehicle bodies, some odd colours |
+| Surface colour | right for most surfaces; characters and clothing draw when the skinned passes run; every mesh and pixel pair links (17 pairs over the desktop output limits used to stay skipped) | the print on a shirt is garbled in some frames, vehicle bodies, some odd colours |
 | Lighting | sun with cascade shadows, sky and a stand-in ambient term reach the frame | ray-traced distant shadows, some ped shadow casters skipped at first use |
 | Hair | drawn; passes no longer read half-written memory since memory waits hold until their write lands | detached clumps |
 | Post-processing | posterized rings, smear and the orange motion-blur tiles are gone | |
-| Frame stability | 40 of 40 consecutive frames whole at the first prompt (checked with `--snapshot-self-check`) | |
+| Frame stability | consecutive frames at the first prompt pass the gate (`fivestar stability`: invariant rows, frame-to-frame and one-frame checks) in most boots | a bright sliver for one frame in some boots (a draw reading its indirect records early; being fixed) |
 | Device loss (NVIDIA) | gone in a 14-minute boot since the driver's background recompiles are off (`--driver-background-work` turns them on) | may need Windows developer mode; an RTX 5090 report (#64) loses the device another way |
-| Speed | a world frame takes about 170-260 ms; the GPU waits at barriers more than it computes | see [Roadmap](Roadmap.md) |
+| Speed | a frame at the first prompt takes about 300 ms; neither the GPU nor the CPU is busy for most of it (waits between queues and threads); `--bar-graphics-memory` cuts the main queue's work by about 40% | a frame timeline to find the chain of waits; see [Roadmap](Roadmap.md) |
 | AMD | world geometry draws since #55 | not tuned |
 
 A translator change makes the next run translate and compile the shaders it uses again; `fivestar run --warm` does it
@@ -26,7 +26,7 @@ before the boot.
 |---|---|
 | Driver shader table has about 160 MiB of headroom | smaller translated shaders |
 | Character depth pass (LinearDepthSkin) too slow to run | held; 333 of its mesh programs run native, the rest need fewer exchanges |
-| GPU writes to game memory in system RAM are slow | video-memory homes by allocation attributes (`--bar-graphics-memory`, an A/B: about 40% less GPU work a frame) |
+| GPU reads of game memory in system RAM are slow | video-memory homes by allocation attributes: `--bar-graphics-memory` works (about 40% less main-queue work a frame, off by default until the one-frame sliver is fixed); the GPU pool's pieces are next |
 | Magenta lines in the yard | the game's own fill of a decoration atlas that never receives real tiles; not traced further yet |
 | Ray tracing | not built; those passes are held and stand-ins fill some outputs |
 
@@ -40,7 +40,7 @@ before the boot.
 | Shader cache | a re-run with nothing changed takes 26 s instead of about 70 minutes |
 | Driver pipelines | about 3,850 pipelines warm up in about 35 minutes; ray-tracing ones are skipped |
 | Mesh fallback | all 8,765 mesh programs also build as compute plus vertex pulling, for GPUs without mesh shaders |
-| Translator checks | 520 shader tests, most on D3D12 WARP; the RDNA decoder matches LLVM on all 44 million instructions |
+| Translator checks | 656 shader tests, most on D3D12 WARP; the RDNA decoder matches LLVM on all 44 million instructions |
 | Archives | about 68% of archive bytes extract; file names unknown |
 | Textures | all 357,115 export exactly with the user's BCPack tables (99.44% without) |
 | Models | 99.94% of 4.3 million geometries decode; OBJ export |
