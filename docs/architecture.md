@@ -51,7 +51,7 @@ Inside the loader:
 | Resources | `Shims/D3D12X/Resources` | textures converted from console layout, buffers over game memory | [GPU resources](gpu-resources.md) |
 | Pipelines | `Shims/D3D12X/Pipelines` | programs made on first use, stand-ins while building, the disk cache | [pipelines](d3d12x-pipelines.md), [pipeline cache](pipeline-cache.md) |
 | Present | `Shims/D3D12X/Present` | swap chain, frame pacing, captures | [present](d3d12x-present.md) |
-| Diagnostics | `Diagnostics`, `Shims/D3D12X/DebugLayer` | fault reporter, samplers, draw trace, frame dumps, GPU crash dumps | [debugging](debugging.md) |
+| Diagnostics | `Diagnostics`, `Shims/D3D12X/DebugLayer` | fault reporter, samplers, draw trace, frame dumps, GPU crash dumps | [debugging](debugging.md), [D3D12.X diagnostics](d3d12x-diagnostics.md) |
 
 ## One frame
 
@@ -141,6 +141,6 @@ buffers, [binding](d3d12x-binding.md) for records and [submission](d3d12x-submis
 | A texture is wrong or stale | [GPU resources](gpu-resources.md), [textures](textures.md) |
 | Ray tracing | [raytracing](raytracing.md), [ray intersection](ray-intersection.md), [stand-ins](rt-stand-ins.md), [BVH builder](bvh-builder.md) |
 | Audio | [audio](audio.md), [audio runtime](audio-runtime.md), [xma](xma.md) |
-| A crash, a hang, a wrong picture | [debugging](debugging.md) |
+| A crash, a hang, a wrong picture | [debugging](debugging.md), [D3D12.X diagnostics](d3d12x-diagnostics.md) |
 | Native AOT, status data | [aot](aot.md), [status](status/README.md) |
 | Rules for code and docs | [CONTRIBUTING](../CONTRIBUTING.md) |

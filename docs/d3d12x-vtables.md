@@ -6,7 +6,7 @@ shapes, not from a header: the PC GDK ships no D3D12.X headers. Overview: [D3D12
 
 ```mermaid
 flowchart LR
-  call["game: call [vtable + slot*8]"] --> wrap["wrapper<br/>X vtable, desktop object at +8"]
+  call["game: call vtable + slot × 8"] --> wrap["wrapper<br/>X vtable, desktop object at +8"]
   wrap -->|"listed slot"| thunk["tail-call thunk<br/>slot remapped, args unwrapped"] --> desk["desktop D3D12 method"]
   wrap -->|"handler"| handler["UnmanagedCallersOnly handler"] --> desk
   wrap -->|"anything else"| stub["logged stub<br/>E_NOTIMPL"]
