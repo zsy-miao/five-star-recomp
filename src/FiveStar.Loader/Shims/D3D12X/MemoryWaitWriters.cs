@@ -26,7 +26,7 @@ internal static unsafe class MemoryWaitWriters
     {
         var waits = ListMemoryWaits.Of(list);
         waits->Wrote(address);
-        History(address).Add((nint)list, Stopwatch.GetTimestamp(), value, bytes, waits->SubmittedAt, waits->Recording, ListSegments.Of(list)->Count);
+        History(address).Add((nint)list, Stopwatch.GetTimestamp(), value, bytes, waits->Recording, ListSegments.Of(list)->Count);
     }
 
     private static WriterHistory History(ulong address)
@@ -79,12 +79,12 @@ internal static unsafe class MemoryWaitWriters
 
     /// <summary>
     /// Whether a write to <paramref name="address"/> that meets the wait (<paramref name="comparison"/>,
-    /// <paramref name="value"/>, <paramref name="mask"/>) has been submitted: its list was submitted after it recorded
-    /// the write. <paramref name="writer"/> is that list (the newest such), 0 when there is none.
+    /// <paramref name="value"/>, <paramref name="mask"/>) has been submitted: its list was submitted with the write in
+    /// its recording. <paramref name="writer"/> is that write (the newest such).
     /// </summary>
-    public static bool Submitted(ulong address, int comparison, ulong value, ulong mask, out nint writer)
+    public static bool Submitted(ulong address, int comparison, ulong value, ulong mask, out WriterEntry writer)
     {
-        writer = 0;
+        writer = default;
 
         if (!Writers.TryGetValue(address, out var history))
         {
@@ -93,13 +93,13 @@ internal static unsafe class MemoryWaitWriters
 
         foreach (var entry in history.Entries())
         {
-            if (MemoryComparison.Holds(comparison, entry.Value, value, mask) && WasSubmitted(entry))
+            if (entry.Submitted && MemoryComparison.Holds(comparison, entry.Value, value, mask))
             {
-                writer = entry.List;
+                writer = entry;
             }
         }
 
-        return writer != 0;
+        return writer.List != 0;
     }
 
     /// <summary>
@@ -130,11 +130,20 @@ internal static unsafe class MemoryWaitWriters
 
     /// <summary>
     /// <paramref name="list"/> (a wrapper) ran as the submission that ends at <paramref name="value"/> of the queue's
-    /// shim <paramref name="fence"/>: the writes it recorded that no segment stamped are stamped with it.
+    /// shim <paramref name="fence"/>: its writes are stamped with it, unless the list holds waits. Such a list's writes
+    /// take the fence of their segment (<see cref="Ran(nint, int, in WriterEntry)"/>) or none: the end of its
+    /// submission stands behind its own later waits, and a reader made to wait for that end, whose write one of
+    /// those waits needs, held its queue until the watcher's timeout (on a queue's first submission no segment fence
+    /// exists yet, and the whole submission's fence was stamped instead).
     /// </summary>
     [HotPath]
     public static void Ran(nint list, nint fence, ulong value)
     {
+        if (MemoryWaits.HasWaits(list))
+        {
+            return;
+        }
+
         var run = new WriterEntry { Fence = fence, FenceValue = value, QueueFence = fence, QueueValue = value };
         Ran(list, -1, run);
     }
@@ -158,17 +167,12 @@ internal static unsafe class MemoryWaitWriters
         {
             if (Writers.TryGetValue(waits->Written[i], out var history))
             {
-                history.Ran(list, waits->SubmittedAt, segment, run);
+                history.Ran(list, waits->Recording, segment, run);
             }
         }
     }
 
-    private static bool WasSubmitted(in WriterEntry entry)
-    {
-        return entry.Submitted || ListMemoryWaits.Of((XboxObject*)entry.List)->SubmittedAt >= entry.At;
-    }
-
-    /// <summary><paramref name="list"/> (a wrapper) is being submitted to <paramref name="queue"/>.</summary>
+    /// <summary><paramref name="list"/> (a wrapper) is being submitted to <paramref name="queue"/>: the writes of its recording are marked as on their way.</summary>
     [HotPath]
     public static void Submitted(nint list, XboxQueueObject* queue)
     {
@@ -176,8 +180,31 @@ internal static unsafe class MemoryWaitWriters
         waits->SubmittedAt = Stopwatch.GetTimestamp();
         waits->Queue = queue->Number;
         waits->Thread = Environment.CurrentManagedThreadId;
+
+        MarkSubmitted(list, queue->Number);
         MemoryWaits.Submitting();
         MemoryWaits.WriterSubmitted(list, queue->Number);
+    }
+
+    /// <summary>The writes of <paramref name="list"/>'s recording are submitted to queue <paramref name="queue"/> by the calling thread.</summary>
+    [HotPath]
+    internal static void MarkSubmitted(nint list, int queue)
+    {
+        var waits = ListMemoryWaits.Of((XboxObject*)list);
+        int written = waits->Writes;
+
+        if (written > ListMemoryWaits.WriteCapacity)
+        {
+            written = ListMemoryWaits.WriteCapacity;
+        }
+
+        for (int i = 0; i < written; i++)
+        {
+            if (Writers.TryGetValue(waits->Written[i], out var history))
+            {
+                history.Submitted(list, waits->Recording, queue, Environment.CurrentManagedThreadId);
+            }
+        }
     }
 
     /// <summary>Who writes <paramref name="address"/>, as far as the lists show: the remembered writes, oldest first.</summary>
@@ -205,25 +232,19 @@ internal static unsafe class MemoryWaitWriters
 
     private static string Describe(in WriterEntry writer)
     {
-        var waits = ListMemoryWaits.Of((XboxObject*)writer.List);
         string recorded = $"list 0x{writer.List:x} recorded 0x{writer.Value:x} there {Milliseconds(writer.At)} ms ago";
 
         if (writer.Fence != 0)
         {
-            return $"{recorded}, submitted to end at {writer.FenceValue} of fence 0x{writer.Fence:x} (now at {Completed(writer.Fence)})";
+            return $"{recorded}, submitted to queue #{writer.Queue} to end at {writer.FenceValue} of fence 0x{writer.Fence:x} (now at {Completed(writer.Fence)})";
         }
 
         if (writer.Submitted)
         {
-            return $"{recorded} and was submitted (recorded again since)";
+            return $"{recorded} and is being submitted to queue #{writer.Queue}";
         }
 
-        if (waits->SubmittedAt < writer.At)
-        {
-            return $"{recorded} and has not been submitted since";
-        }
-
-        return $"{recorded}, being submitted to queue #{waits->Queue} ({Milliseconds(waits->SubmittedAt)} ms ago)";
+        return $"{recorded} and has not been submitted since";
     }
 
     private static ulong Completed(nint fence)

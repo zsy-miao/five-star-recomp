@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Five Star Recomp contributors.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using FiveStar.Loader.Shims.D3D12X;
 using FiveStar.Loader.Shims.D3D12X.Present;
@@ -31,11 +30,11 @@ public sealed unsafe class MemoryWaitOrderTests
             Assert.False(MemoryWaitWriters.Submitted(Cell, GreaterEqual, 0x587, ulong.MaxValue, out _));
 
             // It is submitted, and the next frame's writer is recorded on another list before it runs.
-            ListMemoryWaits.Of(writer)->SubmittedAt = Stopwatch.GetTimestamp();
+            MemoryWaitWriters.MarkSubmitted((nint)writer, queue: 2);
             MemoryWaitWriters.Wrote(next, Cell, 0x588, sizeof(ulong));
 
-            Assert.True(MemoryWaitWriters.Submitted(Cell, GreaterEqual, 0x587, ulong.MaxValue, out nint list));
-            Assert.Equal((nint)writer, list);
+            Assert.True(MemoryWaitWriters.Submitted(Cell, GreaterEqual, 0x587, ulong.MaxValue, out var found));
+            Assert.Equal(((nint)writer, 2, Environment.CurrentManagedThreadId), (found.List, found.Queue, found.Thread));
             Assert.False(MemoryWaitWriters.Submitted(Cell, GreaterEqual, 0x588, ulong.MaxValue, out _));
 
             // The last recorded writer is still the one a list's own write is compared with.
@@ -56,21 +55,23 @@ public sealed unsafe class MemoryWaitOrderTests
         const nint List = 0x1000;
         var history = new WriterHistory();
 
-        // Recorded at 10, the list submitted at 20, recorded again at 30: the first write ran, the second has not.
-        history.Add(List, at: 10, value: 5, bytes: 8, listSubmittedAt: 0, recording: 1);
-        history.Add(List, at: 30, value: 6, bytes: 8, listSubmittedAt: 20, recording: 2);
+        // Recorded, the list submitted, recorded again: the first write is on its way, the second is not.
+        history.Add(List, at: 10, value: 5, bytes: 8, recording: 1);
+        history.Submitted(List, recording: 1, queue: 3, thread: 7);
+        history.Add(List, at: 30, value: 6, bytes: 8, recording: 2);
+
         var entries = history.Entries();
         Assert.Equal(2, entries.Length);
         Assert.True(entries[0].Submitted);
         Assert.False(entries[1].Submitted);
 
         // Recorded again at 40 without a submission since 30: the write of 30 never ran.
-        history.Add(List, at: 40, value: 7, bytes: 8, listSubmittedAt: 20, recording: 3);
+        history.Add(List, at: 40, value: 7, bytes: 8, recording: 3);
         entries = history.Entries();
         Assert.Equal([5ul, 7ul], entries.Select(entry => entry.Value));
 
         // A second write of the same recording does not replace the first: both run with it.
-        history.Add(List, at: 45, value: 8, bytes: 8, listSubmittedAt: 20, recording: 3);
+        history.Add(List, at: 45, value: 8, bytes: 8, recording: 3);
         Assert.Equal([5ul, 7ul, 8ul], history.Entries().Select(entry => entry.Value));
         Assert.True(history.Last(out var last));
         Assert.Equal(8ul, last.Value);
@@ -84,7 +85,7 @@ public sealed unsafe class MemoryWaitOrderTests
 
         for (int i = 0; i < WriterHistory.Capacity + 2; i++)
         {
-            history.Add(0x1000 + i, at: i, value: (ulong)i, bytes: 8, listSubmittedAt: 0, recording: 1);
+            history.Add(0x1000 + i, at: i, value: (ulong)i, bytes: 8, recording: 1);
         }
 
         Assert.Equal([2ul, 3ul, 4ul, 5ul], history.Entries().Select(entry => entry.Value));
@@ -135,7 +136,7 @@ public sealed unsafe class MemoryWaitOrderTests
 
             // The whole list ran as submission 10; of the cut list only the first segment is on the queue so far.
             Submit(early, Fence, 10);
-            ListMemoryWaits.Of(cut)->SubmittedAt = Stopwatch.GetTimestamp();
+            MemoryWaitWriters.MarkSubmitted((nint)cut, queue: 1);
             MemoryWaitWriters.Ran((nint)cut, 0, new WriterEntry { Fence = SegmentFence, FenceValue = 4, QueueFence = Fence, QueueValue = 11 });
 
             Assert.True(MemoryWaitWriters.Ran(Own, GreaterEqual, 5, ulong.MaxValue, out var run));
@@ -165,10 +166,33 @@ public sealed unsafe class MemoryWaitOrderTests
         }
     }
 
+    [Fact]
+    public void A_list_cut_at_its_waits_whose_segments_were_not_stamped_is_not_ordered_by_the_end_of_its_submission()
+    {
+        const ulong Own = Cell + 0x400;
+        var cut = (XboxObject*)NativeMemory.AllocZeroed(XboxInterfaces.CommandListObjectSize);
+
+        try
+        {
+            // The list writes, then waits (one segment closed). On a queue's first submission no segment fence exists.
+            MemoryWaitWriters.Wrote(cut, Own, 3, sizeof(ulong));
+            ListSegments.Of(cut)->Count = 1;
+            Submit(cut, 0x7e57_6000, 1);
+
+            // Its write is on its way, but the end of the submission is behind the list's own wait: no fence to wait for.
+            Assert.True(MemoryWaitWriters.Submitted(Own, GreaterEqual, 3, ulong.MaxValue, out _));
+            Assert.False(MemoryWaitWriters.Ran(Own, GreaterEqual, 3, ulong.MaxValue, out _));
+        }
+        finally
+        {
+            NativeMemory.Free(cut);
+        }
+    }
+
     /// <summary>What a submission does to the writers: the list is marked submitted, then stamped with where it ends.</summary>
     private static void Submit(XboxObject* list, nint fence, ulong value)
     {
-        ListMemoryWaits.Of(list)->SubmittedAt = Stopwatch.GetTimestamp();
+        MemoryWaitWriters.MarkSubmitted((nint)list, queue: 1);
         MemoryWaitWriters.Ran((nint)list, fence, value);
     }
 
