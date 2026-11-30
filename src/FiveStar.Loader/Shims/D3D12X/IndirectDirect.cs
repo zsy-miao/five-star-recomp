@@ -34,6 +34,7 @@ internal static unsafe class IndirectDirect
     private static long _lastSkip = Never;
     private static long _direct;
     private static long _behindSkip;
+    private static long _ordered;
 
     /// <summary>The pipeline name texts whose mesh draws run on the game's records (<c>--direct-indirect</c>; empty: none).</summary>
     public static IReadOnlyList<string> Texts
@@ -62,7 +63,7 @@ internal static unsafe class IndirectDirect
                 return string.Empty;
             }
 
-            return string.Create(CultureInfo.InvariantCulture, $"; direct indirect ({string.Join(",", _texts)}): {Ran} mesh ExecuteIndirects ran on the game's own records, {ClampedBehindSkip} clamped behind skipped work");
+            return string.Create(CultureInfo.InvariantCulture, $"; direct indirect ({string.Join(",", _texts)}): {Ran} mesh ExecuteIndirects ran on the game's own records ({Interlocked.Read(ref _ordered)} argument fetches ordered after earlier writes), {ClampedBehindSkip} clamped behind skipped work");
         }
     }
 
@@ -81,7 +82,7 @@ internal static unsafe class IndirectDirect
     {
         nint pipeline = RectangleListState.Of(list)->Pipeline;
 
-        if (_texts.Count == 0 || call.Kind != IndirectClamp.MeshKind || count != 0 || arguments == 0 || !IsNamed(pipeline))
+        if (_texts.Count == 0 || !ClampBarriers.Enhanced || call.Kind != IndirectClamp.MeshKind || count != 0 || arguments == 0 || !IsNamed(pipeline))
         {
             return false;
         }
@@ -96,6 +97,28 @@ internal static unsafe class IndirectDirect
         Interlocked.Increment(ref _direct);
 
         return true;
+    }
+
+    /// <summary>
+    /// Before the ExecuteIndirect: the argument fetch waits for the writes the list recorded since the last such wait or
+    /// in an earlier segment (<see cref="ClampBarriers.BeforeDirect"/>). Without it the fetch could read records the
+    /// game's culling had not finished writing: stretched bands and smears across the picture for one frame, about 9%
+    /// of the frames at the Move around prompt with the graphics heap in video memory, none with the wait.
+    /// </summary>
+    [HotPath]
+    public static void Order(XboxObject* list)
+    {
+        var scratch = ListIndirectScratch.Of(list);
+        int segment = ListSegments.Of(list)->Count + 1;
+
+        if (scratch->DirectOrdered == segment)
+        {
+            return;
+        }
+
+        ClampBarriers.BeforeDirect(list->Inner);
+        scratch->DirectOrdered = segment;
+        Interlocked.Increment(ref _ordered);
     }
 
     /// <summary>Forgets skips and counts (tests).</summary>

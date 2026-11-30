@@ -57,6 +57,13 @@ internal unsafe struct ListIndirectScratch
     /// <summary>Work that may write memory of an unknown range recorded so far in this recording (<see cref="IndirectGather"/>).</summary>
     public int Writers;
 
+    /// <summary>
+    /// One past the segment whose argument fetch was last ordered after the writes before it, for an ExecuteIndirect on
+    /// the game's own records (<see cref="IndirectDirect.Order"/>); 0 since work that may write memory, and at the
+    /// recording's start.
+    /// </summary>
+    public int DirectOrdered;
+
     /// <summary>Memory writes of the segment with known console ranges kept apart (<see cref="IndirectGather.WroteMemory"/>), at most this many.</summary>
     public const int MaxWrites = 8;
 

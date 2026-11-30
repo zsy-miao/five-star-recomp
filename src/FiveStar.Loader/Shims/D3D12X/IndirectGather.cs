@@ -101,6 +101,8 @@ internal static unsafe class IndirectGather
     [HotPath]
     public static void Reset(XboxObject* self)
     {
+        ListIndirectScratch.Of(self)->DirectOrdered = 0;
+
         if (!Enabled)
         {
             return;
@@ -179,6 +181,8 @@ internal static unsafe class IndirectGather
     [HotPath]
     public static void Wrote(XboxObject* self, IndirectGatherMiss writer)
     {
+        ListIndirectScratch.Of(self)->DirectOrdered = 0;
+
         if (!Enabled)
         {
             return;
@@ -204,6 +208,8 @@ internal static unsafe class IndirectGather
     [HotPath]
     public static void WroteMemory(XboxObject* self, IndirectGatherMiss writer, ulong address, ulong bytes)
     {
+        ListIndirectScratch.Of(self)->DirectOrdered = 0;
+
         if (!Enabled)
         {
             return;
@@ -232,6 +238,8 @@ internal static unsafe class IndirectGather
     [HotPath]
     public static void Dispatched(XboxObject* self, nint pipeline)
     {
+        ListIndirectScratch.Of(self)->DirectOrdered = 0;
+
         if (!Enabled)
         {
             return;
@@ -312,6 +320,11 @@ internal static unsafe class IndirectGather
     [HotPath]
     public static void AfterWork(XboxObject* self, bool dispatch, nint pipeline)
     {
+        if (dispatch || PipelineStores.Stores(pipeline))
+        {
+            ListIndirectScratch.Of(self)->DirectOrdered = 0;
+        }
+
         if (!Enabled || ((!dispatch || !Strict) && !PipelineStores.Stores(pipeline)))
         {
             if (Enabled && dispatch)

@@ -75,12 +75,18 @@ pipeline still being built, and while a dispatch of its own recording was. Passe
 count. The clamp also forces a mesh record's second and third counts to at most 1, which the desktop multiplies in
 and the console does not read.
 
+The game's transitions of its buffers into INDIRECT_ARGUMENT become UAV barriers (buffers rest in COMMON), and a UAV
+barrier orders shader stores, not the argument fetch. So before a direct ExecuteIndirect the list gets one enhanced
+global barrier from earlier stores and copies to the argument fetch (ClampBarriers.BeforeDirect), once per segment
+and again after any work that may write memory. Without enhanced barriers every record is clamped.
+
 ## Measured
 
 | What | Result |
 |---|---|
 | Direct records, default pipelines | about 770,000 of a boot's 1.3 million mesh ExecuteIndirects |
-| Direct records, every mesh pipeline | a stretched band across the picture in 2 of 40 frames |
+| Direct records, every mesh pipeline | a stretched band across the picture in 2 of 40 frames (before the argument fetch waited for earlier writes) |
+| Direct records with the graphics heap in video memory, Move around prompt | one-frame bands and smears in 17 of 194 frames without the wait, 0 of 388 with it; queue #1 about 6% busier with it |
 | Work budget with the CAS limited to 64 tries | about 1,000 records a present ran empty with the counter below 2 million: buildings, peds and terrain missing |
 | Batch over a boot | about 5 million clamps replaced by 340 thousand passes; two scenes from 303.9 to 241.7 and 149.7 to 119.9 ms of queue #1 a frame |
 | Clamp records alone in bounds, stale culling output | the opening cutscene lost the device at about 300 s |

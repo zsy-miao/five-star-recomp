@@ -273,10 +273,13 @@ public sealed unsafe class CopyLifetimeTests : IDisposable
         const nint pending = 0x9001;
         const nint held = 0x9002;
         var texts = FiveStar.Loader.Shims.D3D12X.Pipelines.SkippedPipelines.Texts;
+        bool enhanced = ClampBarriers.Enhanced;
 
         try
         {
             IndirectDirect.Reset();
+            ClampBarriers.Enhanced = true;
+
             FiveStar.Loader.Shims.D3D12X.Pipelines.SkippedPipelines.Texts = ["bvh_"];
             QueueProgress.Name(pipeline, "PS_DeferredTextured + MS_VS_TransformD");
             var list = List();
@@ -299,6 +302,7 @@ public sealed unsafe class CopyLifetimeTests : IDisposable
         finally
         {
             FiveStar.Loader.Shims.D3D12X.Pipelines.SkippedPipelines.Texts = texts;
+            ClampBarriers.Enhanced = enhanced;
             IndirectDirect.Reset();
         }
     }
