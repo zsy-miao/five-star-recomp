@@ -76,7 +76,7 @@
       "area": "Running the game",
       "items": [
         { "name": "Speed", "note": "about four frames a second; most of a frame is waiting between queues, not work" },
-        { "name": "Picture faults", "note": "a shirt print garbles in some frames; specks around lights in the cutscene; dim interiors" },
+        { "name": "Picture faults", "note": "pale specks on glass in some frames; specks around lights in the cutscene; dim interiors" },
         { "name": "Texture streaming", "note": "uploads stall single frames while a scene loads" },
         { "name": "In-game audio", "note": "menus and intro play; XMA voices not yet heard" },
         { "name": "Pipeline warm-up", "note": "programs and pipelines made on first use; only what the game uses is kept" }
