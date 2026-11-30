@@ -20,6 +20,7 @@ public sealed class LiveLaneReadsTests
     private static readonly string[] Program =
     [
         "v_min_u32_dpp v0, v0, v0 quad_perm:[1,0,3,2] row_mask:0xf bank_mask:0xf",
+        "v_min_u32_dpp v0, v0, v0 dpp8:[4,4,4,4,0,0,0,0]",
         "v_readlane_b32 s1, v0, 0",
         "v_mov_b32 v20, s1",
         "s_endpgm",
@@ -34,10 +35,21 @@ public sealed class LiveLaneReadsTests
 
         Assert.Contains("vw_read_live(v0,", pixel, StringComparison.Ordinal);
         Assert.Contains("bool vw_live(uint lane)", pixel, StringComparison.Ordinal);
-        Assert.DoesNotContain(" vw_read(", pixel, StringComparison.Ordinal);
+        Assert.DoesNotContain(" vw_read(", Code(pixel), StringComparison.Ordinal);
         Assert.Contains("vw_read_live(", part, StringComparison.Ordinal);
+
+        // A reduction's step (the lane follows from the reader's) reads a running lane of the block it folds in, in a
+        // pixel program; a part-full group keeps the reader's own value.
+        Assert.Contains("= vw_read_live_fold(v0,", pixel, StringComparison.Ordinal);
+        Assert.DoesNotContain("= vw_read_live_fold(", part, StringComparison.Ordinal);
         Assert.DoesNotContain("vw_read_live(", whole, StringComparison.Ordinal);
         Assert.DoesNotContain("bool vw_live(uint lane)", whole, StringComparison.Ordinal);
+    }
+
+    /// <summary>The program without its comment lines (the header quotes the statement that sets its floor).</summary>
+    private static string Code(string hlsl)
+    {
+        return string.Join('\n', hlsl.Split('\n').Where(line => !line.StartsWith("//", StringComparison.Ordinal)));
     }
 
     private static ShaderConfig Compute(int threads)

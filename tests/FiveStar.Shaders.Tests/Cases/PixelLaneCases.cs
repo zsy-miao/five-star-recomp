@@ -36,7 +36,67 @@ public static class PixelLaneCases
             HelperExecInitial(),
             HelperExecWholeQuad(),
             WholeWaveReductions(),
+            WholeWaveNetworks(),
         ];
+    }
+
+    // The wave reductions of the tiled-lighting pixel programs (the minimum and maximum of their light ranges), as
+    // compiled: lanes without a pixel hold the identity, each step folds two aligned halves (pairs, quads, eights with
+    // dpp8, sixteens with row_mirror, the rows with permlanex16) and lane 0 holds the wave's result. A partial result
+    // travels through fixed lanes: with three quads in a 32-lane wave (the corner draw) the quad in lanes 8-11 reaches
+    // lane 0 only through lanes 12-15, which hold no pixel. Three keys, so each quad alone holds one of the results.
+    private static PixelCase WholeWaveNetworks()
+    {
+        const string Keys = PixelValue + """
+
+            v_lshl_add_u32 v17, v10, 4, v11
+            s_or_saveexec_b32 s10, -1
+            v_cndmask_b32_e64 v13, -1, v12, s10
+            v_cndmask_b32_e64 v15, 0, v12, s10
+            v_cndmask_b32_e64 v18, 0, v17, s10
+            """;
+        const string Results = """
+
+            s_mov_b32 exec_lo, s10
+            v_mov_b32 v20, s4
+            v_mov_b32 v21, s6
+            v_mov_b32 v22, s7
+            """;
+        var program = Keys + Network("min", 13, 14, 4) + Network("max", 15, 16, 6) + Network("max", 18, 19, 7) + Results;
+
+        return new PixelCase("whole_wave_networks", program, 3, pixel =>
+        {
+            var live = Enumerable.Range(0, pixel.WaveSize).Select(pixel.WavePixel).OfType<(int X, int Y)>().ToList();
+
+            if (live.Count == 0)
+            {
+                return null;
+            }
+
+            if (pixel.WaveSize < 32)
+            {
+                // The eights and rows are missing lanes there (the program's floor is its wave): not console results.
+                return [Expected.Any, Expected.Any, Expected.Any];
+            }
+
+            return [live.Min(Value), live.Max(Value), live.Max(other => (uint)((16 * other.X) + other.Y))];
+        })
+        { CornerCoverage = true };
+    }
+
+    /// <summary>One reduction network over <c>v{value}</c> (temporary <c>v{other}</c>), its result in <c>s{result}</c>.</summary>
+    private static string Network(string operation, int value, int other, int result)
+    {
+        return $"""
+
+            v_{operation}_u32_dpp v{value}, v{value}, v{value} dpp8:[1,0,3,2,5,4,7,6]
+            v_{operation}_u32_dpp v{value}, v{value}, v{value} dpp8:[2,2,0,0,6,6,4,4]
+            v_{operation}_u32_dpp v{value}, v{value}, v{value} dpp8:[4,4,4,4,0,0,0,0]
+            v_{operation}_u32_dpp v{value}, v{value}, v{value} row_mirror row_mask:0xf bank_mask:0xf bound_ctrl:1
+            v_permlanex16_b32 v{other}, v{value}, 0, 0
+            v_{operation}_u32_e32 v{value}, v{other}, v{value}
+            v_readlane_b32 s{result}, v{value}, 0
+            """;
     }
 
     // Whole-wave-mode minimum and sum of x + 16 * y, as compiled wave reductions do: lanes without a pixel hold the

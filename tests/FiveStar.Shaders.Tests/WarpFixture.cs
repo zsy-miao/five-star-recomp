@@ -22,6 +22,7 @@ public sealed class WarpFixture : IDisposable
     private readonly Lazy<WarpDevice> _device;
     private readonly Lazy<PixelContext[]> _pixelLanes;
     private readonly Lazy<PixelContext[]> _halfCoverageLanes;
+    private readonly Lazy<PixelContext[]> _cornerCoverageLanes;
     private readonly Lazy<int> _computeWaveSize;
     private readonly Dictionary<string, byte[]> _helpers = [];
 
@@ -38,8 +39,10 @@ public sealed class WarpFixture : IDisposable
         _folder = new Lazy<string>(() => Directory.CreateTempSubdirectory("fivestar-warp-").FullName);
         _workbench = new Lazy<ShaderWorkbench>(() => new ShaderWorkbench(ShaderToolchain.Find(), _folder.Value) { Header = UserDataBindings.Header(userData) + defines });
         _device = new Lazy<WarpDevice>(() => new WarpDevice());
+
         _pixelLanes = new Lazy<PixelContext[]>(() => ProbePixels("fullscreen_vs.hlsl"));
         _halfCoverageLanes = new Lazy<PixelContext[]>(() => ProbePixels("half_vs.hlsl"));
+        _cornerCoverageLanes = new Lazy<PixelContext[]>(() => ProbePixels("corner_vs.hlsl"));
         _computeWaveSize = new Lazy<int>(ProbeComputeWave);
     }
 
@@ -58,6 +61,9 @@ public sealed class WarpFixture : IDisposable
 
     /// <summary>As <see cref="PixelLanes"/> for the half-coverage draw (x + y &lt;= 6); uncovered pixels have no wave.</summary>
     public IReadOnlyList<PixelContext> HalfCoverageLanes => _halfCoverageLanes.Value;
+
+    /// <summary>As <see cref="PixelLanes"/> for the corner draw (x + y &lt;= 2): three quads, a part-full wave on a 32-lane GPU.</summary>
+    public IReadOnlyList<PixelContext> CornerCoverageLanes => _cornerCoverageLanes.Value;
 
     /// <summary>The PC compute wave size (WARP: 4 lanes).</summary>
     public int ComputeWaveSize => _computeWaveSize.Value;

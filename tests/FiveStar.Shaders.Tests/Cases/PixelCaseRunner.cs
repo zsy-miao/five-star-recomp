@@ -39,6 +39,11 @@ public sealed class PixelCaseRunner
         var pixel = Build(testCase, direct);
         var helper = testCase.HalfCoverage ? "half_vs.hlsl" : "fullscreen_vs.hlsl";
 
+        if (testCase.CornerCoverage)
+        {
+            helper = "corner_vs.hlsl";
+        }
+
         if (testCase.DbShaderControl is not null)
         {
             helper = "depth_vs.hlsl";
@@ -175,12 +180,17 @@ public sealed class PixelCaseRunner
 
         var pixels = testCase.HalfCoverage ? _fixture.HalfCoverageLanes : _fixture.PixelLanes;
 
+        if (testCase.CornerCoverage)
+        {
+            pixels = _fixture.CornerCoverageLanes;
+        }
+
         foreach (var pixel in pixels)
         {
             var expected = testCase.Expect(pixel);
             var actual = Enumerable.Range(0, testCase.Targets).SelectMany(target => result.Pixel(target, pixel.X, pixel.Y)).Take(testCase.Outputs).ToArray();
 
-            if (testCase.HalfCoverage && pixel.X + pixel.Y > 6)
+            if (testCase.CoveredSum is int sum && pixel.X + pixel.Y > sum)
             {
                 expected = null;
             }
@@ -201,7 +211,7 @@ public sealed class PixelCaseRunner
                 {
                     mismatches.Add(string.Create(
                         CultureInfo.InvariantCulture,
-                        $"({pixel.X},{pixel.Y}) v{FirstResult + index} expected {expected[index]} actual {Expected.Hex(actual[index])}"));
+                        $"({pixel.X},{pixel.Y}) lane {pixel.Lane} v{FirstResult + index} expected {expected[index]} actual {Expected.Hex(actual[index])}"));
                 }
             }
         }
