@@ -163,9 +163,10 @@ internal sealed partial class ProgramEmitter
             floor = MeshFloor(lines, wave, floor);
         }
 
-        if (_state.AnyLaneExchanges.Count + _state.WaterfallLoopsRun > 0)
+        if (_state.AnyLaneExchanges.Count + _state.WaterfallLoopsRun + _state.EnteredSkips.Count > 0)
         {
-            lines.Insert(0, $"// wave exchanges: {_state.AnyLaneExchanges.Count} any-lane, {_state.WaterfallLoopsRun} waterfall loops run once");
+            var entered = _state.EnteredSkips.Count > 0 ? $"{_state.EnteredSkips.Count} skips entered, " : string.Empty;
+            lines.Insert(0, $"// wave exchanges: {_state.AnyLaneExchanges.Count} any-lane, {entered}{_state.WaterfallLoopsRun} waterfall loops run once");
         }
 
         lines.Insert(0, WaveOps.FloorLine(wave, floor));

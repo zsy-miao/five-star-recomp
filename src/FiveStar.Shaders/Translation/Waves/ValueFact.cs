@@ -32,6 +32,12 @@ internal readonly record struct ValueFact(uint Exact, uint Held, uint Uniform, u
     /// <summary>A lane mask as an integer (a ballot) whose bit for each lane of the window is the console's.</summary>
     public bool OwnBits { get; init; }
 
+    /// <summary>
+    /// For <see cref="OwnBits"/>: the kind of the mask the integer is a ballot of (a uniform mask's ballot read back by
+    /// <c>lane_bit</c> is uniform too); null when unknown.
+    /// </summary>
+    public MaskKind? BallotOf { get; init; }
+
     public bool IsExact => Exact == AllBits;
 
     /// <summary>Each window lane's own bit is the console's.</summary>
@@ -62,8 +68,19 @@ internal readonly record struct ValueFact(uint Exact, uint Held, uint Uniform, u
 
         return new ValueFact(exact, held, uniform, allUniform, kind, nonEmpty, constant)
         {
-            Full = first.Full && second.Full, OwnBits = first.HasOwnBits && second.HasOwnBits,
+            Full = first.Full && second.Full, OwnBits = first.HasOwnBits && second.HasOwnBits, BallotOf = SameBallot(first, second),
         };
+    }
+
+    /// <summary>The ballot's mask kind both facts agree on, or null.</summary>
+    private static MaskKind? SameBallot(ValueFact first, ValueFact second)
+    {
+        if (first.BallotOf == second.BallotOf)
+        {
+            return first.BallotOf;
+        }
+
+        return null;
     }
 
     private static MaskKind MergeKinds(MaskKind first, MaskKind second)

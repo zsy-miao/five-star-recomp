@@ -125,6 +125,12 @@ internal static class MaskAlgebra
             return true;
         }
 
+        // This lane's bit of a uniform (or active and uniform) mask's ballot is that mask's: equal on active lanes.
+        if (ValueRules.LaneBitKind(text, state) is MaskKind.Uniform or MaskKind.ActiveAnd)
+        {
+            return true;
+        }
+
         var names = WindowStatement.Names(text);
         var calls = WindowStatement.Functions(text);
         var varies = calls.Any(call => WindowNames.IsLaneFunction(call) || WindowNames.IsWindowFunction(call)) || names.Any(WindowNames.IsLaneInput);
@@ -194,6 +200,11 @@ internal static class MaskAlgebra
         if (WindowNames.IsMask(text))
         {
             return state.Get(text).Kind;
+        }
+
+        if (ValueRules.LaneBitKind(text, state) is MaskKind ballot)
+        {
+            return ballot;
         }
 
         var difference = BoolSyntax.Difference(text);

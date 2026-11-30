@@ -54,6 +54,12 @@ internal sealed class SkipRegion
     /// </summary>
     public bool ScalarsRun { get; init; }
 
+    /// <summary>
+    /// Every window of the console wave runs the path (an entered skip, Waves.EnteredSkips): the yields of its exchanges
+    /// are met by all of them in the same round. A barrier of the program's own still counts.
+    /// </summary>
+    public bool ExchangesRun { get; init; }
+
     /// <summary>Null when skipping is safe, else why not.</summary>
     public string? Check()
     {
@@ -159,6 +165,11 @@ internal sealed class SkipRegion
             return null;
         }
 
+        if (ExchangesRun && block.Statements.Any(IsExchange))
+        {
+            return null;
+        }
+
         _yields = true;
 
         if (!_consoleRuns)
@@ -172,6 +183,12 @@ internal sealed class SkipRegion
         }
 
         return null;
+    }
+
+    /// <summary>A deposit of a first-lane or any-lane exchange (Waves.FirstLaneExchange, Waves.AnyLaneExchange).</summary>
+    private static bool IsExchange(WindowStatement statement)
+    {
+        return statement.Calls.Contains("vw_any_put") || statement.Calls.Contains("vw_first_put");
     }
 
     /// <summary>Runs the block's statements on the set of masks empty on the skipping wave's lanes.</summary>

@@ -31,7 +31,15 @@ internal static unsafe class DesktopPipelineBuilder
         foreach (var program in programs)
         {
             mesh |= program.Stage == HardwareStage.Ngg;
-            stream.AddShader(StageType(program.Stage), program.Code);
+
+            if (StandIn(program) is byte[] standIn)
+            {
+                stream.AddShader(StageType(program.Stage), standIn);
+            }
+            else
+            {
+                stream.AddShader(StageType(program.Stage), program.Code);
+            }
         }
 
         // --mesh-launch: the amplification stage in front of mesh programs that take its payload.
@@ -103,6 +111,17 @@ internal static unsafe class DesktopPipelineBuilder
         words[PipelineLayout.RenderTargetSlots] = Math.Min(formats.Count, PipelineLayout.RenderTargetSlots);
 
         return words;
+    }
+
+    /// <summary>The empty pixel shader of <c>--pixel-stand-in</c> for a pixel program it names; null for any other.</summary>
+    private static byte[]? StandIn(TranslatedProgram program)
+    {
+        if (program.Stage != HardwareStage.Pixel)
+        {
+            return null;
+        }
+
+        return PixelStandIn.For(program.Name);
     }
 
     private static PipelineStateSubObjectType StageType(HardwareStage stage)

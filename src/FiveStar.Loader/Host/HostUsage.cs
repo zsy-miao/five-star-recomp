@@ -149,6 +149,8 @@ internal static class HostUsage
                                  a measurement, not for play: programs read game memory from copies in video memory
                                  made anew only every <presents> presents, up to <MiB> (5120) and the device's local
                                  budget; the picture is stale or wrong
+          --pixel-stand-in <part,...>  diagnostic: pipelines whose pixel program's name holds a part run an empty pixel
+                                 shader instead, so --gpu-timings splits a pass between its stages; the picture is wrong
           --mesh-launch          mesh draws launched by an amplification stage of ours (one record read where the game
                                  wrote it) instead of a clamp pass before each; mesh programs take a 4-byte payload
           --no-clamp-enhanced-barriers  three legacy transitions per ExecuteIndirect on the indirect-argument scratch

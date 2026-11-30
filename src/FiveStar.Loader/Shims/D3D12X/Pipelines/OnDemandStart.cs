@@ -181,7 +181,7 @@ internal sealed class OnDemandStart
         }
 
         var dxcCompiler = new DxcLibraryCompiler(DxcOptions.Defaults(library, retry: false));
-        string launch = MeshLaunch.Prepare(dxcCompiler, root);
+        string launch = MeshLaunch.Prepare(dxcCompiler, root) + PixelStandIn.Prepare(dxcCompiler, root);
 
         if (dxcOnly)
         {

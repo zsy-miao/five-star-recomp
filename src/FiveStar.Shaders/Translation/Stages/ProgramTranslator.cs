@@ -16,6 +16,9 @@ internal static partial class ProgramTranslator
     /// <summary>The most branches one program adds to its any-lane exchanges for exchanges on a window's own path.</summary>
     private const int MaxWidenings = 64;
 
+    /// <summary>The most translations one widening runs: its widenings and the rounds that exchange entered skips refused.</summary>
+    private const int MaxRounds = 128;
+
     /// <summary>
     /// The most any-lane exchanges a program keeps; one with more keeps its whole-wave form. NVIDIA's compiler took
     /// 126 s on a pipeline of MS_VS_Transform_e74ae427 with 100 and did not end in 6 minutes (17 GB) on one with 120,
@@ -153,56 +156,117 @@ internal static partial class ProgramTranslator
         WaterfallLoops.Rewrite(rewritten);
         var anyAfterWaterfalls = AnyLaneExchange.Sites(rewritten, state.Prologue, state.MeshThreads, state.Instructions);
 
-        if (any.Count > 0 && Widened(create, new ExchangeSites(sites, direct, any), waterfalls: false) is TranslationState anyLane)
+        if (any.Count > 0 && Widened(create, state.Instructions, new ExchangeSites(sites, direct, any), waterfalls: false) is TranslationState anyLane)
         {
             return anyLane;
         }
 
         if (loops.Count > 0 && anyAfterWaterfalls.Count > 0)
         {
-            return Widened(create, new ExchangeSites(outside, direct, anyAfterWaterfalls), waterfalls: true) ?? state;
+            return Widened(create, state.Instructions, new ExchangeSites(outside, direct, anyAfterWaterfalls), waterfalls: true) ?? state;
         }
 
         return state;
     }
 
     /// <summary>
+    /// The program translated again with <paramref name="exchanges"/>, first with the skips among them entered by every
+    /// thread instead (Waves.EnteredSkips: no group barrier), else all exchanged (<see cref="Widening"/>).
+    /// </summary>
+    private static TranslationState? Widened(Func<TranslationState> create, IReadOnlyList<Instruction> instructions, ExchangeSites exchanges, bool waterfalls)
+    {
+        var entered = EnteredSkips.Candidates(exchanges.AnyLane.Keys, instructions);
+        var any = Numbered(exchanges.AnyLane.Keys.Where(site => !entered.Contains(site)));
+
+        if (entered.Count > 0 && Widening(create, instructions, exchanges with { AnyLane = any, Entered = entered }, waterfalls, enter: true) is TranslationState fewer)
+        {
+            return fewer;
+        }
+
+        return Widening(create, instructions, exchanges, waterfalls, enter: false);
+    }
+
+    /// <summary>
     /// The program translated again with <paramref name="exchanges"/>; while the analysis then finds an exchange on a
     /// path only a window takes (a branch on "any lane" of a mask, such as s_cbranch_execz, that it otherwise leaves to
-    /// each window), with that branch exchanged as well (Waves.AnyLaneExchange.Enclosing). Null when it does not pass
-    /// or would take more than <see cref="MaxAnyLaneExchanges"/>.
+    /// each window), with that branch exchanged as well (Waves.AnyLaneExchange.Enclosing), or entered when it is a skip
+    /// and <paramref name="enter"/>. A pass with an entered skip a console wave without active lanes may not enter
+    /// (Waves.EnteredSkips.Refused) exchanges it and goes on. Null when it does not pass or would take more than
+    /// <see cref="MaxAnyLaneExchanges"/>.
     /// </summary>
-    private static TranslationState? Widened(Func<TranslationState> create, ExchangeSites exchanges, bool waterfalls)
+    private static TranslationState? Widening(Func<TranslationState> create, IReadOnlyList<Instruction> instructions, ExchangeSites exchanges, bool waterfalls, bool enter)
     {
         var any = new Dictionary<long, int>(exchanges.AnyLane);
+        var entered = new HashSet<long>(exchanges.Entered);
+        var refused = new HashSet<long>();
 
-        for (var round = 0; round < MaxWidenings && any.Count <= MaxAnyLaneExchanges; round++)
+        for (var round = 0; round < MaxRounds && any.Count <= MaxAnyLaneExchanges; round++)
         {
-            var (again, passes, why) = Attempt(create, exchanges with { AnyLane = any }, waterfalls);
+            var (again, passes, why) = Attempt(create, exchanges with { AnyLane = new Dictionary<long, int>(any), Entered = new HashSet<long>(entered) }, waterfalls);
 
             if (passes)
             {
-                return again;
+                var refusing = EnteredSkips.Refused(again.Blocks, again.Prologue, again.MeshThreads, again.Instructions, entered);
+
+                if (refusing.Count == 0)
+                {
+                    return again;
+                }
+
+                foreach (var skip in refusing.Order())
+                {
+                    entered.Remove(skip);
+                    refused.Add(skip);
+                    any[skip] = any.Count;
+                }
+
+                continue;
             }
 
-            var path = BarrierPathPattern().Match(why ?? string.Empty);
-
-            if (!path.Success)
+            if (Enclosing(again, why) is not long site || any.ContainsKey(site) || entered.Contains(site))
             {
                 return null;
             }
 
-            var start = Convert.ToInt64(path.Groups["start"].Value, Hex);
-
-            if (AnyLaneExchange.Enclosing(again.Blocks, again.Prologue, again.MeshThreads, again.Instructions, start) is not long branch || any.ContainsKey(branch))
+            if (enter && !refused.Contains(site) && EnteredSkips.IsSkip(site, instructions))
             {
-                return null;
+                entered.Add(site);
             }
-
-            any[branch] = any.Count;
+            else
+            {
+                any[site] = any.Count;
+            }
         }
 
         return null;
+    }
+
+    /// <summary>The branch enclosing the path with a yield only a window takes that <paramref name="why"/> names, if any.</summary>
+    private static long? Enclosing(TranslationState again, string? why)
+    {
+        var path = BarrierPathPattern().Match(why ?? string.Empty);
+
+        if (!path.Success)
+        {
+            return null;
+        }
+
+        var start = Convert.ToInt64(path.Groups["start"].Value, Hex);
+
+        return AnyLaneExchange.Enclosing(again.Blocks, again.Prologue, again.MeshThreads, again.Instructions, start);
+    }
+
+    /// <summary>The branch addresses as exchange sites, numbered from 0 in their order.</summary>
+    private static Dictionary<long, int> Numbered(IEnumerable<long> branches)
+    {
+        var sites = new Dictionary<long, int>();
+
+        foreach (var branch in branches.Order())
+        {
+            sites[branch] = sites.Count;
+        }
+
+        return sites;
     }
 
     /// <summary>The first-lane sites outside the blocks at <paramref name="loops"/>, numbered again from 0.</summary>
@@ -244,6 +308,7 @@ internal static partial class ProgramTranslator
         again.FirstLaneExchanges = exchanges.FirstLane;
         again.FirstLaneDirect = exchanges.Direct;
         again.AnyLaneExchanges = exchanges.AnyLane;
+        again.EnteredSkips = exchanges.Entered;
         Run(again);
 
         if (waterfalls)
@@ -272,7 +337,11 @@ internal static partial class ProgramTranslator
     private static partial Regex BarrierPathPattern();
 
     /// <summary>The exchanges of one translation: first-lane sites, thread ids read directly, any-lane sites.</summary>
-    private sealed record ExchangeSites(Dictionary<long, int> FirstLane, Dictionary<long, string> Direct, Dictionary<long, int> AnyLane);
+    private sealed record ExchangeSites(Dictionary<long, int> FirstLane, Dictionary<long, string> Direct, Dictionary<long, int> AnyLane)
+    {
+        /// <summary>The skips every thread enters instead of exchanging them (Waves.EnteredSkips).</summary>
+        public IReadOnlySet<long> Entered { get; init; } = new HashSet<long>();
+    }
 
     /// <summary>
     /// The wave form a program keeps: a program that cannot tell emulated wave operations from native ones gets the

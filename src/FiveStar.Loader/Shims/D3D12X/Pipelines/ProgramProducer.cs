@@ -206,6 +206,7 @@ internal sealed class ProgramProducer
         }
 
         RayTracingPrograms.Note(name, hlsl, RayTracingPrograms.Folder ?? _folder);
+        KeepMeshForm(name, profile, source, hlsl);
         hlsl = Probed(name, hlsl);
         NoteCost(name, hlsl);
         StaticSampler.Keep(_folder, hlsl);
@@ -499,6 +500,20 @@ internal sealed class ProgramProducer
 
         // The whole report, not its first line: the validator's first line says only "validation errors".
         return $"link {ProgramStatus.CompileFailure}: {outcome.Error.Trim()}";
+    }
+
+    /// <summary>
+    /// A mesh program's form beside its DXIL (<see cref="MeshForms"/>): native (with its wave floor and exchanges) or the
+    /// superstep form, so the loader names the form that runs when it loads the program, made now or before.
+    /// </summary>
+    private void KeepMeshForm(string name, string profile, string source, string hlsl)
+    {
+        if (profile != MeshProfile)
+        {
+            return;
+        }
+
+        File.WriteAllText(Path.Combine(_folder, Stem(name) + MeshForms.Extension), MeshForms.Describe(source.EndsWith(CorpusTranslator.GroupWaveSuffix, StringComparison.Ordinal), hlsl), Encoding.UTF8);
     }
 
     /// <summary>

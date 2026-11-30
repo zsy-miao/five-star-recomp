@@ -93,7 +93,33 @@ internal static partial class ValueRules
     {
         var text = condition.Trim();
 
-        return LaneMask(text, state) ?? Generic(text, state);
+        return LaneMask(text, state) ?? Combined(text, state) ?? Generic(text, state);
+    }
+
+    /// <summary>
+    /// An outermost <c>a || b</c> or <c>a &amp;&amp; b</c> of lane bools with a <c>lane_bit</c> among them, part by part
+    /// (<c>lane_bit</c> of a ballot of an exact mask is this lane's console bit); null for any other expression.
+    /// </summary>
+    private static ValueFact? Combined(string text, WindowState state)
+    {
+        var unwrapped = BoolSyntax.Unwrap(text);
+        var parts = BoolSyntax.Split(unwrapped, "||");
+
+        if (parts.Count == 1)
+        {
+            parts = BoolSyntax.Split(unwrapped, "&&");
+        }
+
+        if (parts.Count == 1 || !parts.Any(part => LaneBitPattern().IsMatch(BoolSyntax.Unwrap(part))))
+        {
+            return null;
+        }
+
+        var facts = parts.Select(part => Condition(part, state)).ToList();
+        var exact = facts.Aggregate(ValueFact.AllBits, (bits, fact) => bits & fact.Exact);
+        var held = facts.Aggregate(ValueFact.AllBits, (bits, fact) => bits & fact.Held);
+
+        return new ValueFact(exact, held, 0, 0, MaskKind.Other, false, null);
     }
 
     /// <summary>
@@ -113,9 +139,15 @@ internal static partial class ValueRules
 
         if (ballot.Success)
         {
-            var ownBits = state.Get(ballot.Groups["mask"].Value).IsExact;
+            var mask = state.Get(ballot.Groups["mask"].Value);
+            MaskKind? of = null;
 
-            return ValueFact.Unknown with { Uniform = ValueFact.AllBits, AllUniform = ValueFact.AllBits, OwnBits = ownBits };
+            if (mask.IsExact)
+            {
+                of = MaskAlgebra.KindOf(ballot.Groups["mask"].Value, state);
+            }
+
+            return ValueFact.Unknown with { Uniform = ValueFact.AllBits, AllUniform = ValueFact.AllBits, OwnBits = mask.IsExact, BallotOf = of };
         }
 
         var bit = LaneBitPattern().Match(text);
@@ -126,6 +158,29 @@ internal static partial class ValueRules
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// The kind of the mask <c>lane_bit(lo, hi)</c> reads back when both halves are ballots of one kind of exact mask
+    /// (<see cref="ValueFact.BallotOf"/>); null for any other expression.
+    /// </summary>
+    public static MaskKind? LaneBitKind(string text, WindowState state)
+    {
+        var bit = LaneBitPattern().Match(text);
+
+        if (!bit.Success)
+        {
+            return null;
+        }
+
+        var (lo, hi) = (Operand(bit.Groups["lo"].Value, state), Operand(bit.Groups["hi"].Value, state));
+
+        if (!lo.OwnBits || !hi.OwnBits || lo.BallotOf != hi.BallotOf)
+        {
+            return null;
+        }
+
+        return lo.BallotOf;
     }
 
     /// <summary>

@@ -890,6 +890,21 @@ internal sealed class CommandLineParser
         }
     }
 
+    /// <summary>--mesh-launch, or --pixel-stand-in part,... (diagnostic: an empty pixel shader for those pixel programs).</summary>
+    private bool SetMeshDiagnostics(string option)
+    {
+        if (option == "--mesh-launch")
+        {
+            _options.MeshLaunch = true;
+
+            return true;
+        }
+
+        _options.PixelStandIn = [.. Next().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+
+        return true;
+    }
+
     /// <summary>Frame-time measurement and the A/B switches of the perf work.</summary>
     private bool ApplyPerformance(string option)
     {
@@ -897,10 +912,8 @@ internal sealed class CommandLineParser
         {
             case "--gpu-upload-heaps" or "--vram-twin-ceiling":
                 return SetVideoMemory(option);
-            case "--mesh-launch":
-                _options.MeshLaunch = true;
-
-                return true;
+            case "--mesh-launch" or "--pixel-stand-in":
+                return SetMeshDiagnostics(option);
             case "--no-lighting-waits":
                 _options.NoLightingWaits = true;
 

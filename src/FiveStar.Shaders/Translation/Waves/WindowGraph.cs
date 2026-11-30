@@ -42,6 +42,77 @@ internal sealed class WindowGraph
         return _blocks.GetValueOrDefault(address);
     }
 
+    /// <summary>Whether the path from <paramref name="start"/> comes back to <paramref name="branch"/> before <paramref name="join"/>.</summary>
+    public bool Returns(int start, int branch, int join)
+    {
+        var seen = new HashSet<int>();
+        var pending = new Stack<int>([start]);
+
+        while (pending.Count > 0)
+        {
+            var address = pending.Pop();
+
+            if (address == branch)
+            {
+                return true;
+            }
+
+            if (address == join || !seen.Add(address))
+            {
+                continue;
+            }
+
+            Find(address)?.Successors.ToList().ForEach(pending.Push);
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether the path from <paramref name="start"/> to <paramref name="join"/> holds a loop: a block it reaches again before <paramref name="join"/>.</summary>
+    public bool Loops(int start, int join)
+    {
+        var finished = new HashSet<int>();
+        var open = new HashSet<int>();
+        var pending = new Stack<(int Address, bool Leaving)>([(start, false)]);
+
+        while (pending.Count > 0)
+        {
+            var (address, leaving) = pending.Pop();
+
+            if (leaving)
+            {
+                open.Remove(address);
+                finished.Add(address);
+
+                continue;
+            }
+
+            if (address == join || finished.Contains(address))
+            {
+                continue;
+            }
+
+            if (!open.Add(address))
+            {
+                return true;
+            }
+
+            pending.Push((address, true));
+
+            foreach (var successor in Find(address)?.Successors ?? [])
+            {
+                if (open.Contains(successor))
+                {
+                    return true;
+                }
+
+                pending.Push((successor, false));
+            }
+        }
+
+        return false;
+    }
+
     public bool IsLiveIn(int address, string name)
     {
         return _liveIn.TryGetValue(address, out var live) && live.Contains(name);

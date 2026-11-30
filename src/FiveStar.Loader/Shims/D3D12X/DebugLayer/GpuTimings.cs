@@ -117,6 +117,9 @@ internal static unsafe class GpuTimings
     private static int _blocks = Blocks;
     private static readonly Dictionary<string, double> PipelineMilliseconds = [];
 
+    /// <summary>How many runs (stretches of one pipeline's work between two timestamps) each pipeline's time is summed over.</summary>
+    private static readonly Dictionary<string, long> PipelineRuns = [];
+
     /// <summary>The name of a desktop pipeline (<see cref="QueueProgress.PipelineName"/>); replaced in tests.</summary>
     public static Func<nint, string> Name { get; set; } = QueueProgress.PipelineName;
 
@@ -190,6 +193,7 @@ internal static unsafe class GpuTimings
 
             PassMilliseconds.Clear();
             PipelineMilliseconds.Clear();
+            PipelineRuns.Clear();
             QueueBusy.Clear();
             Spans.Clear();
 
@@ -374,10 +378,14 @@ internal static unsafe class GpuTimings
 
             if (_perPipeline)
             {
-                var top = PipelineMilliseconds.OrderByDescending(entry => entry.Value).Take(PipelinesShown);
-                string pipelines = string.Join(", ", top.Select(entry => string.Create(CultureInfo.InvariantCulture, $"{entry.Key} {entry.Value / frames:F2} ms")));
-                text.Append(CultureInfo.InvariantCulture, $"; top pipelines, all queues: {pipelines}");
+                var top = PipelineMilliseconds.OrderByDescending(entry => entry.Value).Take(PipelinesShown).ToList();
+                string pipelines = string.Join(", ", top.Select(entry => string.Create(CultureInfo.InvariantCulture, $"{entry.Key} {entry.Value / frames:F2} ms in {(double)PipelineRuns.GetValueOrDefault(entry.Key) / frames:F1} runs")));
+                double others = PipelineMilliseconds.Values.Sum() - top.Sum(entry => entry.Value);
+                long otherRuns = PipelineRuns.Values.Sum() - top.Sum(entry => PipelineRuns.GetValueOrDefault(entry.Key));
+                text.Append(CultureInfo.InvariantCulture, $"; top pipelines, all queues: {pipelines}; the other {Math.Max(0, PipelineMilliseconds.Count - top.Count)} pipelines {others / frames:F2} ms in {(double)otherRuns / frames:F1} runs");
+
                 PipelineMilliseconds.Clear();
+                PipelineRuns.Clear();
             }
 
             var (busy, spanned) = Union(Spans);
@@ -504,6 +512,7 @@ internal static unsafe class GpuTimings
                 {
                     string pipeline = PipelineLabel(recording.Pipelines[i]);
                     PipelineMilliseconds[pipeline] = PipelineMilliseconds.GetValueOrDefault(pipeline) + milliseconds;
+                    PipelineRuns[pipeline] = PipelineRuns.GetValueOrDefault(pipeline) + 1;
                 }
             }
 

@@ -101,6 +101,38 @@ public sealed class MeshShaderTests : IClassFixture<WarpFixture>
     }
 
     [WarpTheory]
+    [InlineData(MeshStageRunner.EnteredSkip, "// wave exchanges: 3 any-lane, 1 skips entered, 0 waterfall loops run once\n")]
+    [InlineData(MeshStageRunner.EnteredSkipEmpty, "// wave exchanges: 3 any-lane, 1 skips entered, 0 waterfall loops run once\n")]
+    [InlineData(MeshStageRunner.ExchangedSkip, "// wave exchanges: 4 any-lane, 0 waterfall loops run once\n")]
+    public void A_skip_around_an_exchange_is_entered_by_every_thread_when_it_changes_nothing_without_active_lanes(string variant, string exchanges)
+    {
+        var runner = new MeshStageRunner(_fixture);
+        var hlsl = runner.Translate(variant);
+
+        Assert.Equal("// program wave 64; console results on hardware waves >= 4 lanes\n" + exchanges, string.Concat(hlsl.Split('\n').Take(2).Select(line => line + "\n")));
+
+        // Exchanged, the skip's two resume points both reach its join: the join is a case of its own, entered from both.
+        Assert.Equal(variant == MeshStageRunner.ExchangedSkip, hlsl.Contains("loop_cap_hit(0u, ", StringComparison.Ordinal));
+
+        var mismatches = runner.Run(variant);
+
+        Assert.True(mismatches.Count == 0, $"{mismatches.Count} mismatches:\n{string.Join("\n", mismatches.Take(16))}");
+    }
+
+    [WarpFact]
+    public void A_skip_around_a_loop_on_its_lanes_is_not_entered()
+    {
+        var runner = new MeshStageRunner(_fixture);
+        var hlsl = runner.Translate(MeshStageRunner.LoopSkip);
+
+        Assert.DoesNotContain("skips entered", hlsl.Split('\n')[1], StringComparison.Ordinal);
+
+        var mismatches = runner.Run(MeshStageRunner.LoopSkip);
+
+        Assert.True(mismatches.Count == 0, $"{mismatches.Count} mismatches:\n{string.Join("\n", mismatches.Take(16))}");
+    }
+
+    [WarpTheory]
     [InlineData(false)]
     [InlineData(true)]
     public void A_readfirstlane_of_a_value_every_lane_holds_is_the_value_in_the_native_form(bool direct)
