@@ -40,7 +40,16 @@ internal sealed class StabilityReport
 
         lock (_rows)
         {
-            _rows.Add(new StabilityRow(invariant, name, hard, read, detail));
+            _rows.Add(new StabilityRow(invariant, name, hard, read, detail, false));
+        }
+    }
+
+    /// <summary>Adds a row that only informs (how much happened): shown in the block and the file, left out of the sample line's sums.</summary>
+    public void AddInformation(int invariant, string name, Func<long?> read)
+    {
+        lock (_rows)
+        {
+            _rows.Add(new StabilityRow(invariant, name, false, read, null, true));
         }
     }
 
@@ -54,7 +63,7 @@ internal sealed class StabilityReport
             rows = [.. _rows.OrderBy(row => row.Invariant)];
         }
 
-        return [.. rows.Select(row => new StabilityCount(row.Invariant, row.Name, row.Hard, row.Read(), row.Detail?.Invoke()))];
+        return [.. rows.Select(row => new StabilityCount(row.Invariant, row.Name, row.Hard, row.Read(), row.Detail?.Invoke(), row.Information))];
     }
 
     /// <summary>
@@ -65,7 +74,7 @@ internal sealed class StabilityReport
     {
         var text = new StringBuilder("stability:");
 
-        foreach (var invariant in Read().GroupBy(count => count.Invariant))
+        foreach (var invariant in Read().Where(count => !count.Information).GroupBy(count => count.Invariant))
         {
             var counted = invariant.Where(count => count.Count is not null).ToList();
             string sum = counted.Count == 0 ? NotCounted : counted.Sum(count => count.Count ?? 0).ToString(CultureInfo.InvariantCulture);
@@ -144,6 +153,11 @@ internal sealed class StabilityReport
         json.WriteString("name", count.Name);
         json.WriteBoolean("hard", count.Hard);
 
+        if (count.Information)
+        {
+            json.WriteBoolean("information", true);
+        }
+
         if (count.Count is long value)
         {
             json.WriteNumber("count", value);
@@ -170,7 +184,8 @@ internal sealed class StabilityReport
         }
 
         string detail = count.Detail is null || value == 0 ? string.Empty : $" ({count.Detail})";
+        string information = count.Information ? " (information)" : string.Empty;
 
-        return string.Create(CultureInfo.InvariantCulture, $"{count.Name} {value}{detail}");
+        return string.Create(CultureInfo.InvariantCulture, $"{count.Name} {value}{detail}{information}");
     }
 }

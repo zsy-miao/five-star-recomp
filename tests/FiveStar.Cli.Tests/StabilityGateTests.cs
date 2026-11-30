@@ -72,6 +72,11 @@ public sealed class StabilityGateTests : IDisposable
         Assert.Equal(Fail, StabilityCommands.Run([folder]));
         Assert.Equal(Pass, StabilityCommands.Run([folder, "--allow", "I1"]));
 
+        // The option may be repeated or hold a list: every invariant named counts.
+        Assert.Equal(Pass, StabilityCommands.Run([folder, "--allow", "I1", "--allow", "I6"]));
+        Assert.Equal(Pass, StabilityCommands.Run([folder, "--allow", "I6,I1"]));
+        Assert.Equal(Fail, StabilityCommands.Run([folder, "--allow", "I6"]));
+
         File.WriteAllText(report, $$"""{ "version": 1, "ended": false, "presents": 900, {{Rows.Replace("TIMEOUTS", "0")}} }""");
         Assert.Equal(Fail, StabilityCommands.Run([folder]));
     }

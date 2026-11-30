@@ -58,7 +58,7 @@ internal static class StabilityCommands
         }
 
         var mask = new FrameMask(regions);
-        bool rows = CheckRows(folder, Allowed(arguments), Console.Out);
+        bool rows = CheckRows(folder, Allowed(args), Console.Out);
         bool frames = new FrameGate(Options(arguments), mask, Console.Out).Check(folder, baseline);
 
         if (rows && frames)
@@ -73,12 +73,23 @@ internal static class StabilityCommands
         return Fail;
     }
 
-    /// <summary><c>--allow I5,I6</c>: the invariants whose hard rows do not fail the gate (a fault that is known and not fixed yet).</summary>
-    private static HashSet<string> Allowed(CommandArguments arguments)
+    /// <summary>
+    /// <c>--allow I5,I6</c>, or <c>--allow I5 --allow I6</c>: the invariants whose hard rows do not fail the gate (a fault
+    /// that is known and not fixed yet).
+    /// </summary>
+    private static HashSet<string> Allowed(IReadOnlyList<string> args)
     {
-        string list = arguments.Option("--allow") ?? string.Empty;
+        var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        return list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i + 1 < args.Count; i++)
+        {
+            if (args[i] == "--allow")
+            {
+                allowed.UnionWith(args[i + 1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            }
+        }
+
+        return allowed;
     }
 
     private static FrameGateOptions Options(CommandArguments arguments)

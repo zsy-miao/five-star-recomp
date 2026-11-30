@@ -72,7 +72,7 @@ internal static class StabilitySources
         report.Add(Copies, "user data", false, () => Found(StaleUserData));
         report.Add(Copies, "ring distance", false, () => Found([SnapshotCopy.RingDistance]));
         report.Add(Copies, "recycled descriptors", false, () => Found([SnapshotCopy.RingSlotRecycledAtSubmission]));
-        report.Add(Copies, "constants rewritten after their view", false, () => ConstantCopies.Rewritten);
+        report.AddInformation(Copies, "constants refreshed at a submission", () => ConstantCopies.Rewritten);
 
         report.Add(Indirect, "emptied by the budget", true, () => Refused(SnapshotCopy.BudgetRefused));
         report.Add(Indirect, "by a size cap", false, () => Refused(SnapshotCopy.CapEmptied));
@@ -96,7 +96,9 @@ internal static class StabilitySources
         report.Add(Unbound, "other stubs", false, () => Stubs(runtime, false).Sum(stub => (long)stub.Calls), () => Named(Stubs(runtime, false)));
 
         report.Add(Unbound, "root arguments dropped", true, () => UserData.Dropped);
-        report.Add(Unbound, "draws under a sample mask not honoured", false, () => QuadSampleMasks.MaskedDraws);
+        report.Add(Unbound, "draws under a sample mask not honoured", false, NotHonoured);
+        report.AddInformation(Unbound, "draws under a sample mask", () => QuadSampleMasks.MaskedDraws);
+        report.AddInformation(Unbound, "left out by their mask", () => QuadSampleMasks.LeftOut);
 
         report.Add(Completions, "cpu timestamps", true, () => BottomOfPipeWrites.CpuTimestamps);
         report.Add(Completions, "bottom-of-pipe writes to an unknown address", true, () => BottomOfPipeWrites.UnknownAddress);
@@ -126,6 +128,17 @@ internal static class StabilitySources
         report.Add(Rings, "reused early", true, () => CopyLifetimes.ReusedEarly);
         report.Add(Rings, "upload allocations refused", false, () => UploadArena.Refused);
         report.Add(Rings, "submissions dropped unproven", false, () => SubmissionEpochs.Unproven);
+    }
+
+    /// <summary>The draws recorded under a sample mask while masks are not honoured (<c>--draw-all-quad-masks</c>).</summary>
+    private static long? NotHonoured()
+    {
+        if (QuadSampleMasks.Honoured)
+        {
+            return 0;
+        }
+
+        return QuadSampleMasks.MaskedDraws;
     }
 
     /// <summary>The self-check's total over <paramref name="copies"/>; null while it is off.</summary>

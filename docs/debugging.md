@@ -297,10 +297,10 @@ stays 0 while its invariant holds; a hard row above 0 fails a boot. `StabilityRe
 | # | Invariant | Rows | Hard |
 |---|---|---|---|
 | I1 | no memory wait is released unmet, dropped or timed out (a reader would run before its writer) | released unmet past a present, after the present hold, by the throttle, for a CPU block, for the present recorder, by the timeout; not waited for: unreadable, not kept | yes |
-| I2 | every copy of title data is as title memory holds it when the GPU reads it | table records, user data, ring distance, recycled descriptors (counted by `--snapshot-self-check`), constants rewritten after their view | no |
+| I2 | every copy of title data is as title memory holds it when the GPU reads it | table records, user data, ring distance, recycled descriptors (counted by `--snapshot-self-check`); information: constants refreshed at a submission | no |
 | I3 | no indirect record is emptied by the argument clamp | emptied by the budget (hard), by a size cap (counted by `--snapshot-self-check`) | budget |
 | I4 | no title page keeps a protection the game did not ask for | guard hits without a bit, lost, refused (counted with `--texture-convert-once`) | yes |
-| I5 | every call the game makes is implemented | D3D12.X slots (hard), other stubs, each with the most called; root arguments dropped (hard), draws under a sample mask not honoured | slots, arguments |
+| I5 | every call the game makes is implemented | D3D12.X slots (hard), other stubs, each with the most called; root arguments dropped (hard), draws under a sample mask not honoured (`--draw-all-quad-masks`); information: draws under a sample mask, left out by their mask | slots, arguments |
 | I6 | no completion is visible to the game before the GPU finished the work | cpu timestamps, bottom-of-pipe writes to an unknown address, dropped | yes |
 | I7 | a resolved address names the same frame when its reader runs | remaps under buffers, held frames mapped again, cover misses, resolved elsewhere at submission (the last by `--snapshot-self-check`) | no |
 | I8 | no ring of ours is reused before the GPU passed its last reader | reused early (hard), upload allocations refused, submissions dropped unproven | reuse |
@@ -310,7 +310,8 @@ stays 0 while its invariant holds; a hard row above 0 fails a boot. `StabilityRe
 The report shows in three places:
 
 - the sample line (`--sample-threads`) has one part, `stability: I1 0 I2 - I4 0 I5 14471! I7 0 I9 470461`: per
-  invariant the sum of its rows, `-` while nothing counts them, `!` when a hard row is above 0;
+  invariant the sum of its rows, `-` while nothing counts them, `!` when a hard row is above 0. Information rows
+  say how much happened, not that something went wrong: they are in the block and the file, not in these sums;
 - every boot started with `--run` ends with a block, next to the line that names the called stubs, at a normal end
   and at a timed-out or requested one:
 
