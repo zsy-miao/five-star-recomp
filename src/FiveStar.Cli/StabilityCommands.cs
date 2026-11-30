@@ -22,6 +22,7 @@ internal static class StabilityCommands
     private const int DefaultHot = 12;
     private const int DefaultMaxHot = 250;
     private const int DefaultMaxHotMoving = 400;
+    private const int DefaultMaxOneFrame = 74;
     private const int DefaultSkip = 4;
     private const int DefaultShortestRun = 8;
     private const int DefaultWindow = 4;
@@ -106,6 +107,7 @@ internal static class StabilityCommands
             (int)arguments.LongOption("--block", DefaultBlock),
             arguments.LongOption("--hot", DefaultHot),
             (int)arguments.LongOption("--max-hot", DefaultMaxHot),
+            arguments.LongOption("--max-one-frame", DefaultMaxOneFrame),
             (int)arguments.LongOption("--max-hot-moving", DefaultMaxHotMoving),
             (int)arguments.LongOption("--skip", DefaultSkip),
             (int)arguments.LongOption("--min-run", DefaultShortestRun),
@@ -168,6 +170,8 @@ internal static class StabilityCommands
         output.WriteLine("  --max-hot <n>      hot blocks a pair of consecutive frames may have (250); --max-hot-moving <n>: a frame");
 
         output.WriteLine("                     against its baseline frame (400); --skip <n>: frames left out at the start of a run (4)");
+        output.WriteLine("  --max-one-frame <n>  the most a block of a frame may differ from both neighbour frames beyond what those");
+        output.WriteLine("                     differ from each other (74): a band or a spike that shows for one present, mask or not");
         output.WriteLine("  --min-run <n>      the shortest run of consecutive presents compared (8); --pairs: print every pair");
     }
 }

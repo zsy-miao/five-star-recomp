@@ -13,6 +13,9 @@ namespace FiveStar.Cli.Stability;
 /// </summary>
 internal sealed class FrameMetric
 {
+    /// <summary>A frame held against both neighbours needs the one before it and the one after it.</summary>
+    private const int Neighbours = 2;
+
     private readonly int _block;
     private readonly double _hot;
     private readonly FrameMask _mask;
@@ -43,6 +46,47 @@ internal sealed class FrameMetric
         }
 
         return pairs;
+    }
+
+    /// <summary>
+    /// What shows for one frame only: for each frame of <paramref name="run"/> between two others, from the frame after
+    /// <paramref name="skip"/> on, how much each block differs from both its neighbours beyond what the neighbours
+    /// differ from each other (the smaller of the two differences, less the neighbours' own). Motion carries on, so it
+    /// scores near 0; a band or a spike that is there for one present scores its full difference. The mask does not
+    /// apply: it leaves out what moves, and what moves on scores low here, while a block that drops out for one present
+    /// inside a moving part is as much a fault. From and To are the frame itself.
+    /// </summary>
+    public IReadOnlyList<FramePair> OneFrame(IReadOnlyList<CapturedFrame> run, int skip)
+    {
+        var flashes = new List<FramePair>();
+
+        if (run.Count - skip <= Neighbours)
+        {
+            return flashes;
+        }
+
+        var before = PngReader.Read(run[skip].Path);
+        var frame = PngReader.Read(run[skip + 1].Path);
+        double[] fromBefore = FrameDifference.Blocks(before, frame, _block);
+
+        for (int i = skip + Neighbours; i < run.Count; i++)
+        {
+            var after = PngReader.Read(run[i].Path);
+            double[] toAfter = FrameDifference.Blocks(frame, after, _block);
+            double[] around = FrameDifference.Blocks(before, after, _block);
+            double[] flash = new double[around.Length];
+
+            for (int block = 0; block < flash.Length; block++)
+            {
+                flash[block] = Math.Max(0, Math.Min(fromBefore[block], toAfter[block]) - around[block]);
+            }
+
+            long present = run[i - 1].Present;
+            flashes.Add(Summarize(present, present, flash, frame.Width / _block, FrameMask.None));
+            (before, frame, fromBefore) = (frame, after, toAfter);
+        }
+
+        return flashes;
     }
 
     /// <summary>
@@ -88,14 +132,18 @@ internal sealed class FrameMetric
 
     private FramePair Compare(long from, RgbaImage first, long to, RgbaImage second)
     {
-        double[] blocks = FrameDifference.Blocks(first, second, _block);
-        int columns = first.Width / _block;
+        return Summarize(from, to, FrameDifference.Blocks(first, second, _block), first.Width / _block, _mask);
+    }
+
+    /// <summary>The hot blocks and the worst block among <paramref name="blocks"/>, those <paramref name="mask"/> covers left out.</summary>
+    private FramePair Summarize(long from, long to, double[] blocks, int columns, FrameMask mask)
+    {
         int hot = 0;
         int worst = -1;
 
         for (int i = 0; i < blocks.Length; i++)
         {
-            if (_mask.Covers(i % columns * _block, i / columns * _block, _block))
+            if (mask.Covers(i % columns * _block, i / columns * _block, _block))
             {
                 continue;
             }

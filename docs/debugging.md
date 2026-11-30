@@ -344,6 +344,11 @@ to pass; 1 otherwise.
   with the one before it, from the fifth frame on: the first readbacks of a run each wait for the presenting queue to
   go idle, which takes the GPU's lag away and makes the picture jump once. A pair with more than 250 hot blocks (of
   3,600 at 1920x1080) fails.
+- **One frame only (I10).** In the same runs each frame is also held against both its neighbours: a block scores the
+  smaller of its differences to the frame before and the frame after, less the difference of those two to each
+  other. Motion carries on and scores low; a band or an object that is wrong for one present scores its full
+  difference, however few blocks it covers. A frame whose worst block is above 74 fails. The mask does not apply here:
+  a part that moves can still drop out for one frame.
 
 | Option | Meaning |
 |---|---|
@@ -352,11 +357,14 @@ to pass; 1 otherwise.
 | `--baseline <dir>` | the capture folder of an accepted boot. The runs whose scene moves are compared with the same run of that folder, frame by frame: each frame against the baseline frame at its place in the run, or the one within `--window` places (4) that differs least, since two boots do not reach a scene at the same present. A frame with more than `--max-hot-moving` hot blocks fails |
 | `--moving <n,...>` | the runs whose scene moves (1 is the first). Default: every run when there is a baseline, none without. Without a baseline a moving run is not checked |
 | `--block <n>`, `--hot <n>`, `--max-hot <n>`, `--skip <n>`, `--min-run <n>` | the block size (24), the hot threshold (12), the hot blocks a pair may have (250), the frames left out at the start of a run (4), the shortest run compared (8) |
+| `--max-one-frame <n>` | the worst one-frame block score a frame may have (74) |
 | `--pairs` | print every compared pair: its hot blocks and its worst block with its position |
 
 The thresholds come from three boots at the Move around prompt, where hair, cloth and the people in the yard move:
 two good ones had at most 163 hot blocks in a pair, the one with the flickering picture (a clamp fault) had more than
-250 in 24 of its 35 pairs and up to 2,190.
+250 in 33 of its 35 pairs and up to 2,190. The one-frame limit comes from six boots at the same prompt: four scored
+22 to 24, one 68.3 (sunlight on a bench in the yard gone for one frame, let through), and the one with a band across
+the head for one frame 79.8 and 99.9.
 
 ## Which option for which question
 

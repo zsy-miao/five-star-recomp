@@ -41,6 +41,9 @@ internal sealed class FrameMask
         }
     }
 
+    /// <summary>A mask that leaves nothing out.</summary>
+    public static FrameMask None { get; } = new([]);
+
     /// <summary>The rectangles.</summary>
     public int Count => _regions.Count;
 
