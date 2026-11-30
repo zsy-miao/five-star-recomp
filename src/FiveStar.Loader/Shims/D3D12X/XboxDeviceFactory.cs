@@ -314,7 +314,7 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
     {
         string groups = SectionHeaps.Budget?.Sample() ?? "GPU memory unknown";
 
-        return $"{groups}; in place: {SectionHeaps.Opened >> MebibyteShift} MiB of section heaps, {GameMemory.CoveredBytes >> MebibyteShift} MiB of the game's own memory, {BarHeaps.Bytes >> MebibyteShift} MiB in GPU upload heaps";
+        return $"{groups}; in place: {SectionHeaps.Opened >> MebibyteShift} MiB of section heaps, {GameMemory.CoveredBytes >> MebibyteShift} MiB of the game's own memory, {BarHeaps.Bytes >> MebibyteShift} MiB in GPU upload heaps{BarHeapMemory.WriteSummary}";
     }
 
     /// <summary>The steps before D3D12CreateDevice, once; under the device gate.</summary>
@@ -568,6 +568,7 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
 
     public void Dispose()
     {
+        BarHeaps.Dispose();
         _log.Info($"  [d3d12_xs] {ListSubmissions.Summary}");
         _log.Info($"  [d3d12_xs] {Bindings.Layouts.Summary}");
 

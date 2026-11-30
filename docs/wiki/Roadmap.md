@@ -16,7 +16,7 @@ Goal: the 3D world on screen and looking right, then 30 fps, then 60. Current re
 
 | Item | State |
 |---|---|
-| Game memory in video memory | measured: GPU reads are 25 to 280 times faster there; the home for the write-combined heap (`--bar-graphics-memory`) is parked on a device hang |
+| Game memory in video memory | measured: GPU reads are 25 to 280 times faster there; the write-combined heap there (`--bar-graphics-memory`, off) cuts the busiest queue's work by about 40%; one frame glitch to rule out before it is on |
 | Shared game heap | blocked by the 64 KiB address map; needs a finer map (translator batch) |
 | Translator batch | fast stores, no wave emulation where unneeded, #61, #62: tested, ~7% faster |
 | Shader replay | capture one dispatch in a boot, replay and time it offline (`fivestar shader replay`) |

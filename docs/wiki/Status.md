@@ -26,7 +26,7 @@ before the boot.
 |---|---|
 | Driver shader table has about 160 MiB of headroom | smaller translated shaders |
 | Character depth pass (LinearDepthSkin) too slow to run | held; 333 of its mesh programs run native, the rest need fewer exchanges |
-| GPU writes to game memory in system RAM are slow | video-memory homes by allocation attributes (`--bar-graphics-memory`, parked: device hang) |
+| GPU writes to game memory in system RAM are slow | video-memory homes by allocation attributes (`--bar-graphics-memory`, an A/B: about 40% less GPU work a frame) |
 | Magenta lines in the yard | the game's own fill of a decoration atlas that never receives real tiles; not traced further yet |
 | Ray tracing | not built; those passes are held and stand-ins fill some outputs |
 

@@ -20,7 +20,7 @@ namespace FiveStar.Loader.Shims.D3D12X;
 /// and VirtualProtect there, as on memory imported in place. A heap that cannot be made or lands elsewhere leaves the
 /// allocation to VirtualAlloc as before.
 /// </summary>
-internal sealed unsafe class BarHeapMemory
+internal sealed unsafe class BarHeapMemory : IDisposable
 {
     /// <summary>Allocations under this stay system memory: the driver gives smaller heaps from a mapping it has, which cannot be steered.</summary>
     public const ulong MinimumBytes = 32UL << 20;
@@ -31,9 +31,12 @@ internal sealed unsafe class BarHeapMemory
     private const int MapSlot = 8;
     private const int UnmapSlot = 9;
 
-    /// <summary>D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS, D3D12_HEAP_FLAG_ALLOW_WRITE_WATCH.</summary>
+    /// <summary>
+    /// D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS, D3D12_HEAP_FLAG_ALLOW_WRITE_WATCH. (0x800 is CREATE_NOT_RESIDENT: a heap made
+    /// with it lost the device at the GPU's first write into it.)
+    /// </summary>
     private const int OnlyBuffers = 0xC0;
-    private const int WriteWatch = 0x800;
+    private const int WriteWatch = 0x200;
 
     /// <summary>D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_TEXTURE_LAYOUT_ROW_MAJOR, D3D12_RESOURCE_STATE_COMMON.</summary>
     private const int UnorderedAccess = 0x4;
@@ -64,6 +67,10 @@ internal sealed unsafe class BarHeapMemory
     private long _copies;
     private long _frontEndWrites;
     private long _indirectReads;
+    private long _copiesInto;
+    private long _namedWrites;
+    private long _resolves;
+    private BarHeapProbe? _probe;
 
     /// <summary><paramref name="device"/> gives the desktop device, making it when the game has not yet; 0 when there is none.</summary>
     public BarHeapMemory(Func<nint> device, LoaderLog log)
@@ -96,6 +103,17 @@ internal sealed unsafe class BarHeapMemory
         if (Enabled)
         {
             Active = this;
+        }
+    }
+
+    /// <summary>Ends this one's turn as the active one and its probe; the heaps stay, as the GPU may still reach them.</summary>
+    public void Dispose()
+    {
+        _probe?.Dispose();
+
+        if (ReferenceEquals(Active, this))
+        {
+            Active = null;
         }
     }
 
@@ -153,6 +171,90 @@ internal sealed unsafe class BarHeapMemory
         {
             active.LogCopy(count, kind, destination, destinationOffset, source, sourceOffset, bytes);
         }
+
+        if (active.IsBuffer(destination))
+        {
+            Interlocked.Increment(ref active._copiesInto);
+            active._probe?.Mimic(destination, destinationOffset, source, sourceOffset, bytes);
+        }
+    }
+
+    /// <summary>A GPU write a list or a view names at record time ([<paramref name="address"/>, + <paramref name="bytes"/>), a console address): counted when it lands in a GPU upload heap.</summary>
+    [HotPath]
+    public static void NamedWrite(ulong address, ulong bytes)
+    {
+        var active = Active;
+
+        // A write of unknown size counts where it starts.
+        if (bytes == 0)
+        {
+            bytes = 1;
+        }
+
+        if (active is not null && address != 0 && Contains((nint)address, bytes))
+        {
+            Interlocked.Increment(ref active._namedWrites);
+        }
+    }
+
+    /// <summary>A query resolve a list records into <paramref name="destination"/> (a desktop buffer): counted when that is a GPU upload heap's.</summary>
+    [HotPath]
+    public static void QueryResolve(nint destination)
+    {
+        var active = Active;
+
+        if (active is not null && active.IsBuffer(destination))
+        {
+            Interlocked.Increment(ref active._resolves);
+        }
+    }
+
+    /// <summary>Copies the lists recorded with a GPU upload heap as their destination.</summary>
+    public static long CopiesInto => Read(a => Interlocked.Read(ref a._copiesInto));
+
+    /// <summary>Bottom-of-pipe writes (WriteBufferImmediate) recorded into a GPU upload heap.</summary>
+    public static long BottomOfPipeWritesInto => Read(a => Interlocked.Read(ref a._frontEndWrites));
+
+    /// <summary>Query resolves recorded into a GPU upload heap.</summary>
+    public static long QueryResolvesInto => Read(a => Interlocked.Read(ref a._resolves));
+
+    /// <summary>
+    /// Unordered-access views made over a GPU upload heap: the GPU writes named at record time that are no copy, no
+    /// bottom-of-pipe write and no resolve (each of those is named once too).
+    /// </summary>
+    public static long ViewsOver => Math.Max(0, Read(a => Interlocked.Read(ref a._namedWrites)) - CopiesInto - BottomOfPipeWritesInto - QueryResolvesInto);
+
+    /// <summary>"; GPU writes into them: ..." for the removal report; empty when off.</summary>
+    public static string WriteSummary
+    {
+        get
+        {
+            if (Active is null)
+            {
+                return string.Empty;
+            }
+
+            string probe = string.Empty;
+
+            if (BarHeapProbe.Enabled)
+            {
+                probe = $"; probe writes: {BarHeapProbe.Passed} completed, {BarHeapProbe.Failed} failed";
+            }
+
+            return $" (GPU writes recorded into them: {CopiesInto} copies, {BottomOfPipeWritesInto} bottom-of-pipe writes, {QueryResolvesInto} query resolves, {ViewsOver} unordered-access views{probe})";
+        }
+    }
+
+    private static long Read(Func<BarHeapMemory, long> counter)
+    {
+        var active = Active;
+
+        if (active is null)
+        {
+            return 0;
+        }
+
+        return counter(active);
     }
 
     /// <summary>
@@ -308,6 +410,7 @@ internal sealed unsafe class BarHeapMemory
             Volatile.Write(ref _ranges, [.. _heaps.Select(h => (h.Key, h.Value.Bytes))]);
             Volatile.Write(ref _buffers, [.. _heaps.Values.Select(h => h.Buffer)]);
             Interlocked.Add(ref _bytes, (long)bytes);
+            _probe ??= BarHeapProbe.Start(device, buffer, target, bytes, _log);
             _log.Info($"  [d3d12_xs] --bar-graphics-memory: {bytes >> MebibyteShift} of {whole >> MebibyteShift} MiB of write-combined graphics memory at 0x{target:x} live in video memory (a GPU upload heap mapped there; {holds} holds, {watch.ElapsedMilliseconds} ms; device 0x{device:x})");
 
             return target;
