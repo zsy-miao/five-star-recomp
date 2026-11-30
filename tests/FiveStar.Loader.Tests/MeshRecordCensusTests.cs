@@ -47,6 +47,28 @@ public sealed unsafe class MeshRecordCensusTests
     }
 
     [Fact]
+    public void A_checked_direct_record_with_another_second_or_third_count_than_one_is_counted()
+    {
+        uint* records = stackalloc uint[] { 7, 1, 1, 0, 0, 0, 1593, 0, 0 };
+        IndirectDirect.Reset();
+
+        try
+        {
+            // (7, 1, 1) and an empty record are as the desktop needs them; (1593, 0, 0) would draw nothing run direct.
+            IndirectDirect.Check((nint)records);
+            IndirectDirect.Check((nint)(records + 3));
+            IndirectDirect.Check((nint)(records + 6));
+            IndirectDirect.Check(0);
+
+            Assert.Contains("1 of 3 checked first records had a second or third count other than 1 (last (1593, 0, 0))", IndirectDirect.Summary, StringComparison.Ordinal);
+        }
+        finally
+        {
+            IndirectDirect.Reset();
+        }
+    }
+
+    [Fact]
     public void Nothing_is_reported_when_off()
     {
         Assert.Empty(MeshRecordCensus.Summary);

@@ -813,6 +813,16 @@ internal static unsafe class CommandListBindingMethods
         return IndirectPath.Unclamped;
     }
 
+    /// <summary>One direct ExecuteIndirect in <see cref="IndirectDirect.CheckedEvery"/> has its first record's counts checked (<see cref="IndirectDirect.Check"/>).</summary>
+    [HotPath]
+    private static void CheckDirect(IndirectCall call)
+    {
+        if ((IndirectDirect.Ran & (IndirectDirect.CheckedEvery - 1)) == 0)
+        {
+            IndirectDirect.Check(ShimContext.Runtime.XMemPhysical.CpuAddress((nint)call.ArgumentsAt));
+        }
+    }
+
     /// <summary><c>--mesh-record-census</c>: a mesh ExecuteIndirect's records, by its pipeline and how it ran (<see cref="MeshRecordCensus"/>).</summary>
     [HotPath]
     private static void NoteMeshRecords(XboxObject* self, IndirectCall call, IndirectPath path)
@@ -829,6 +839,7 @@ internal static unsafe class CommandListBindingMethods
     private static void Unclamped(XboxObject* self, IndirectCall call, nint signature, nint arguments, ulong offset)
     {
         IndirectDirect.Order(self);
+        CheckDirect(call);
         TimeIndirect(self, call.Kind);
         Shapes(self, call, 0, 0);
         BindRectangles(self, call.Kind);

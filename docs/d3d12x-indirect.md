@@ -72,8 +72,14 @@ alone ones by why (`IndirectGatherMiss`), and passes by why each opened (`Indire
 texts (default `PS_Deferred,PS_TexturedDeferred,CascadeShadows`, the G-buffer and cascade shadows) runs on the game's
 own records, unclamped. It falls back to the clamp for 2 presents after any draw or dispatch was skipped for a
 pipeline still being built, and while a dispatch of its own recording was. Passes held by `--skip-pipelines` do not
-count. The clamp also forces a mesh record's second and third counts to at most 1, which the desktop multiplies in
-and the console does not read.
+count.
+
+A direct record reaches the desktop with the three counts the game left, and the desktop multiplies them where the
+console reads the first only: (x, 0, 0) would draw nothing and (x, 2, 1) twice. In the opening cutscene every mesh
+record with a first count above 0 holds (x, 1, 1), on every path (see Measured), so the direct path is not changed.
+One direct call in 64 has its first record read on the CPU and counted when its second or third count is not 1 (the
+sample line's `checked first records`); a scene where that count rises needs its pipelines clamped. Another port
+found such records at a shore and at sea (ground, water and shadow casters missing until they ran as (x, 1, 1)).
 
 The game's transitions of its buffers into INDIRECT_ARGUMENT become UAV barriers (buffers rest in COMMON), and a UAV
 barrier orders shader stores, not the argument fetch. So before a direct ExecuteIndirect the list gets one enhanced
@@ -90,6 +96,8 @@ and again after any work that may write memory. Without enhanced barriers every 
 | Work budget with the CAS limited to 64 tries | about 1,000 records a present ran empty with the counter below 2 million: buildings, peds and terrain missing |
 | Batch over a boot | about 5 million clamps replaced by 340 thousand passes; two scenes from 303.9 to 241.7 and 149.7 to 119.9 ms of queue #1 a frame |
 | Clamp records alone in bounds, stale culling output | the opening cutscene lost the device at about 300 s |
+| Mesh records by their second and third counts (`--mesh-record-census`), opening cutscene | 240,871 mesh draws: 43,109 records (x, 1, 1), 197,762 with a first count of 0, none with a second or third count of 0 or above 1; direct 165,518 draws, batched 52,786, gathered 157, the game's own DispatchMesh 22,410 |
+| The census asking VirtualQuery before each read | 2 to 7 s a frame from the first mesh draws on (about 4,000 a frame, on the game's recording threads); read through ReadProcessMemory instead |
 
 ## Options
 
