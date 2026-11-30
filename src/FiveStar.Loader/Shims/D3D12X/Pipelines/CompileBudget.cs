@@ -22,7 +22,7 @@ namespace FiveStar.Loader.Shims.D3D12X.Pipelines;
 /// The physical reserve is 4 GB plus half the game's RAM-backed growth over the last minute, at most 4 GB more
 /// (<see cref="GrowthAllowance"/>), so compiles leave the game part of what it is about to take. An urgent compile (a
 /// command list or a game thread waits: a stand-in the game shows) needs only the 4 GB floor and its own estimate,
-/// not the reserve for growth nor the running compiles' estimates; boot w21 held build threads 236 s in all by 175 s
+/// not the reserve for growth nor the running compiles' estimates; one boot held build threads 236 s in all by 175 s
 /// with 11 to 15 GB free, behind a 7 GB estimate of one running compile and a reserve of up to 10 GB. Compiles of more than
 /// <see cref="HeavyShaderBytes"/> share half of the free memory (<see cref="HeavyRoom"/>), and wait while the game loads (<see cref="LoadWindow"/>) unless a
 /// game thread or a command list waits for them. Program work waits
@@ -36,8 +36,8 @@ internal static unsafe class CompileBudget
 
     /// <summary>
     /// The default of <see cref="MaxCompiles"/> (<c>--max-driver-compiles</c>), a safety ceiling: free memory and commit,
-    /// which count each compile's reservation, bound the compiles. A cap of 4 made 1,660 refusals by 154 s in boot w33
-    /// (291 for free memory), one of 6 made 6,486 by 493 s in w35 (845 for free memory) while 24 GB of 63 were in use.
+    /// which count each compile's reservation, bound the compiles. A cap of 4 made 1,660 refusals by 154 s in one boot
+    /// (291 for free memory), one of 6 made 6,486 by 493 s in one boot (845 for free memory) while 24 GB of 63 were in use.
     /// </summary>
     public const int DefaultMaxCompiles = 12;
 
@@ -50,14 +50,14 @@ internal static unsafe class CompileBudget
 
     /// <summary>
     /// DXIL above which a compile waits during the load window, unless it is urgent, and runs only while no other such
-    /// compile does: in boot w19 two carry-form foliage pipelines of 2.8 MB ran side by side from 47 s and neither had
+    /// compile does: in one boot two carry-form foliage pipelines of 2.8 MB ran side by side from 47 s and neither had
     /// finished at 245 s, against 93 s for one alone.
     /// </summary>
     public const long HeavyShaderBytes = 2L << 20;
 
     /// <summary>
     /// DXIL from which a compile leaves one of the <see cref="MaxCompiles"/> slots to smaller ones (<see cref="SlotFor"/>):
-    /// in boot w115 two mesh-shader compiles of 1 to 4 MB held both slots of --max-driver-compiles 2 for minutes, 3,996
+    /// in one boot two mesh-shader compiles of 1 to 4 MB held both slots of --max-driver-compiles 2 for minutes, 3,996
     /// compiles were refused for the slots, and pipelines of a few hundred kilobytes stayed stand-ins behind them.
     /// </summary>
     public const long ReservedSlotBytes = 1L << 20;
@@ -215,7 +215,7 @@ internal static unsafe class CompileBudget
     /// The default of <see cref="MaxCompiles"/> on a machine of <paramref name="totalPhysical"/> bytes of RAM: one per
     /// <see cref="RamPerCompile"/>, from 2 up to <see cref="DefaultMaxCompiles"/>. The driver's arenas are commit the
     /// free-memory check sees only once they grew, and the commit check counts the page file, which a 16 or 32 GB machine
-    /// cannot be expected to grow: 12 compiles had 24.7 GB reserved in boot w46. 63 GB keeps 12; 32 GB gets 6, 16 GB 3.
+    /// cannot be expected to grow: 12 compiles had 24.7 GB reserved in one boot. 63 GB keeps 12; 32 GB gets 6, 16 GB 3.
     /// </summary>
     public static int MaxCompilesFor(ulong totalPhysical)
     {
@@ -269,7 +269,7 @@ internal static unsafe class CompileBudget
     /// Whether a compile of <paramref name="estimate"/> may start beside heavy ones reserved <paramref name="heavyReserved"/>:
     /// a light one always; the first heavy one always; another heavy one while the heavy ones together stay within half
     /// of the free memory past the reserve, so they share their own part and the light ones keep the rest. It was one
-    /// heavy at a time: in boot w35 that refused 1,981 compiles by 493 s while 24 GB of the 63 were in use.
+    /// heavy at a time: in one boot that refused 1,981 compiles by 493 s while 24 GB of the 63 were in use.
     /// </summary>
     public static bool HeavyRoom(long estimate, bool heavy, long heavyReserved, ulong availablePhysical, long reserve)
     {
@@ -639,7 +639,7 @@ internal static unsafe class CompileBudget
     private static bool MemoryRoom(long shaderBytes, long estimate, bool urgent)
     {
         // The running compiles' reservations (Reservation): their whole estimates at first. Subtracting all their
-        // growth (as before boot w11b) let seven run at once, since the growth was mostly textures; keeping the whole
+        // growth (as at first) let seven run at once, since the growth was mostly textures; keeping the whole
         // estimate of one 2 MB compile that ran for minutes starved boot w32.
         long remaining = 0;
 
@@ -659,7 +659,7 @@ internal static unsafe class CompileBudget
         }
 
         // Two refusals in one check: the most compiles in flight (--max-driver-compiles), and the private-bytes ceiling
-        // (--compile-ceiling, off by default). Boot w33's 1,660 "ceiling" refusals were all the first.
+        // (--compile-ceiling, off by default). One boot's 1,660 "ceiling" refusals were all the first.
         if (_runningLarge > 0 && _runningLarge >= MaxCompiles)
         {
             return Refused(ref _refusedInFlight);

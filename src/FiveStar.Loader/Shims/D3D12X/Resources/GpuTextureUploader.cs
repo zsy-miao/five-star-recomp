@@ -263,7 +263,7 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
     /// size; null when the texture cannot be filled or the uploader is disposed (nothing held then). Only taking the slot
     /// is under the lock: waiting for the slot's previous copy, resetting its list and growing its upload buffer are not,
     /// as the slot is busy and no other fill takes it. With the wait under the lock every fill queued behind one slot's
-    /// GPU copy, and w125's game thread spent a tenth of its samples waiting for the lock.
+    /// GPU copy, and one boot's game thread spent a tenth of its samples waiting for the lock.
     /// </summary>
     private Fill? Prepare(nint device, GpuTexture texture, Footprints layout, bool onGpu = false)
     {

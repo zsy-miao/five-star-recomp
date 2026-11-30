@@ -45,7 +45,7 @@ public sealed class ThreadStackCaptureTests
 
     /// <summary>
     /// A snapshot whose suspend or context read does not come back is skipped after the time bound and reported, and
-    /// the next capture runs on a fresh worker (w83's sampler and hang watch stopped for good inside one capture).
+    /// the next capture runs on a fresh worker (one boot's sampler and hang watch stopped for good inside one capture).
     /// </summary>
     [Fact]
     public unsafe void A_snapshot_that_does_not_come_back_is_skipped_and_the_next_capture_works()

@@ -10,7 +10,7 @@ namespace FiveStar.Loader.Shims.D3D12X.Pipelines;
 /// game's threads. Work a command list waits for goes before prefetched work, and only half the threads take prefetched
 /// work at all; among that urgent work the one with the highest score goes first (<see cref="ProgramJob.Score"/>: the
 /// stand-ins that wait for it skipped in the most frames), so the lighting and composite passes the frame skips every
-/// present are not queued behind hundreds of programs used once (boot w36: the tiled-lighting programs waited about
+/// present are not queued behind hundreds of programs used once (one boot: the tiled-lighting programs waited about
 /// 300 s for 3 s of work). Compiles of huge sources run on a thread of their own, so one compile that takes minutes
 /// holds up nothing else. Like pipeline builds, work starts only while the machine has the memory for it
 /// (<see cref="WarmMemoryGuard.RoomForPrograms"/>).

@@ -78,7 +78,7 @@ public sealed class FrameStageDumpTests
 
         var names = new Dictionary<nint, string> { [HairPipeline] = Hair, [SimulationPipeline] = Simulation };
 
-        // w496: the hair pass drew into its V-buffer, then the list ran the simulation's dispatches with it still bound.
+        // The hair pass drew into its V-buffer, then the list ran the simulation's dispatches with it still bound.
         var writers = new StageWriters();
         writers.Wrote(VBuffer, HairPipeline);
         nint lastPipeline = SimulationPipeline;

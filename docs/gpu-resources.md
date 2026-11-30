@@ -96,7 +96,7 @@ flowchart LR
   row back then; every Map also starts a copy on a private queue that waits on the GPU for the work submitted so far
   (`AsyncMapReadback`), and later Maps write the row of the last finished copy without a wait, one Map older (a wait at every Map
   drained the GPU once a frame).
-- **Slot 70, replaced textures**: a view of a GPU-written texture's extent whose address a newer GPU-written texture of another shape took reads the replaced one (retired or kept, counted as ViewResolvedReplaced), not a null view: the game keeps drawing into it through its old depth views (w120c: format-53 shadow pages re-made at other sizes). A retired texture whose depth view was bound, or which a view found, within its grace is kept another grace.
+- **Slot 70, replaced textures**: a view of a GPU-written texture's extent whose address a newer GPU-written texture of another shape took reads the replaced one (retired or kept, counted as ViewResolvedReplaced), not a null view: the game keeps drawing into it through its old depth views (format-53 shadow pages re-made at other sizes). A retired texture whose depth view was bound, or which a view found, within its grace is kept another grace.
 - **Slot 70** (`AddressShaderViews`): the registered texture at the view's address with the same extent and format
   (a GPU-written one with the same extent, whatever its format); else, when every byte of the desc's XG layout is
   readable, a new texture without RT/DS/UAV flags in PIXEL | NON_PIXEL_SHADER_RESOURCE, in the view's format when its
@@ -115,7 +115,7 @@ flowchart LR
   texture's state. The CPU does not wait: an upload takes one of 16 slots (list, allocator, upload buffer, a reference
   to the texture) and waits only for that slot's previous upload, and every game ExecuteCommandLists first has its
   queue wait on the GPU for the uploads before it. A slot keeps its texture alive until its copy is done, so a texture
-  retired and released right after a fill is not freed under the copy. Only taking a slot and submitting its copy hold the uploader's lock: the wait for the slot's previous copy, the detile into its upload buffer and the recording of its list run on the filling thread (w125's game thread spent a tenth of its samples waiting for the lock while another fill waited for a GPU copy under it), so fills from several threads (the refresh worker's settle, the frame's check of CPU-mapped textures) detile at once, and a slot being filled is busy for the others. Waiting for each upload on the game's threads
+  retired and released right after a fill is not freed under the copy. Only taking a slot and submitting its copy hold the uploader's lock: the wait for the slot's previous copy, the detile into its upload buffer and the recording of its list run on the filling thread (a game thread spent a tenth of its samples waiting for the lock while another fill waited for a GPU copy under it), so fills from several threads (the refresh worker's settle, the frame's check of CPU-mapped textures) detile at once, and a slot being filled is busy for the others. Waiting for each upload on the game's threads
   cost a fifth of a frame after the story load. The upload buffer is system memory, the GPU's non-local segment, whose
   budget is half the machine's physical memory (16.3 GB on a 32 GB machine), and the heaps over the game's XMem
   sections take from the same budget: the address map opens one over every mapped page's section
@@ -128,7 +128,7 @@ flowchart LR
   under it changed behind the CPU (`GpuTextures.MarkWritten`, counted as `Written` and `WrittenRefreshed`): a
   DirectStorage request writing its physical pages or its memory, or a page mapped under it. The game makes a
   streamed texture and its views before the mips arrive, so the view's fill found the memory empty or unmapped
-  (`UploadUnreadable`) and the material textures stayed black (w105). A 64-bit hash of the bytes skips unchanged
+  (`UploadUnreadable`) and the material textures stayed black. A 64-bit hash of the bytes skips unchanged
   memory. A fill whose console layout does not fit the desktop texture counts as `UploadRefused` (logged eight times).
 - **Written textures refresh incrementally** (`TextureRefreshWorker`): a write marks the 64 KiB pages it touched; a
   background thread reads those pages, compares each with its hash from the last upload, and uploads only the
@@ -136,11 +136,11 @@ flowchart LR
   submission takes what is left on half the logical processors (`SettleThreads`; one thread took up to 16.8 s a frame
   through a loading screen, past the game's hang watchdog) and waits for refreshes in progress, so a texture written
   before it is current. A
-  texture never filled is still filled whole. w109's whole-texture refresh on the submitting thread cost 19 ms a frame.
+  texture never filled is still filled whole. A whole-texture refresh on the submitting thread cost 19 ms a frame.
 - **Off the submitting threads** (default): a submission only wakes the refresh worker; the worker's threads take the
   written, view-checked and CPU-mapped textures (the frame check queues those too, checked page by page) and their
   uploads reach the GPU at most a frame later. `--texture-refresh-wait` makes every submission take the queue and
-  wait, as before (w113: 59-124 ms of the submit path a frame). With `--frame-log` a second line splits the refresh:
+  wait, as before (59-124 ms of the submit path a frame). With `--frame-log` a second line splits the refresh:
   read+hash, upload, submissions' waits, textures written and watched, MB read and uploaded.
 - **A slot-70 view of a registered texture** (`GpuTextures.RefreshForView`) marks all its pages for that worker instead
   of reading and hashing the texture on the game's thread: the CPU may have written its memory, which nothing
@@ -155,7 +155,7 @@ flowchart LR
   still at their handles become null views of the same dimension first (`ViewNulled`), so a record naming one later
   reads zeros, as the console reads unmapped memory. Without a mirrored window (a descriptor ring) none is retired.
 - **Heap slack and kept aliases**: shared texture heaps are 64 MiB (256 before) and a texture goes into the fullest
-  heap with room, so the emptier ones drain and go back (checked once a frame); w111b kept 2 to 3 GB of its 12 GB of
+  heap with room, so the emptier ones drain and go back (checked once a frame); one boot kept 2 to 3 GB of its 12 GB of
   heaps unused and returned none. Retired textures kept over their range for older descriptors stay within 512 MiB
   (`GpuTextureRegistry.KeptAliasBytes`); past it the oldest are released after their grace. The sample line's commit
   by category splits the placed heaps into used bytes, textures over unmapped memory and kept aliases, and names the
@@ -168,13 +168,13 @@ flowchart LR
   bytes of the retired textures kept over their range, and the uploader's upload buffers (one past 32 MiB is not kept).
 - **Textures in XMem reservations** are read page by page (`GameMemorySource.Gather`, `UploadGathered`): each 64 KiB
   page from its CPU range or, when the game mapped it at the GPU-only alias itself, from there; zeros for a page mapped
-  nowhere (a mip not streamed in). The whole-range read refused every streamed texture with one unmapped page (w108:
-  `UploadUnreadable` 32,415 after 28,366 refreshes). A slot-70 view over such memory gets its texture even before a
+  nowhere (a mip not streamed in). The whole-range read refused every streamed texture with one unmapped page
+  (`UploadUnreadable` 32,415 after 28,366 refreshes in one boot). A slot-70 view over such memory gets its texture even before a
   page is mapped (`ViewCreatedUnmapped`) instead of a null descriptor that stayed null.
 - **CPU-mapped textures** (`GpuTextures.Watch`): a slot-133 texture the game maps (resource Map returns its memory)
   is written by the CPU whenever it likes; Bink decodes every video frame into its Y, Cr and Cb planes (1920x1080
   and 3840x2160 R8, mapped once). Such textures are checked once a frame, at the first ExecuteCommandLists after a
-  present, and uploaded when the hash changed. Before this the planes kept the zeros of their creation. A check refreshes them on the refresh worker's thread budget (half the logical processors), each read and hashed on its own thread and the uploads in turn: one after another on the submitting thread they took up to tens of ms of every w109 world frame before its first submission. Watched textures the registry retired are no longer walked.
+  present, and uploaded when the hash changed. Before this the planes kept the zeros of their creation. A check refreshes them on the refresh worker's thread budget (half the logical processors), each read and hashed on its own thread and the uploads in turn: one after another on the submitting thread they took up to tens of ms of every world frame before its first submission. Watched textures the registry retired are no longer walked.
 - **GPU copies into a texture** (list slots 85, 86, `TextureCopies`) write only the desktop texture; on the console
   they write its memory. Such a texture is no longer refreshed from memory (`GpuTexture.CopiedInto`, counted as
   `UploadKeptCopy`), as victory-gta6 does. The 2048x2048 A8 glyph cache the controls hint samples (`FText`) is mapped,
@@ -195,7 +195,7 @@ pages. A texture is either converted (filled when made, refreshed only when a wr
 (the paths above), and the class decides every change with a reason (`TextureFillReason`). The writes it follows:
 
 - **DirectStorage**: a write into a frame is reported at every address the frame is mapped at (before, only the last).
-  In w481's census 4,264 of the 4,265 blocks whose texture bytes changed unreported had been written by DirectStorage,
+  In one census 4,264 of the 4,265 blocks whose texture bytes changed unreported had been written by DirectStorage,
   and its guards saw no game CPU write in 382 of the 383 that were guarded.
 - **Pages mapped** under the texture, as before.
 - **CPU writes**: write guards (`WriteGuards`). Each page of the texture is made read-only at its game address (a second
@@ -203,15 +203,15 @@ pages. A texture is either converted (filled when made, refreshed only when a wr
   bytes are read. The first write raises an access violation that a native stub at the head of the fault handler
   takes: any write fault in the guarded range makes the page read-write, is noted and continues. It used to require the
   page's bit in a bitmap, and an arming that raced a disarm of the same page left pages read-only without it: the game
-  died on a write into its own heap 80 to 90 s into the intro (w526, w580, w963, issue #64). Arming and disarming are
-  serialized now, and a drain counts a hit without a bit (`without a bit` in the sample line). The bit stays set, so two threads writing the page at once both take the fault (w482 lost the game when the first
+  died on a write into its own heap 80 to 90 s into the intro (issue #64). Arming and disarming are
+  serialized now, and a drain counts a hit without a bit (`without a bit` in the sample line). The bit stays set, so two threads writing the page at once both take the fault (the game was lost when the first
   cleared it). Drains (at every submission and on the refresh worker) arm the page again before marking it written,
   when a converted texture is still over it, so a later write faults again and one in between is in the bytes the
   refresh reads. Arming a page still read-only costs nothing: every VirtualProtect stalls all cores for its TLB flush.
   A page written 16 times is no longer guarded (the CPU writes data sharing it) and its textures are polled
-  (`CpuWrites`). Reads cost nothing. In w481 the game's CPU wrote 133 of 32,465 guarded texture blocks.
+  (`CpuWrites`). Reads cost nothing. In one boot the game's CPU wrote 133 of 32,465 guarded texture blocks.
 - **CPU-mapped textures** (resource Map: video planes, glyph caches; 360 in the prologue, and the largest part of the
-  refresh's reads: about 1.2 GB per frame-log window in w483) are converted too: the frame check skips one that no
+  refresh's reads: about 1.2 GB per frame-log window) are converted too: the frame check skips one that no
   guard saw written since its last refresh (`WatchedGuarded`), and refreshes one that was, still on the submitting
   thread (the worker leaves their marks to it).
 
@@ -230,15 +230,15 @@ pages. A texture is either converted (filled when made, refreshed only when a wr
 - **One upload a frame**: a partial refresh of a texture already uploaded by one in this frame waits for the next,
   its marks kept (`UploadDeferred`), so a stream written in chunks costs one upload a frame.
 
-Uploads by cause are on the sample line with or without the option (`TextureRefreshCauses`): in w486 (the option off,
+Uploads by cause are on the sample line with or without the option (`TextureRefreshCauses`): in one boot (the option off,
 prologue to the first world frames) reported writes caused 21.3 GB of partial uploads, the frame checks of CPU-mapped
 textures 10.3 GB, view checks 2.6 GB, whole fills 16.9 GB, and 21,800 partial uploads re-sent a texture already
 uploaded that frame.
 
-Measured, prologue save to the Move around prompt, same build, folder and warm cache (RTX 4090, w801 with the option,
-w802 without; both captured at the prompt with the same scene and textures):
+Measured, prologue save to the Move around prompt, same build, folder and warm cache (RTX 4090, one boot with the option,
+one without; both captured at the prompt with the same scene and textures):
 
-| | w802 (view checks) | w801 (converted once) |
+| | view checks | converted once |
 |---|---|---|
 | view checks queued | 115,756 | 684 |
 | texture bytes read and hashed | 131.7 GB, 38.7 s | 73.9 GB, 21.0 s |
@@ -247,8 +247,8 @@ w802 without; both captured at the prompt with the same scene and textures):
 | presents at 183 s | 1,537 | 1,638 |
 
 Upload work a frame (sum over the refresh threads; frames by bucket, `TextureUploadFrames` on the sample line), to the
-same prompt: without the option (w804) 254 of 1,571 frames had 256 ms or more and the worst 6.8 s; with it 291 of 1,578
-(w803, worst 9.6 s), and 294 (w805) with held refreshes spread at 32 MiB a frame, so spreading is not the cure; the
+same prompt: without the option 254 of 1,571 frames had 256 ms or more and the worst 6.8 s; with it 291 of 1,578
+(worst 9.6 s), and 294 with held refreshes spread at 32 MiB a frame, so spreading is not the cure; the
 difference is within what one boot a side can tell. Presents at 183 s: 1,570 without, 1,576 and 1,610 with.
 
 The CPU-mapped textures still cost 9.6 GB of uploads: the video planes are rewritten every frame, so they are given

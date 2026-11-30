@@ -149,7 +149,7 @@ internal sealed unsafe class StandInPipelines
 
         // A build that failed within the budget (held: --skip-pipelines, ray tracing; or refused by the driver) gives a
         // stand-in that never builds: the console never fails a creation, and a failure handed to the game stalled its
-        // loading at the press-a-button screen (boots w66d to w69).
+        // loading at the press-a-button screen (several boots).
         if (done && (HResult.Failed(build.Result.Hr) || build.Result.Pipeline == 0))
         {
             *result = Unbuilt(what);

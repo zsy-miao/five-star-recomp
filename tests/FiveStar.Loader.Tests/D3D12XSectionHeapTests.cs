@@ -177,7 +177,7 @@ public sealed unsafe class D3D12XSectionHeapTests
     }
 
     /// <summary>
-    /// The game places a smaller buffer over the pages of one it is done with (w170 did 33 times): the old range's pages
+    /// The game places a smaller buffer over the pages of one it is done with (one boot did 33 times): the old range's pages
     /// leave its views at once, the one outside the new range following its frame, and the old desktop buffer stays alive
     /// until the GPU is past the work submitted meanwhile; released at once, lists in flight wrote through freed memory.
     /// </summary>

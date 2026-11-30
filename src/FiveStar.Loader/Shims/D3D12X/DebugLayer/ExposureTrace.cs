@@ -11,7 +11,7 @@ namespace FiveStar.Loader.Shims.D3D12X.DebugLayer;
 /// <c>--trace-exposure &lt;n&gt;</c>, for the white picture after the opening cutscene: every n presents each one-row
 /// target the game maps (<see cref="MapReadback"/>, its exposure statistics) logs the floats the game then reads, the
 /// row MapReadback's own copy brought back. Nothing is added to the game's lists: the first form also ran
-/// <see cref="NanScan"/> over the exposure passes, and its copies hung the GPU at ComputeLuxCompressionInfo (w167).
+/// <see cref="NanScan"/> over the exposure passes, and its copies hung the GPU at ComputeLuxCompressionInfo.
 /// Off by default.
 /// </summary>
 internal static unsafe class ExposureTrace

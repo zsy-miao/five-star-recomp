@@ -47,7 +47,7 @@ internal static unsafe class ReturnAddresses
     /// Up to <paramref name="count"/> return addresses into mapped images above the caller, innermost first. It runs on
     /// every wait, signal and wake-up the wait-object shims see (thousands a second in the world), so a stack value
     /// outside every image costs one compare, the images are walked without an enumerator, and a page's readability
-    /// is asked of the system once (<see cref="CallBytesReadable(LoadedImage, nint)"/>): w104 spent half of a busy
+    /// is asked of the system once (<see cref="CallBytesReadable(LoadedImage, nint)"/>): One boot spent half of a busy
     /// game thread in NtQueryVirtualMemory under WaitForSingleObject.
     /// </summary>
     public static nint[] Scan(ImageTable images, int count)

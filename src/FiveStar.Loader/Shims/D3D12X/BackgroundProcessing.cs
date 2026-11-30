@@ -10,7 +10,7 @@ namespace FiveStar.Loader.Shims.D3D12X;
 /// Turns the driver's background shader work off for the device (ID3D12Device6::SetBackgroundProcessingMode,
 /// D3D12_BACKGROUND_PROCESSING_MODE_DISABLE_BACKGROUND_WORK). NVIDIA's driver recompiles the shaders in use on the
 /// "D3D Background Thread"s and keeps the results ("optional shaders") in the same 512 MiB tables as the first
-/// compiles; in boot w222 they were 169 of the 524 MiB at which the tables could not grow and the device was removed,
+/// compiles; in one boot they were 169 of the 524 MiB at which the tables could not grow and the device was removed,
 /// and all of the growth of its last two minutes. Windows refuses the mode outside developer mode
 /// (DXGI_ERROR_SDK_COMPONENT_MISSING, 0x887a002d: issue #64's machine, where the optional shaders then reached 285
 /// MiB); the refusal is a warning that says so, and the driver's measurements are discarded every

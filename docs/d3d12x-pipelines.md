@@ -62,56 +62,52 @@ mode load reached the game as null and faulted at 0x14248c30d. The cached graphi
 
 ### Stand-ins
 
-The desktop driver compiles a translated program in seconds and the largest ones (the screen-probe and ray-traced
-shadow compute programs, 5 to 10 MB of DXIL) in minutes; with a cold shader cache the frame waited for all of them.
-`StandInPipelines` runs every creation of slots 55, 57, 62, 67 and 86 on the threads of a `PipelineBuildQueue` (half
-the logical processors):
+The desktop driver compiles a translated program in seconds and the largest ones in minutes, and a story load
+creates about 85,000 pipelines while a scene draws with few of them. So the game never waits for a build it did not
+ask to use: it gets a stand-in, and the real pipeline is built on the threads of a `PipelineBuildQueue` (half the
+logical processors).
+
+```mermaid
+flowchart LR
+  create["creation<br/>(slots 55, 57, 62, 67, 86)"] --> cached{"in the disk cache?"}
+  cached -->|"yes"| real["desktop pipeline"]
+  cached -->|"no"| standin["stand-in"]
+  standin -->|"journal pipeline:<br/>queued now"| queue["build queue"]
+  standin -->|"else: queued at the first<br/>SetPipelineState"| queue
+  queue -->|"compile budget"| built["built: later sets<br/>bind the real pipeline"]
+  standin -->|"set while unbuilt"| skip["draws and dispatches<br/>skipped, counted"]
+```
 
 | Case | The game gets |
 |---|---|
-| done within `PipelineSlots.CreationBudget` (1 s) and no creation queued before it | the desktop pipeline or the failure |
-| still running, or queued behind others | S_OK and a stand-in |
+| a creation done within `PipelineSlots.CreationBudget` (1 s) with none queued before it | the desktop pipeline or the failure |
+| still running, queued behind others, or deferred to first use | S_OK and a stand-in |
 
-**First use.** A story load creates about 85,000 pipelines (52,000 distinct desktop ones built in the first 8
-minutes of a cold boot, 32,000 more still queued), while a scene draws with few of them. So by default a pipeline the
-disk cache lacks is not built at creation: the game gets a stand-in at once, and the build is queued when a command
-list first sets the stand-in (SetPipelineState or a Reset with an initial pipeline). Pipelines an earlier boot used
-(the journal, [Warm-up](#warm-up)) are queued at creation instead, so they are ready by the time the game draws. The sample summary counts the stand-ins deferred to first
-use and how many of them were used.
-
-A stand-in is our own `ID3D12PipelineState` (`StandInPipelineObject`): a vtable, the desktop pipeline once built
-(0 before), 0x20 zero bytes the game reads, its own reference count. Its last Release releases the desktop pipeline,
-or the build does when it ends later. Slot 25 of the command list (SetPipelineState) sets the built pipeline; while
-it is not built the list sets nothing and drops its draws, dispatches and ExecuteIndirect calls until the next
-SetPipelineState (counted in the sample summary). A derive (slot 55) from a stand-in uses the description kept
-under the stand-in's address; the rectangle-list variant is made from the built pipeline. A build that fails with
-E_OUTOFMEMORY is queued again 2 minutes later, twice at most (`StandInPipelines.OutOfMemoryRetries`), since the
-memory was short at that moment; other failures are final. Whether a pipeline has the mesh launch stage is our own
-record (`MeshLaunch.Note`), never asked of the object a list sets.
-
-**Waiting by name.** `--wait-pipelines <part,...>` waits instead of skipping for a stand-in whose name holds one of the
-parts (case-insensitive): at its first SetPipelineState the recording thread waits for the build, which the first use
-made urgent, up to 60 s (`PipelineWaits`), so a frame that must be whole, such as the G-buffer of a cutscene's first
-world frames, is drawn whole. The game's hang watchdog is paused meanwhile (`WatchdogPause`: the flag 0x1471b6330 the
-game itself sets around long work, its earlier value put back afterwards). Past the limit the stand-in stays, its work
-is skipped as without the option, and it is not waited for again; each wait is logged once per name and counted in the
-sample summary (`waited for by name`). A mesh pipeline's compile can take minutes and 7 to 9 GB, so name only what the
-frame needs. A stand-in is named by its programs; one waiting only for a pair's linked producer by both programs and
-`(linked producer)`.
-
-Memory while builds wait (a cold story load queues thousands):
-
-| Item | Rule |
+| Stand-in rule | Detail |
 |---|---|
-| Queued stream | keeps its subobjects and references the programs' DXIL; the native copy the driver reads is made for the cache lookup and again for the build, and freed while the stream waits in the queue (`DesktopStream.Release`) |
-| DXIL | `TranslatedProgramLibrary` keeps the most recently used programs up to 1 GiB and reads older ones again; rectangle-list recipes keep program names, not DXIL. A program's DXIL is native memory (`ProgramCode`), read from its file without a managed copy and freed by the finalizer once no library, recipe or pipeline stream holds the program; a stream points at it for pipeline creation instead of copying it. As managed arrays the ~475 MB sat on the large object heap, which the GC compacts with every thread stopped |
+| The object | our own `ID3D12PipelineState` (`StandInPipelineObject`): a vtable, the desktop pipeline once built, 0x20 zero bytes the game reads, its own reference count; its last Release releases the desktop pipeline |
+| Set while unbuilt | the list sets nothing and drops its draws, dispatches and ExecuteIndirect calls until the next SetPipelineState |
+| Derive (slot 55) from a stand-in | uses the description kept under the stand-in's address |
+| A build that fails with E_OUTOFMEMORY | is queued again 2 minutes later, twice at most (`OutOfMemoryRetries`); other failures are final |
+| Pipelines that must not be stand-ins | are waited for at their first use ([programs-on-demand.md](programs-on-demand.md#pipelines-made-at-first-use)) |
+
+**Waiting by name.** `--wait-pipelines <part,...>` waits, instead of skipping, for a stand-in whose name holds one of
+the parts: at its first SetPipelineState the recording thread waits for the build up to 60 s (`PipelineWaits`), with
+the game's hang watchdog paused (`WatchdogPause`: the flag 0x1471b6330 the game itself sets around long work). Past
+the limit the stand-in stays and is not waited for again. A mesh pipeline's compile can take minutes and 7 to 9 GB,
+so name only what the frame needs.
+
+| Memory while builds wait | Rule |
+|---|---|
+| Queued stream | keeps its subobjects and references the programs' DXIL; the native copy the driver reads is made for the cache lookup and again for the build, and freed in between (`DesktopStream.Release`) |
+| DXIL | `TranslatedProgramLibrary` keeps the most recently used programs up to 1 GiB and reads older ones again. A program's DXIL is native memory (`ProgramCode`), read from its file without a managed copy and freed once nothing holds the program |
 | Build start | waits for the memory the compile is expected to take (`CompileBudget`, below) |
 
-**Memory.** A build thread starts a build only while the machine has 8 GB of commit and 4 GB of physical memory available plus 2 GB of
-each for every compile running, the new one included (`WarmMemoryGuard.RoomForBuild`, polled every 2 s).
-Commit counts with the growth Windows can still give the page
-files (PageFileGrowth): to the configured maximum, or three times the physical memory for a system-managed page
-file, within the free space of its drive less 16 GB.
+**Memory.** A build thread starts a build only while the machine has 8 GB of commit and 4 GB of physical memory
+available plus 2 GB of each for every compile running, the new one included (`WarmMemoryGuard.RoomForBuild`, polled
+every 2 s). Commit counts with the growth Windows can still give the page files (`PageFileGrowth`): to the configured
+maximum, or three times the physical memory for a system-managed page file, within the free space of its drive less
+16 GB.
 
 **Compile budget** (`CompileBudget`). A driver compile grows a doubling arena per pipeline (1, 2, 4, 8 GB,
 [debugging.md](debugging.md#memory-map)), so several large ones admitted together take the machine to its commit

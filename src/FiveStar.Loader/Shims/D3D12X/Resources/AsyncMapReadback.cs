@@ -12,7 +12,7 @@ namespace FiveStar.Loader.Shims.D3D12X.Resources;
 /// the GPU has finished it) goes to the game's memory, and a new copy starts on a private queue that waits on the GPU,
 /// not on the CPU, for everything submitted so far. A synchronous readback made the game's thread wait for every queue
 /// at each Map (once a frame for the exposure targets): the GPU ran dry while the thread then recorded the rest of the
-/// frame (w121: 12 to 89 ms a frame with no queue busy, waits of up to 117 ms in the thread samples). The row is one Map
+/// frame (12 to 89 ms a frame with no queue busy, waits of up to 117 ms in the thread samples). The row is one Map
 /// older than before; a copy still running at the next Map is not started again.
 /// </summary>
 internal sealed unsafe class AsyncMapReadback : IDisposable

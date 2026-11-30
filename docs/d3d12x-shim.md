@@ -386,7 +386,7 @@ current segment's. `--no-split-at-waits` holds no wait recorded after work inste
 unmet wait hangs the GPU. So no wait is released unmet here either. What the console does not have is a CPU thread
 blocked on GPU work: its ExecuteCommandLists, PresentX and Map return at once, and the game submits every list and
 presents from one thread. Where the shim blocks that thread, the work it waits for can stand behind a wait whose
-writer the same thread submits next, a cycle of ours (w834: the presenting thread 5 s in the present recorder, waiting
+writer the same thread submits next, a cycle of ours (the presenting thread 5 s in the present recorder, waiting
 for a back buffer's last copy behind a wait of the presenting queue; that wait's writer was on a compute queue, held
 by a wait whose writer was not submitted yet; the render thread meanwhile in the game's own frame wait, 0x142474740,
 for the last present's token). The shim's blocks give way instead of the waits:
@@ -406,7 +406,7 @@ for the last present's token). The shim's blocks give way instead of the waits:
 
 The writers of a cell are remembered four deep (`WriterHistory`): the game records the next frame's write while the
 last one is still queued, so the last recorded writer alone read "not submitted" for a write that was on its way.
-wh1 (cutscene and prompt, three capture runs of 40): 9,987 waits, 8,423 waited for on the GPU, none released unmet,
+One boot (cutscene and prompt, three capture runs of 40): 9,987 waits, 8,423 waited for on the GPU, none released unmet,
 no timeout, no block of ours had to give way; the longest frames (the story load and the cut to gameplay) as before.
 `--release-waits` brings back the releases the next paragraph describes; `--keep-all-waits`, `--keep-waits` and
 `--keep-waits-at-present` act only with it.
@@ -416,8 +416,8 @@ be: when a submission that writes the cell a value that meets the wait is alread
 are stamped with the queue's shim fence and the value its submission ends at, `MemoryWaitWriters.Ran`), the waiting
 queue is given a desktop queue Wait on that fence and value, nothing at all when the writer is earlier on the same
 queue. No thread of ours and no look at memory is involved, and the reader runs after the writer's whole submission:
-at least as late as the console, which goes on at the write itself. Most writer lists hold waits of their own (wh2:
-with whole submissions only, 1 wait of 8,195 could be ordered this way), and such a list's fence can be reached long
+at least as late as the console, which goes on at the write itself. Most writer lists hold waits of their own (with
+whole submissions only, 1 wait of 8,195 could be ordered this way), and such a list's fence can be reached long
 after its write, behind a wait whose writer waits for this reader. So a list cut at its waits signals the queue's
 fence of segments after each segment (`MemoryWaits.SegmentRan`), its writes are stamped per segment, and a reader waits
 for the segment that holds the write only.
@@ -434,21 +434,21 @@ with splitting on, stalled 5 s at the first story-load frame with the game's own
 held queue, and the device was removed); the throttle also releases them when it has waited 250 ms. Such a release
 (present, throttle, a CPU block on the queue) only breaks a cycle: a wait whose last writer list is already submitted,
 with a value that meets it, stays held until the write lands (`MemoryWaitWriters.InFlight`). Releasing those too let
-about 85% of the waits that held a queue go unmet every frame (w500: 8,007 of 9,467 at presents, among them the hair's
+about 85% of the waits that held a queue go unmet every frame (8,007 of 9,467 at presents, among them the hair's
 `InterpolateStrandStyle` and `VisHair`), so readers ran on memory another queue was still writing: Lucia's hair exploded
 into strands across the screen and the frame washed red. Holding every wait across a present instead
-(`--keep-waits-at-present`) cycles: writers recorded but not submitted until after the present timed out (w501, the
+(`--keep-waits-at-present`) cycles: writers recorded but not submitted until after the present timed out (the
 presenting thread blocked in the present recorder's wait for a back buffer whose copy ran behind the held queue).
 So with `--release-waits` a present holds the pending waits on rather than releasing them, and they go only when the CPU may be blocked
-on them: once no list was submitted for 250 ms outside the present throttle (`--present-wait-idle`; it was 20 ms until
-w831: then the hair lists' waits, CS_VisHair and InterpolateStrandStyle, went unmet past presents and the hair lost its
-strands in 8 and 10 of 40 frames at the prompt (w826, w829), against 1 and 0 with 250 ms (w831, w832) and 0 with no
-release at all, `--keep-all-waits` (w828, w830; no cycle, no timeout, the same present interval), after 250 ms past the present, the
-present queue's waits when the present recorder is about to block on it (17 in w512), and when the throttle is about to wait for work queued behind a held wait (the
+on them: once no list was submitted for 250 ms outside the present throttle (`--present-wait-idle`; it was 20 ms
+at first: then the hair lists' waits, CS_VisHair and InterpolateStrandStyle, went unmet past presents and the hair lost its
+strands in 8 and 10 of 40 frames at the prompt, against 1 and 0 with 250 ms and 0 with no
+release at all, `--keep-all-waits` (no cycle, no timeout, the same present interval), after 250 ms past the present, the
+present queue's waits when the present recorder is about to block on it (17 in one boot), and when the throttle is about to wait for work queued behind a held wait (the
 queue's submissions are noted with each wait). The rest of the time the presenting thread submits next frame's
-writers and the waits are met. w502, releasing at presents, let 445 waits go unmet there (meshlet_culling's
+writers and the waits are met. A boot releasing at presents let 445 waits go unmet there (meshlet_culling's
 `PackInstances` 142, `VisHair` 116, `InterpolateStrandStyle` 40), their writers recorded but not yet submitted;
-w510 and w511, holding, met 1,207 and 1,135 past a present and released 273 and 352 once submissions stopped
+two boots holding met 1,207 and 1,135 past a present and released 273 and 352 once submissions stopped
 (`VisHair` 37 and 47, `PackInstances` out of the six most), with no timeout and the same present interval. The
 sample line's `memory waits:` part counts the waits released unmet by cause, those met past a present, the releases
 that kept a wait for its submitted writer, and the waiting lists' pipelines. Wait checks read memory without VirtualQuery (victory-gta6 measured
@@ -474,14 +474,14 @@ group 64, a mesh group 128): a record that does not fit what is left runs empty 
 the scratch buffer, zeroed by the recording's first clamp, charged by compare-exchange until it holds: a thread loses
 an exchange only to another record that wins one. With 64 tries the batch passes, of up to 255 threads, and the gather
 preludes, whose passes run side by side, ran about 1,000 records a present empty with the counter below 2 million:
-buildings, peds and terrain missing in most frames, others each frame (w980; `--snapshot-self-check` counts such
+buildings, peds and terrain missing in most frames, others each frame (`--snapshot-self-check` counts such
 records, `--indirect-work-budget` sets the budget). Each record alone stayed in
 bounds, but the opening cutscene lost the device at about 300 s (5 s without progress on every queue) once linked
 G-buffer pipelines drew from culling output that skipped passes had left stale. The scratch takes three legacy
 transitions per execution (COMMON to UNORDERED_ACCESS, to INDIRECT_ARGUMENT, back to COMMON); the first waits for the
 previous indirect execution though it read another piece, so a list's indirect draws never overlap. With
 `--clamp-enhanced-barriers` (`ClampBarriers`) it takes enhanced buffer barriers instead: one before the recording's
-first clamp in the buffer, one per clamp from its compute writes to the argument fetch (or, for records `--mesh-launch` launches, to the amplification stage's read). Each later barrier's SyncBefore holds the scopes earlier ones ended in, as the enhanced-barrier rules ask for one buffer within an ExecuteCommandLists. A compute list's barriers name no VERTEX_SHADING: the runtime refuses it there at Close (E_INVALIDARG), and the boots that recorded it later faulted in the NVIDIA driver inside a Dispatch (#64, w406).
+first clamp in the buffer, one per clamp from its compute writes to the argument fetch (or, for records `--mesh-launch` launches, to the amplification stage's read). Each later barrier's SyncBefore holds the scopes earlier ones ended in, as the enhanced-barrier rules ask for one buffer within an ExecuteCommandLists. A compute list's barriers name no VERTEX_SHADING: the runtime refuses it there at Close (E_INVALIDARG), and the boots that recorded it later faulted in the NVIDIA driver inside a Dispatch (#64).
 
 A compute list names only compute states (VERTEX_AND_CONSTANT_BUFFER, UNORDERED_ACCESS, NON_PIXEL_SHADER_RESOURCE,
 INDIRECT_ARGUMENT, COPY_DEST, COPY_SOURCE, acceleration structure) and a copy list only the copy ones
@@ -555,7 +555,7 @@ flowchart LR
 - **Raw views at kept-index slots** (`RawBufferViews`, on unless `--typed-buffer-views`). A program reaches the slot of a
   record that keeps the heap index (or has no V# fields) directly and reads it as a ByteAddressBuffer, writes it as a
   RWByteAddressBuffer at the same index, and issues the load even when its range check fails; a typed, structured or
-  constant-buffer view there is a type mismatch, undefined in D3D12 (w47 kept a 16-bit typed view of 3,072 indices).
+  constant-buffer view there is a type mismatch, undefined in D3D12 (one boot kept a 16-bit typed view of 3,072 indices).
   Such SRVs, UAVs (without their counter) and slot-70 views are written raw over the same bytes, or null (reads 0)
   when they start off D3D12's 16 raw bytes or have no element size; a constant-buffer view in a game heap that gets
   no raw view becomes a null raw SRV. Based records are left alone. The sample summary counts the views made raw, the
@@ -570,7 +570,7 @@ flowchart LR
   round bound}, the two-phase form's barrier bound counted with the rounds): each captured present and each
   `--sample-threads` sample (counts as they stand, the GPU running) warns with the programs that ran into the caps
   since the last, so a loop fed a garbage trip count is named (LinearDepthSkin's layer
-  loop in w49). A span table follows (`FIVESTAR_SPAN_GUARD`, {program id, drops}): a store or atomic whose high dword
+  loop in one boot). A span table follows (`FIVESTAR_SPAN_GUARD`, {program id, drops}): a store or atomic whose high dword
   is past the 47-bit user space (>= 0x8000) reaches nothing, as on the console. `gpu_page` once masked the high dword
   to 15 bits, so such a pointer aliased into a mapped span. Captured presents warn with the programs that stored
   through one. The store-trace ring starts after it (`TRACE_BASE` 0x04018100).
@@ -636,11 +636,11 @@ flowchart LR
   heap-relative on the console, and the game makes such addresses itself: MS_VS_Transform_PositionOnly reads its
   meshlet V# at root constant 2 (the game sets 0) + (root constant 0 & 0x3ff) × 32, game index 147. With the view
   records at 0x10000 that address read sampler record 0x126 and every typed load through the V# failed its range
-  check (w26); with them at 0 it reads the descriptor's record (VIctory models the console the same way, THIRD_PARTY_NOTICES.md: tables are
+  check; with them at 0 it reads the descriptor's record (VIctory models the console the same way, THIRD_PARTY_NOTICES.md: tables are
   byte offsets in their heap, the heap pointer is 0). The sampler heap is a space of its own, also based at 0:
   Scaleform's FTexTG programs read their S# at a root constant + index × 16, so an S# load through a 32-bit pointer
   reads the sampler records (shader-translation.md, `SamplerPtrLoad`), and a sampler table's pointer is index × 16.
-  With the sampler records at 0x4008000 and no such split, w27's front-end UI read view records as S#s and the device
+  With the sampler records at 0x4008000 and no such split, one boot's front-end UI read view records as S#s and the device
   was removed. Dwords 0 to 3 of each mirror those
   of the title record: the desktop index (a record naming no desktop descriptor reads 5) and a buffer view's V#
   dwords 1 to 3 (below). A table's user SGPR is the window offset of its
@@ -837,14 +837,14 @@ indirect executions its lists recorded and the last pipeline set (named by its t
 Wait (queue slot 17, a handler for this) on game fences. A watch thread reads every queue's shim fence
 ([Resubmitted lists](#boot)) four times a second. A queue whose submitted work has not advanced for 1.5 s is logged
 once per stall as `[gpu] queue #n: executions done up to v of w, no progress for t s` (t counts from the last finished
-execution or the last poll with nothing pending: w150 reported two idle async compute queues 0.07 s after their next
+execution or the last poll with nothing pending: one boot reported two idle async compute queues 0.07 s after their next
 submissions as 70 s stalls, in a `CS_Slod_BatchCull` dispatch that had just started), with the oldest unfinished
 execution (the one the queue waits on, with its breadcrumbs) when it is older than the last 16 calls, then those 16
 calls (`NOT DONE` marks the ones the GPU has not finished; a Wait shows the fence's value then) and the memory line of
 the thread sampler. With 64 calls kept, the w3 boot's hang showed only executions queued behind the stuck one. A removed device sets every fence to UINT64_MAX; the watch then logs every queue
 as last seen, without the debug layer as well, after the removal reason (GetDeviceRemovedReason through the fence's
 device: DEVICE_HUNG 0x887a0006 is a GPU timeout), with the GPU's memory groups (local and non-local: usage, budget,
-reservation) and how much of the game's memory is open in place (section heaps, the game's own allocations). Boot w39 lacked the reason: all five queues stopped within 0.3 s of
+reservation) and how much of the game's memory is open in place (section heaps, the game's own allocations). One boot lacked the reason: all five queues stopped within 0.3 s of
 an execution of 2 dispatches and 103 ExecuteIndirects, and the device went 5 s later.
 
 `--d3d12-breadcrumbs` (`GpuBreadcrumbs`) adds where each list of an unfinished execution stopped: before every draw,
@@ -949,7 +949,7 @@ Two readback aids (`DrawTrace`, `FrameCapture`; debug only, they allocate and wa
   apart; "not converted" only means no RGBA8 summary or PNG for that format.
   `--d3d12-watch-rendered` keeps only the targets the game binds as render targets (the lit HDR, not the
   LightMixOutputCS outputs of its shape), so the readbacks reach the later passes. Each captured frame first releases
-  the reported readback buffers of lists reset since (the startup capture's window readbacks held 487 MB into w94b's
+  the reported readback buffers of lists reset since (the startup capture's window readbacks held 487 MB into the
   first world frame). Float readbacks also count exact 0.0 and NaN per channel, and plane 0 of a 32-bit depth
   (R32G8X24_TYPELESS) reads as R32_FLOAT: a reverse-Z sky is 0.0.
 - `--probe-pipeline <text,...>` makes the mesh, pixel and compute programs whose name holds one of the texts with probe code (`MeshProbe`,
@@ -1007,7 +1007,7 @@ the desktop does not (debug-layer error #553, about once per 500 presents at 240
 `ListSubmissions`: each queue signals a fence of its own after every submission, each list wrapper keeps that value
 (+0xE00), and a list still in flight is waited for on the CPU before it is submitted again. A list reset since
 that submission runs a new recording, which the desktop allows: it is not waited for on the CPU (that wait was 90-570
-ms of every world frame in w98, with the GPU idle more than half the frame). On the same queue the queue's order keeps
+ms of every world frame in one boot, with the GPU idle more than half the frame). On the same queue the queue's order keeps
 the two runs apart; another queue waits for the last run on the GPU, so the loader's per-list argument scratch is
 never shared by two runs. The coreclr fault that
 followed this wait at first (coreclr+0x165f05) was heap corruption from the TLS host ([loader.md](loader.md)),
@@ -1041,16 +1041,16 @@ What the loader options of this page do in full; [loader.md](loader.md#running-i
 
 | Option | Meaning |
 |---|---|
-| `--mesh-launch` | mesh draws launched by an amplification stage of ours (`MeshLaunch`, after Kelvaroq's patch 0041): an ExecuteIndirect of one mesh record without a count buffer becomes a DispatchMesh(1, 1, 1) whose stage reads the record where the game wrote it, bounds it as the clamp does (65,535 groups, one dimension), charges the list's work budget and launches the mesh groups, with no clamp pass or barrier of ours between draws; other mesh calls are clamped and launched record by record. Mesh programs made on demand declare a 4-byte payload (`TranslationOptions.MeshPayload`, part of the program cache's identity, so they are made again), and a pipeline gets the stage only when its mesh programs declare it. The stage is compiled with dxc at start; without it mesh draws are clamped as before. Turning it on changes the pipelines' identity, so the first boot after builds them again (issue #64: 2658 stored, the world never reached) and the next ones load them: warm the cache once before measuring. Off by default |
-| `--no-clamp-enhanced-barriers` | the indirect-argument clamp's scratch takes three legacy transitions per ExecuteIndirect. By default it takes enhanced buffer barriers (`ClampBarriers`), where the device has them (D3D12_OPTIONS12): one before a recording's first clamp in the buffer and one per clamp from its writes to the argument fetch, instead of three legacy transitions per ExecuteIndirect, the first of which waits for the previous indirect execution (10-15 ms a frame in `loader:indirect-clamp`). With `--mesh-launch` a clamped piece the stage launches takes one barrier from the clamp's writes to the stage's read (VERTEX_SHADING, which covers the amplification stage) instead of two more transitions. The clamp's first use logs which form runs. On by default since 28 November (an RTX 5090 matched pair: 12.5% more presents, the clamp pass about three times cheaper, the same picture); `--clamp-enhanced-barriers` is still accepted |
+| `--mesh-launch` | off: mesh draws launched by an amplification stage of ours (`MeshLaunch`, after Kelvaroq's patch 0041). An ExecuteIndirect of one mesh record without a count buffer becomes a DispatchMesh(1, 1, 1) whose stage reads the record where the game wrote it, bounds it as the clamp does, charges the list's work budget and launches the mesh groups, with no clamp pass or barrier of ours between draws; other mesh calls are clamped and launched record by record. Mesh programs then declare a 4-byte payload (`TranslationOptions.MeshPayload`, part of the program cache identity), so pipelines are built again: warm the cache once before measuring |
+| `--no-clamp-enhanced-barriers` | the indirect-argument clamp's scratch takes three legacy transitions per ExecuteIndirect. By default it takes enhanced buffer barriers (`ClampBarriers`) where the device has them (D3D12_OPTIONS12): one before a recording's first clamp in the buffer and one per clamp from its writes to the argument fetch. With `--mesh-launch` a clamped piece the stage launches takes one barrier from the clamp's writes to the stage's read. The clamp's first use logs which form runs; `--clamp-enhanced-barriers` is still accepted |
 | `--output WxH` | the title renders and presents at one of its own modes (1280x720, 1664x936, 1920x1080, 2560x1440, 3840x2160) instead of the 3840x2160 its settings hold: a jump at +0x224352b goes to a stub of ours that writes the size into the live settings (+0x204, +0x208) and continues in the title's own else-path, so the device parameters and the render size (2/3 of it) follow; below 4K the back-buffer pool's all-but-2-MiB check (+0x247af25, an `int3`) is jumped over. Build 1.0.2.1 only (SHA-256 and every byte checked; a 5-byte `jmp rel32` patch kind with its stub just below the image, `NearStubs`). After VIctory-7900XTX's `VICTORY_OUTPUT` (facts only), which measured about 16 ms less GPU time a frame at 1080p |
 | `--gpu-keep-awake` | a compute queue of ours runs one group of 64 threads counting in a loop (about 2 ms a dispatch at full clocks, at most two in flight) while the game submitted within 250 ms, so the GPU's clocks stay up through the gaps between the game's submissions; `--gpu-keep-awake-turns` runs it 20 s on and 20 s off, the log naming each turn, for an A/B in one boot. After VIctory-7900XTX (`VICTORY_CARD_AWAKE`, GPL-3.0, ported), whose replay of a 28.6 ms frame took 37.8 ms with the title's gaps and 28.6 ms with it (AMD RDNA3). **Warning:** on an RTX 5090 the loop's dispatch beside the game's work lost the device at 100 to 154 s in every boot (DXGI_ERROR_DEVICE_HUNG, the ped skinning programs resident and not advancing); without it the same boots ran 660 s (issue #64). Leave it off unless you measure with it |
-| `--indirect-gather` | opt-in: an ExecuteIndirect without a count buffer (up to 64 records) whose records nothing earlier in its desktop list segment can have written gets slots in its list's gather buffer instead of a clamp pass in front of it; before the segment runs, a prelude list run on the same queue right before it copies and clamps all of them in passes of up to 26 records per source buffer, with `IndirectClamp`'s bounds and a budget of its own per segment. Work that may write memory (a dispatch, a copy, a memory write, a draw or ExecuteIndirect of a pipeline whose programs store, decoded from the FSSM files of `--shader-dir`; a pipeline not decoded counts as storing) marks the segment, and the first barrier or cache flush after it ends gathering there; a memory wait the list is not split at ends it at once. The first form ran the preludes on one queue of the loader's own between a signal and a wait of the game's queue, which tied every game queue's preludes in one line and lost the device. After victory-fork's gather (465b94f, facts only). The log's `[indirect gather]` line in each thread sample counts gathered and alone ExecuteIndirects and the prelude passes, the alone ones by why (`IndirectGatherMiss`: a barrier after a dispatch, an indirect dispatch, a draw of a storing or an undecoded pipeline, a copy or a memory write, the segment's first such work naming it; a memory wait; a count buffer; more than 64 records; not clampable; program not ready; no buffer), the barriers that ended gathering by kind (a transition into INDIRECT_ARGUMENT, a UAV barrier, other transitions, an enhanced barrier, a cache flush) and the pipelines whose work ended it most. Three narrower rules followed a boot where 1.29M of 1.75M ExecuteIndirects were clamped alone (464k after a memory write, 415k after a dispatch, 380k at a memory wait): a bottom-of-pipe write or CopyMemory of a known console range (up to 8 a segment) holds back only a later ExecuteIndirect whose arguments overlap it (`OverlapsMemoryWrite`; arguments at an unknown address overlap any), whatever barrier comes between; a Dispatch or indirect dispatch whose programs store to no buffer is no writer (image stores write desktop textures, which are committed or in texture-only heaps and share no memory with a buffer). A memory wait still ends gathering: letting one that joins the waits before its segment keep it (the prelude after their queue Wait) drew every lit building, window and road light as a mosaic of small triangles, since that Wait is released at every present and after its timeout, so the prelude read arguments not yet written. The earlier rules for writes and dispatches are the default again (lights were drawn as squares in some boots with the narrower ones); `--indirect-gather-relaxed` turns the narrower rules on, `--indirect-gather-strict` names the default. The thread-sample line counts the writes and dispatches gathering went past |
+| `--indirect-gather` | off: an ExecuteIndirect without a count buffer (up to 64 records) whose records nothing earlier in its desktop list segment can have written gets slots in its list's gather buffer instead of a clamp pass in front of it. Before the segment runs, a prelude list on the same queue copies and clamps all of them in passes of up to 26 records per source buffer, with `IndirectClamp`'s bounds and a budget of its own per segment. Work that may write memory (a dispatch, a copy, a memory write, a draw or ExecuteIndirect of a pipeline whose programs store; a pipeline not decoded counts as storing) marks the segment, and the first barrier or cache flush after it ends gathering there; a memory wait ends it at once. `--indirect-gather-relaxed` narrows what counts as a writer (a known-range write holds back only arguments that overlap it; a dispatch that stores to no buffer is no writer); `--indirect-gather-strict` names the default. The `[indirect gather]` sample line counts gathered and alone ExecuteIndirects, the alone ones by why (`IndirectGatherMiss`), and the barriers that ended gathering by kind. After victory-fork's gather (facts only) |
 | `--indirect-work-budget <n>` | the work items the clamped indirect records of one recording may ask for (a vertex instance 1, a compute group 64, a mesh group 128; default 134,217,728): a record that does not fit what is left runs empty. The clamp programs are compiled with it at their first use; `--snapshot-self-check` counts the records it runs empty |
-| `--indirect-batch` | on by default with `--indirect-gather` (and sets it); `--no-indirect-batch` turns it off: an ExecuteIndirect that is not gathered joins its list's open clamp batch instead of a clamp pass with three transitions of its own. The first one after a point where arguments may change opens the batch at its place: one pass over a job table in the user-data ring (255 records, 16 bytes each), then one barrier into the argument fetch; later ones add their records to the table while the list is recorded and execute from their slots in the batch's 8 KiB scratch piece. The batch ends at a barrier or cache flush after work that may write memory since the last barrier, at any memory wait and at a new segment or recording; a known-range memory write while it is open holds back only an ExecuteIndirect whose arguments may overlap it. A full table or piece, or an argument or count buffer that is none of the pass's four source buffers, opens a new batch at that ExecuteIndirect. Count buffers join (records past the count are zeroed); the 2^27 budget per recording is unchanged; reads past a source's size and slots past the scratch are skipped on the GPU, so a table the ring reused can never reach outside the buffers. After the 7900 XTX fork of VIctory (0375962, VICTORY_INDIRECT_BATCH, facts only: 2,355 clamps became 133 passes there). The thread-sample line `[indirect batch]` counts batched ExecuteIndirects, their records and the batch passes by why each opened (`IndirectBatchOpen`). On an RTX 4090 in the world it cut queue #1 by a fifth in two matched scenes (241.7 against 303.9 ms a frame), but both of that boot's screen captures showed a grid of half-tiles over the frame ([physical-memory.md](physical-memory.md#the-ceiling-twins-that-are-never-synced)). The grid was rectangle-list draws drawn as triangles: an ExecuteIndirect that joined a batch skipped the variant bind that only the clamp path did; every indirect draw now binds it (750k rectangle draws expanded, the grid gone). An ExecuteIndirect with a count buffer is clamped alone, as gathering never takes one (none in the world so far). With the skinned passes drawn (main of 28 Nov, RTX 4090): the spotlight cutscene took 126.5 ms of queue #1 a frame with the batch against 169.0 without; the screen captures show the same frames either way, faces lit only in rectangular tiles included (a lighting fault of its own). In `--gpu-timings` the body and vehicle draws then fall into the pass before them (no clamp dispatch splits it), so PS_DeferredPedTexturedNC is not named, though drawn |
+| `--indirect-batch` | on with `--indirect-gather` (and sets it); `--no-indirect-batch` turns it off. An ExecuteIndirect that is not gathered joins its list's open clamp batch instead of a clamp pass of its own: the first one after a point where arguments may change opens the batch (one pass over a job table of 255 records in the user-data ring, then one barrier into the argument fetch), and later ones add their records while the list is recorded and execute from their slots in the batch's 8 KiB scratch piece. The batch ends at a barrier or cache flush after work that may write memory, at any memory wait and at a new segment or recording; a full table or piece, or a buffer that is none of the pass's four source buffers, opens a new batch. Count buffers join (records past the count are zeroed); reads past a source's size and slots past the scratch are skipped on the GPU. The `[indirect batch]` sample line counts batched ExecuteIndirects, their records and the passes by why each opened (`IndirectBatchOpen`). After the 7900 XTX fork of VIctory (facts only) |
 | `--no-mirror-at-submission` | by default every draw, dispatch and ExecuteIndirect notes the records of its bind point's tables (as far as their binds and the programs' reach mirror them), and the queue mirrors them into the window again before it runs the recording: the game fills some tables after recording the work that reads them (records 5 to 41 of the pre-skinned meshlet culling's tables, 10 to 130 records a present), which the console GPU reads at execution. 3.6 million ranges over a boot of 1,638 presents took 0.5 s to mirror and 0.8 s to note. The option turns it off |
 | `--ring-pinning` | a test option. The desktop descriptors behind the game's CPU-only view heaps are handed out in turn from a ring of 65,536, which comes round about every 18 presents in the world; with the option one whose own record in a CPU-only heap still names it is passed over (59,565 runs of 5.7 million descriptors in one boot). Records carry their descriptor's generation in dword 5, and `--snapshot-self-check` counts table records of the named pipelines whose descriptor was handed out again (none for the ped pipelines) |
-| `--frame-rate <30|60|uncapped>` | (only our pacer: the title reads its own 30 fps setting, settings +0x210, at +0x1e0fc62, +0x224359a and in its timer floor +0x2241fdb, so below 33 ms a frame its timers may step 33 ms each: see VIctory-7900XTX's frame-rate patches) the frame events' interval (`FramePacer`): 30 keeps the game's own (33333 Âµs at 60 Hz, the console's), 60 caps it at one 60 Hz refresh, uncapped makes a 1 ms grid and presents without vertical sync. The game measures its frame time (*inferred*, [d3d12x-shim.md](#option-details)); physics and animation at 60 fps are not checked in the world yet |
+| `--frame-rate <30|60|uncapped>` | (only our pacer: the title reads its own 30 fps setting, settings +0x210, at +0x1e0fc62, +0x224359a and in its timer floor +0x2241fdb, so below 33 ms a frame its timers may step 33 ms each: see VIctory-7900XTX's frame-rate patches) the frame events' interval (`FramePacer`): 30 keeps the game's own (33333 µs at 60 Hz, the console's), 60 caps it at one 60 Hz refresh, uncapped makes a 1 ms grid and presents without vertical sync. The game measures its frame time (*inferred*, [d3d12x-shim.md](#option-details)); physics and animation at 60 fps are not checked in the world yet |
 | `--mirror-table-records full\|<n>` | records every descriptor-table bind mirrors into the window (default 64): the game copies descriptors into its tables itself, past what root signatures declare; `full` (1024, the game's whole table range) gives the lighting passes their inputs, but mesh programs then also read the real data they currently hang on |
 | `--serialize-queues` | a test: every submission on every queue first waits on the GPU for every other queue's submitted work, so the game's async compute runs as if on one queue; a picture fault that goes away is a cross-queue ordering fault. A memory wait whose writer the waiting queue submits later holds until its 5 s timeout |
 | `--release-waits` | the old behaviour: memory waits are released unmet by time and place (250 ms past a present, by the present throttle, before a CPU block on a queue, for the present recorder). By default a wait holds until its write lands, the shim's own blocks give way to it, and a release is an error logged with the lists ([d3d12x-shim.md](#option-details)) |

@@ -154,7 +154,7 @@ public sealed unsafe class D3D12XClampBarrierTests
     /// <summary>
     /// The clamps the game's ExecuteIndirects record with --clamp-enhanced-barriers --indirect-gather, on a direct and a
     /// compute list: a gathered record, two clamped alone, the work-shape copy. The runtime takes them at Close (it
-    /// refused VERTEX_SHADING on a compute list in #64 and boot w406, whose driver later faulted in a Dispatch).
+    /// refused VERTEX_SHADING on a compute list in #64 and one boot, whose driver later faulted in a Dispatch).
     /// </summary>
     [Theory]
     [InlineData(DirectType, false)]

@@ -54,7 +54,7 @@ public sealed class D3D12XPipelineJournalTests
     }
 
     /// <summary>
-    /// Boot w353's journal after a full disk: a graphics record without its shader count, whose first "length" read
+    /// One boot's journal after a full disk: a graphics record without its shader count, whose first "length" read
     /// back negative and ended every later boot at its start. It names nothing; the records around it stay.
     /// </summary>
     [Fact]

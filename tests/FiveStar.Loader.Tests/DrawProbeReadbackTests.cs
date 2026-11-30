@@ -72,7 +72,7 @@ public sealed unsafe class DrawProbeReadbackTests
     }
 
     /// <summary>
-    /// A probed record whose texture was released is skipped (w111: a barrier on a freed texture): a game resource after
+    /// A probed record whose texture was released is skipped (a barrier on a freed texture): a game resource after
     /// its last Release, a registry texture once the registry no longer holds it.
     /// </summary>
     [Fact]
@@ -117,7 +117,7 @@ public sealed unsafe class DrawProbeReadbackTests
         Assert.Equal("; stencil 2 values: 0x10 75.0%, 0x02 25.0%", DrawProbes.StencilSummary(texels, RowPitch, 4, 2, R8Uint));
         Assert.Equal(string.Empty, DrawProbes.StencilSummary(texels, RowPitch, 4, 2, 61));
 
-        // TL_PS's 0x6c0 record in w89 (a type dword of 1) names heap index 0x406a as the trace prints it; a T# names none.
+        // TL_PS's 0x6c0 record in one boot (a type dword of 1) names heap index 0x406a as the trace prints it; a T# names none.
         uint* stencil = stackalloc uint[] { 0x406a, 0, 0, 1, 0x406a, 0, 0, 0 };
         uint* image = stackalloc uint[] { 0x00168dc0, 0x000002b9, 0x01ff00ff, 0x90000000, 0, 0, 0, 0 };
         Assert.Equal(0x406au, TraceRecords.HeapIndex(stencil));

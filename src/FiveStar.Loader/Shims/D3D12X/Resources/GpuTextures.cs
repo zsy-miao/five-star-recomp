@@ -157,7 +157,7 @@ internal sealed unsafe class GpuTextures : IDisposable
         Shrink(device, address);
 
         // A view over an XMem reservation gets its texture even before the pages are mapped: the game streams them in
-        // later, and a null descriptor made now would stay null (w105/w108: hundreds of null views of 4x4 to 1024x1024
+        // later, and a null descriptor made now would stay null (hundreds of null views of 4x4 to 1024x1024
         // BC textures). Mapping the pages marks the texture written and the next submission fills it.
         long charge = 0;
 
@@ -211,7 +211,7 @@ internal sealed unsafe class GpuTextures : IDisposable
     /// A slot-70 view of the registered <paramref name="texture"/>: its memory may have new bytes the game wrote with the
     /// CPU (nothing tells us of those), so all its pages are checked, but by the refresh worker against the per-page
     /// hashes, before the next submission (which reads the view) and at most once a frame. A CPU-mapped texture is
-    /// checked every frame anyway. Before this each of w108's ~16k resolved views read and hashed the whole texture on
+    /// checked every frame anyway. Before this each of one boot's ~16k resolved views read and hashed the whole texture on
     /// the game's thread.
     /// </summary>
     public void RefreshForView(GpuTexture texture)
@@ -246,7 +246,7 @@ internal sealed unsafe class GpuTextures : IDisposable
 
     /// <summary>
     /// The bytes of textures made for views over reserved memory no page of which is mapped yet. Nothing releases such
-    /// a texture until another takes its range, and the game makes views over memory it never maps: w110 made 226,732 of
+    /// a texture until another takes its range, and the game makes views over memory it never maps: One boot made 226,732 of
     /// them and its private bytes passed the working-set guard (22 GB write-combined). Default 1 GiB; past it such a
     /// view is a null descriptor, as before f684f08. Textures over memory with a page mapped do not count.
     /// </summary>
@@ -282,7 +282,7 @@ internal sealed unsafe class GpuTextures : IDisposable
 
     /// <summary>
     /// <paramref name="texture"/> no longer counts against <see cref="UnmappedViewBudget"/>: a page under it was mapped,
-    /// or it is released. The budget used to count every texture so made for good (w111b made 134k and released 139k).
+    /// or it is released. The budget used to count every texture so made for good (one boot made 134k and released 139k).
     /// </summary>
     /// <summary>A texture is released: it no longer counts against the budget, and its views are forgotten.</summary>
     private void Released(GpuTexture texture)
@@ -459,7 +459,7 @@ internal sealed unsafe class GpuTextures : IDisposable
     /// <summary>
     /// A read-only texture its first refresh did not fill (its memory not mapped or not readable yet) is filled with zeros:
     /// a placed texture takes a range of a shared heap that an earlier texture used, and D3D12 does not clear it, so it
-    /// read the old texture's bytes. Since the heaps went back and were reused more (9480a6f), w120 drew full-screen
+    /// read the old texture's bytes. Since the heaps went back and were reused more (9480a6f), one boot drew full-screen
     /// green and red stripes behind the credits. A committed texture is zero already; the zeros cost one upload.
     /// </summary>
     private void ZeroIfUnfilled(nint device, GpuTexture texture)
@@ -554,7 +554,7 @@ internal sealed unsafe class GpuTextures : IDisposable
 
     /// <summary>
     /// A texture in an XMem reservation whose pages are not all mapped at its CPU address: filled from the pages mapped
-    /// anywhere (the CPU range or the GPU-only alias), zeros for the rest (<see cref="GameMemorySource.Gather"/>). w108's
+    /// anywhere (the CPU range or the GPU-only alias), zeros for the rest (<see cref="GameMemorySource.Gather"/>). One boot's
     /// streamed material textures were never readable as a whole (UploadUnreadable 32,415 after 28,366 refreshes):
     /// a streamed texture has its pages mapped as its mips arrive, and the whole-range read refused it every time.
     /// </summary>
@@ -653,7 +653,7 @@ internal sealed unsafe class GpuTextures : IDisposable
     /// Memory at console address <paramref name="address"/> changed behind the textures filled from it (a DirectStorage
     /// request, a page mapped under them): each is refreshed before the next submission (<see cref="RefreshWritten"/>).
     /// The game streams a texture's mips into memory after it made the texture and its views, so the fill those made
-    /// found the memory empty or unmapped, and nothing refreshed it again (w105: the material textures had no texels).
+    /// found the memory empty or unmapped, and nothing refreshed it again (the material textures had no texels).
     /// </summary>
     public void MarkWritten(ulong address, ulong bytes)
     {

@@ -74,7 +74,7 @@ public sealed class DispatchCaptureTests : IDisposable
         Assert.Equal(2, capture.Resources.Count(resource => resource.Output is not null));
     }
 
-    /// <summary>w161: a capture that threw inside the game's Dispatch made the guard drop every later dispatch.</summary>
+    /// <summary>A capture that threw inside the game's Dispatch made the guard drop every later dispatch.</summary>
     [Fact]
     public unsafe void A_capture_that_throws_turns_capture_off_and_never_reaches_the_dispatch()
     {

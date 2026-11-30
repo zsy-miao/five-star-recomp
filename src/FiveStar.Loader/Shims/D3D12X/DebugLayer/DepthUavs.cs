@@ -41,7 +41,7 @@ internal static unsafe class DepthUavs
     /// <summary>Whether a depth resource got a UAV: pipelines are then checked at first use.</summary>
     public static bool Any => _any;
 
-    /// <summary>Set with the first UAV noted: ConcurrentDictionary.IsEmpty takes all the dictionary's locks, and every draw asks (w110: 5% of the render threads' managed time in Monitor.Enter).</summary>
+    /// <summary>Set with the first UAV noted: ConcurrentDictionary.IsEmpty takes all the dictionary's locks, and every draw asks (5% of the render threads' managed time in Monitor.Enter).</summary>
     private static volatile bool _any;
 
     /// <summary>A UAV of a depth texture (<paramref name="what"/>) went to heap index <paramref name="index"/>; logs the resource once.</summary>

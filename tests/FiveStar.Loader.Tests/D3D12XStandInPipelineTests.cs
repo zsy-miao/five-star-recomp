@@ -41,7 +41,7 @@ public sealed unsafe class D3D12XStandInPipelineTests
     public void A_creation_that_fails_within_the_budget_hands_out_a_stand_in_that_never_builds()
     {
         // A held graphics pair (--skip-pipelines TransformSkinD) on a warm cache: its build fails at once; the game got
-        // 0x80004005 and its loading stalled (w69). It gets a stand-in and S_OK.
+        // 0x80004005 and its loading stalled. It gets a stand-in and S_OK.
         const string Held = "sgd1_0736b791_t32_PS_DeferredTextured_1778b45a_Wrapped.trim2 + sgd1_01cb042f_t41_MSR_VS_TransformSkinD_1778b45a_Wrapped.link-314dd11550b9";
         var standIns = StandIns(TimeSpan.FromMinutes(1));
         nint result = 0;
@@ -176,7 +176,7 @@ public sealed unsafe class D3D12XStandInPipelineTests
     }
 
     /// <summary>
-    /// A built pipeline no list has set for a while is given up for the driver's shader memory (boots w186 to w222 lost
+    /// A built pipeline no list has set for a while is given up for the driver's shader memory (several boots lost
     /// the device with its tables full): its stand-in is pending again, and its next use builds it again.
     /// </summary>
     [Fact]
@@ -288,7 +288,7 @@ public sealed unsafe class D3D12XStandInPipelineTests
     }
 
     /// <summary>
-    /// The UI target's clear pair of boot w115: its programs come from the workers after the small budget, the only build
+    /// The UI target's clear pair of one boot: its programs come from the workers after the small budget, the only build
     /// thread is busy with a G-buffer pipeline, and still its first use gets the pipeline rather than a skipped clear.
     /// </summary>
     [Fact]
@@ -317,7 +317,7 @@ public sealed unsafe class D3D12XStandInPipelineTests
     }
 
     /// <summary>
-    /// A lighting pipeline (boot w120 washed out with the main cascade shadow draw a stand-in) is waited for at its first
+    /// A lighting pipeline (one boot washed out with the main cascade shadow draw a stand-in) is waited for at its first
     /// use like --wait-pipelines (up to 60 s), here a build that ends 100 ms in; with --no-lighting-waits it is skipped as before.
     /// </summary>
     [Fact]
@@ -355,7 +355,7 @@ public sealed unsafe class D3D12XStandInPipelineTests
 
     /// <summary>
     /// Every cascade shadow caster waits as the main cascade draw does: the ped casters (PedTransformPreSkinD) were
-    /// stand-ins at their first use around present 1065 in w459; a G-buffer draw does not wait.
+    /// stand-ins at their first use around present 1065 in one boot; a G-buffer draw does not wait.
     /// </summary>
     [Fact]
     public void Every_cascade_shadow_caster_is_a_lighting_pipeline()
@@ -371,7 +371,7 @@ public sealed unsafe class D3D12XStandInPipelineTests
     }
 
     /// <summary>
-    /// A bake or a runtime BC compression runs once (w454: a decoration bake first used unbuilt; w452: 10 BC7
+    /// A bake or a runtime BC compression runs once (a decoration bake first used unbuilt; 10 BC7
     /// compressions skipped), so its first use waits even with --no-lighting-waits; a G-buffer draw does not.
     /// </summary>
     [Fact]

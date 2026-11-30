@@ -32,7 +32,7 @@ internal sealed unsafe class PipelineFactory
     /// <summary>
     /// A graphics pipeline whose programs are this small (full-screen clears and blits, the Scaleform UI shaders) gets
     /// the same first-use build: a skipped VS_Clear + PS_Clear draw left the UI target uncleared, and its frames piled up
-    /// (two credit cards overlaid in boot w115, made while 2,620 builds were queued ahead of it).
+    /// (two credit cards overlaid in one boot, made while 2,620 builds were queued ahead of it).
     /// </summary>
     public const int SmallGraphicsShaderBytes = 32 << 10;
 
@@ -141,7 +141,7 @@ internal sealed unsafe class PipelineFactory
         // A held pair (--skip-pipelines; ray tracing without --raytracing) by the names of all its programs, made or not:
         // its stand-in never builds, and neither its programs nor its linked producer are made. Named by the programs it
         // lacked only, the skipped foliage pairs had their producers linked in the compile host, where a game thread's
-        // request then waited (boots w69c and w69d).
+        // request then waited (several boots).
         string all = ProgramNames(description.Shaders);
 
         if (SkippedPipelines.Skips(all))
@@ -303,7 +303,7 @@ internal sealed unsafe class PipelineFactory
 
     /// <summary>
     /// How a small or essential pair (<see cref="EssentialPipelines"/>) makes its lacking programs on the thread of its
-    /// first use rather than in the workers' queue, which kept the UI's blits and Scaleform programs skipped in boot w115
+    /// first use rather than in the workers' queue, which kept the UI's blits and Scaleform programs skipped in one boot
     /// (programs ready after 58 s on average); null for any other pair.
     /// </summary>
     private static Func<bool>? ProgramsNow(GraphicsPipelineDescription description, string names, List<IReadOnlyList<string>> lacking, OnDemandPrograms onDemand)
@@ -444,7 +444,7 @@ internal sealed unsafe class PipelineFactory
 
         // While the game loads, a cached pipeline is loaded on a build thread behind a stand-in, not here: the driver may
         // recompile it on load (seconds each), and the game waits for all its startup creations, at most 8 at a time
-        // (boots w141-w148 stood minutes before the start screen, NVIDIA's compiler busy under the cache loads).
+        // (several boots stood minutes before the start screen, NVIDIA's compiler busy under the cache loads).
         bool loadHere = !CompileBudget.LoadWindow();
 
         if (loadHere && Cache is not null && !HResult.Failed(Cache.Load(stream, iid, result)))
@@ -461,9 +461,9 @@ internal sealed unsafe class PipelineFactory
 
         var heavy = stream.ShaderBytes >= HeavyShaderBytes;
         // Build loads a cached pipeline itself, under the compile budget: the driver's recompiles on load take its memory
-        // too (w149, which loaded them without it, reached 35 GB private in 90 s).
+        // too (one boot, which loaded them without it, reached 35 GB private in 90 s).
         // A cached one is a load, not a build of ours: urgent, so the load window's hold on heavy compiles does not keep
-        // it back (w150 waited 20 s at first use for cached pipelines held until the window closed).
+        // it back (one boot waited 20 s at first use for cached pipelines held until the window closed).
         bool cached = !loadHere && Cache is not null && Cache.Contains(stream.Key);
         Func<PipelineResult> make = cached ? () => Urgently(() => Build(stream, wanted, names)) : () => Build(stream, wanted, names);
 
@@ -691,7 +691,7 @@ internal sealed unsafe class PipelineFactory
     /// A built graphics pipeline's rectangle-list variants and its class-test bounds (<see cref="ClassDepthBounds"/>),
     /// whether it was built at once, loaded from the cache or built later. Unmarked, a pipeline built at once kept
     /// GREATER_EQUAL without the bounds floor and passed every lower class: the additive SSS resolve lit whole 128-pixel
-    /// tiles of class-0 walls (w385, w421).
+    /// tiles of class-0 walls.
     /// </summary>
     private void NoteBuilt(nint pipeline, PipelineRecipe recipe)
     {
@@ -740,7 +740,7 @@ internal sealed unsafe class PipelineFactory
     public PipelineResult Build(DesktopStream stream, Guid iid, string what)
     {
         // Before the compile budget and the driver, on a build thread (reading the console code of an unmarked program
-        // there, never on a game thread: boots w66d to w69 read them on the game's creating threads and its loading
+        // there, never on a game thread: several boots read them on the game's creating threads and its loading
         // stopped): a held ray-tracing pipeline takes no compile slot.
         if (SkippedPipelines.Skips(what) || RayTracingPrograms.Skips(what, RayTracingPrograms.Folder, scan: true))
         {

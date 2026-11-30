@@ -96,7 +96,7 @@ public sealed class ShaderReplayTests : IDisposable
     }
 
     /// <summary>
-    /// w162's captures held a BC7_UNORM_SRGB SRV over a BC5_UNORM texture: creating it removed the RTX 4090 device
+    /// one boot's captures held a BC7_UNORM_SRGB SRV over a BC5_UNORM texture: creating it removed the RTX 4090 device
     /// (DXGI_ERROR_INVALID_CALL, no debug message), so the replay writes a null view for a view that does not fit.
     /// </summary>
     [Fact]

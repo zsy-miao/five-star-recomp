@@ -25,7 +25,7 @@ namespace FiveStar.Loader.Shims.D3D12X.DebugLayer;
 /// sample line, the 10 largest per queue and the queue's busy time. One query pair per pass, not per draw. Each
 /// recording's span is also placed on the CPU clock (the queue's clock calibration), so the report adds how long any
 /// queue had work in the time all queues' work spanned, and how long none had: what the per-queue sums cannot tell
-/// when queues overlap or wait for each other (w95a: queue #1 busy 247-562 ms of 700-1600 ms frames).
+/// when queues overlap or wait for each other (queue #1 busy 247-562 ms of 700-1600 ms frames).
 /// </summary>
 internal static unsafe class GpuTimings
 {
@@ -260,7 +260,7 @@ internal static unsafe class GpuTimings
     /// <c>ListSplits.Split</c>, before the segment <paramref name="desktop"/> of <paramref name="list"/> closes at a
     /// memory wait: the current pass ends there and a "(memory wait)" pass begins, which the next work ends. The queue
     /// waits between the segments, so that time is the wait's (and the barriers around it), not the last timed pass's:
-    /// with the scattering passes skipped, a screen-probe pass took a wait's 250 ms or more this way (w81, w84). Nothing
+    /// with the scattering passes skipped, a screen-probe pass took a wait's 250 ms or more this way. Nothing
     /// when no pass began yet in this recording.
     /// </summary>
     [HotPath]

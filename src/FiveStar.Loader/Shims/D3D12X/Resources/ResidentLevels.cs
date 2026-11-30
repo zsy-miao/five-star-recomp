@@ -8,7 +8,7 @@ namespace FiveStar.Loader.Shims.D3D12X.Resources;
 /// <summary>
 /// The levels a slot-70 Texture2D view reads. The game keeps only a streamed texture's small levels, which come first in
 /// memory, and packs the next texture where the large ones would be; its view names the whole texture and skips those
-/// with MostDetailedMip or ResourceMinLODClamp (an integer, set at 0x14501f530). In w179 1024x1024 textures of 0xab000
+/// with MostDetailedMip or ResourceMinLODClamp (an integer, set at 0x14501f530). In one boot 1024x1024 textures of 0xab000
 /// bytes stood 0x4000 apart: each one made from its whole desc retired its neighbours, whose views went null (65,672
 /// released textures with views held), and the G-buffer's albedo read 0. Such a view reads a texture of its levels
 /// only, whose bytes are the same ones at the same address.

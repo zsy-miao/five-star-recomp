@@ -40,7 +40,7 @@ public sealed class CompileBudgetTests
         Assert.Equal(8 * Gigabyte, growing);
         Assert.False(CompileBudget.Room(mesh, 21UL * Gigabyte, 100UL * Gigabyte, 8 * Gigabyte, growing));
 
-        // Boot w21 at 121 s: 12.7 GB free, one heavy compile running (7 GB estimate). A 1 MB compile (2.75 GB) waits
+        // One boot at 121 s: 12.7 GB free, one heavy compile running (7 GB estimate). A 1 MB compile (2.75 GB) waits
         // unless urgent, which needs only the 4 GB floor and its own estimate.
         long resolve = CompileBudget.Estimate(1L << 20, Linear);
         Assert.False(CompileBudget.Room(resolve, 12_700UL << 20, 100UL * Gigabyte, 7 * Gigabyte, reserve));
@@ -142,7 +142,7 @@ public sealed class CompileBudgetTests
     [Fact]
     public void No_compile_starts_past_the_system_commit_left_less_8_GB()
     {
-        // Boot w35 at 558 s: 77.4 of 79.4 GB committed (2 GB left), 30 GB of RAM free: a 1 MB compile must not start.
+        // One boot at 558 s: 77.4 of 79.4 GB committed (2 GB left), 30 GB of RAM free: a 1 MB compile must not start.
         long resolve = CompileBudget.Estimate(1L << 20, Linear);
         long reserve = CompileBudget.PhysicalReserve(0);
         Assert.False(CompileBudget.Room(resolve, 30UL * Gigabyte, 2UL * Gigabyte, 0, reserve));
@@ -202,7 +202,7 @@ public sealed class CompileBudgetTests
     [Fact]
     public void Compiles_of_1_MB_or_more_leave_one_slot_to_smaller_ones()
     {
-        // Boot w115 with --max-driver-compiles 2: one mesh compile runs, a second waits, a 400 KB one takes the last slot.
+        // One boot with --max-driver-compiles 2: one mesh compile runs, a second waits, a 400 KB one takes the last slot.
         Assert.False(CompileBudget.SlotFor(big: true, runningBig: 1, maxCompiles: 2));
         Assert.True(CompileBudget.SlotFor(big: false, runningBig: 1, maxCompiles: 2));
         Assert.True(CompileBudget.SlotFor(big: true, runningBig: 0, maxCompiles: 2));

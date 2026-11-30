@@ -185,7 +185,7 @@ public sealed class GpuTextureRegistryRunTests
         registry.Register(unmapped);
         registry.Register(beforeUnmapped);
 
-        // w165: a streamed BC texture 0x40000 bytes before a 960x544 chroma plane retired it, and its views went null.
+        // A streamed BC texture 0x40000 bytes before a 960x544 chroma plane retired it, and its views went null.
         Assert.Same(plane, registry.Find(0x300000));
         Assert.Same(beforeUnmapped, registry.Find(0x500000));
 

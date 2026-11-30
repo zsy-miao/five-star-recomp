@@ -37,7 +37,7 @@ public sealed class SkippedPipelinesTests
         Assert.Null(SkippedPipelines.SuperstepText("sgd1_04a7a7b5_t41_MS_VS_TransformD_c5fd36bb_Wrapped", texts));
         Assert.Null(SkippedPipelines.SuperstepText(program, SkippedPipelines.Parse("@superstep,LinearDepthSkin")));
 
-        // The producer holds the mesh program's superstep form (the profile ShaderStages names, the variant's source), not its native one (w404 held none with "ms_").
+        // The producer holds the mesh program's superstep form (the profile ShaderStages names, the variant's source), not its native one (one boot held none with "ms_").
         var mesh = FiveStar.Shaders.Translation.ShaderStages.ProfileName(FiveStar.Shaders.Translation.ShaderStage.Mesh);
         Assert.NotNull(ProgramProducer.Held(program, mesh, program + FiveStar.Shaders.Compilation.CorpusTranslator.GroupWaveSuffix, texts));
         Assert.Null(ProgramProducer.Held(program, mesh, program + ".hlsl", texts));

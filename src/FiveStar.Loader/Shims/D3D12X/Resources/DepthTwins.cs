@@ -294,7 +294,7 @@ internal static unsafe class DepthTwins
             }
 
             // Only the records naming a watched index: the window itself is write-combined, and reading every record
-            // a pipeline reaches took half of each recording thread (w110).
+            // a pipeline reaches took half of each recording thread.
             uint first = userData[entry.Sgpr] / DescriptorWindow.ViewRecordBytes;
             uint end = WindowRecordIndices.End(first, entry.Records, uint.MaxValue);
 

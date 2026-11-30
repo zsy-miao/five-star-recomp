@@ -10,7 +10,7 @@ namespace FiveStar.Loader.Shims.D3D12X.Resources;
 /// <c>--frame-log</c>: where the texture refresh's time goes between two frame lines, on whichever thread ran it (the
 /// refresh worker's, or a submission's with <c>--texture-refresh-wait</c>): reading and hashing memory, detiling and
 /// submitting uploads, and a submission's wait for refreshes; with the textures refreshed (written, watched) and the
-/// bytes read and uploaded. w113's frame line had the refresh at 59-124 ms of the submit path with no split of it.
+/// bytes read and uploaded. one boot's frame line had the refresh at 59-124 ms of the submit path with no split of it.
 /// </summary>
 internal static class TextureRefreshStats
 {

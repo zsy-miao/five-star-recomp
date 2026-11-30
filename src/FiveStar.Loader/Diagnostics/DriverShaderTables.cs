@@ -10,7 +10,7 @@ namespace FiveStar.Loader.Diagnostics;
 /// <summary>
 /// <c>--d3dkmt-watch</c>, NVIDIA's user-mode driver 32.0.16.2124 only: the two tables of 256-byte entries the driver
 /// grows before a submission (its own report of them reads "Current Size, Max Size, Optional Shader Total, Optional
-/// Shader Limit"). w221's removal started in that growth: the resize returned E_INVALIDARG inside
+/// Shader Limit"). one boot's removal started in that growth: the resize returned E_INVALIDARG inside
 /// ExecuteCommandLists, and the driver gave the device up. The tables are found from the desktop device (a driver
 /// object with the known vtable, then its table holder) and read with ReadProcessMemory, so a driver of another
 /// layout reads as not found instead of faulting. Logged when they change, at most every

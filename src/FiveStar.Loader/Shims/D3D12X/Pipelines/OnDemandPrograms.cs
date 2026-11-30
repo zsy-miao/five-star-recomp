@@ -302,7 +302,7 @@ internal sealed class OnDemandPrograms : IProgramLibrary
 
             // On a game thread (a small program made at its first use), never through the compile host: its requests
             // wait behind the host's other work up to two minutes, and the game's main thread waited there while the host
-            // linked a foliage producer (boots w69c and w69d stayed on the black loading screen with a warm cache).
+            // linked a foliage producer (several boots stayed on the black loading screen with a warm cache).
             var hosted = inline || decides ? HostedMake.Here : _producer.MakeInHost(job.Name);
 
             if (hosted.Hosted && hosted.Dxc is null)

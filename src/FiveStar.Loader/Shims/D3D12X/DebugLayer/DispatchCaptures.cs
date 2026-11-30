@@ -194,7 +194,7 @@ internal static unsafe class DispatchCaptures
 
     /// <summary>
     /// A capture threw: logged once and every capture is turned off, so the game's Dispatch and ExecuteIndirect go on
-    /// as without <c>--capture-dispatch</c> (an exception there made the guard drop every later dispatch, w161).
+    /// as without <c>--capture-dispatch</c> (an exception there made the guard drop every later dispatch).
     /// </summary>
     private static void Fail(XboxObject* list, Exception exception)
     {

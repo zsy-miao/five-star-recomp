@@ -13,7 +13,7 @@ using Xunit;
 namespace FiveStar.Loader.Tests;
 
 /// <summary>
-/// --d3d12-breadcrumbs keeps every operation of a long list (w79's lists stopped at operations 520 to 3229, named "?"
+/// --d3d12-breadcrumbs keeps every operation of a long list (one boot's lists stopped at operations 520 to 3229, named "?"
 /// past the 512 kept), each with its pipeline, counts and root tables.
 /// </summary>
 public sealed unsafe class GpuBreadcrumbsTests

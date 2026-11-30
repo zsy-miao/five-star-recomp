@@ -16,7 +16,7 @@ namespace FiveStar.Loader.Shims.D3D12X.Resources;
 /// it had submitted when the texture was retired (its shim fences, <see cref="QueueProgress"/>), so no list that could
 /// sample it is still on the GPU; the presents give the game time to rewrite its descriptors for the new contents.
 /// Descriptors still holding its views then are written again (<see cref="Unviewing"/>), and it is released only once
-/// the queues complete what they submitted after that. The grace was 120 and 600 presents, without the fences: boot w36 held 4,905 retired textures, their video memory
+/// the queues complete what they submitted after that. The grace was 120 and 600 presents, without the fences: one boot held 4,905 retired textures, their video memory
 /// charged to commit, when commit reached its limit. Before that every streamed-out texture stayed alive: a cutscene's
 /// streaming grew the process by about 3 GB a minute once video memory spilled into system memory.
 /// </summary>
@@ -172,7 +172,7 @@ internal sealed class GpuTextureRegistry : IDisposable
     internal bool Retires(GpuTexture texture, GpuTexture older)
     {
         // Its descriptors still hold views and the new texture starts elsewhere: the game has not given it up, and the
-        // new one's range claims levels that are not in memory (w186: 107,000 small textures so retired, their views nulled).
+        // new one's range claims levels that are not in memory (107,000 small textures so retired, their views nulled).
         if (!texture.GpuWritten && !older.GpuWritten && texture.Address != older.Address && Held?.Invoke(older) == true)
         {
             return false;
@@ -184,7 +184,7 @@ internal sealed class GpuTextureRegistry : IDisposable
     /// <summary>
     /// Whether <paramref name="texture"/> reaches <paramref name="older"/>, a texture the CPU maps (a video plane), only
     /// with its end: a streamed texture placed just before it, whose large levels are not there (the small ones come
-    /// first). It does not retire it. In w165 such textures retired playing Bink planes (a 960x544 chroma plane by a
+    /// first). It does not retire it. In one boot such textures retired playing Bink planes (a 960x544 chroma plane by a
     /// 1024x1024 BC texture 0x40000 bytes before it, whose 0xab000 bytes reach 0x6b000 into it); since the release
     /// rewrites the views (1007c713) the plane's views went null, and its video drew with U = V = 0: green.
     /// </summary>
@@ -286,7 +286,7 @@ internal sealed class GpuTextureRegistry : IDisposable
     /// With <see cref="RetireUnreferenced"/> and <see cref="Referenced"/>, under the lock: retires the textures over memory
     /// unmapped for <see cref="UnreferencedUnmappedFrames"/> presents that no view record has named for
     /// <see cref="UnreferencedFrames"/> presents (a program cannot read them; their views are nulled first, by
-    /// <see cref="Retiring"/>). w111b held 5,985 such textures, 3.7 GB.
+    /// <see cref="Retiring"/>). One boot held 5,985 such textures, 3.7 GB.
     /// </summary>
     private void RetireUnreferencedTextures(long frame, Func<GpuTexture, bool> referenced, List<GpuTexture> retiring)
     {
@@ -399,7 +399,7 @@ internal sealed class GpuTextureRegistry : IDisposable
         {
             _frame = frame;
 
-            // Past KeptAliasBytes the oldest kept textures, of any range, age too (w111b kept 2,691, never released), but
+            // Past KeptAliasBytes the oldest kept textures, of any range, age too (one boot kept 2,691, never released), but
             // only those no view record names: a descriptor the game still holds keeps its texture, as before the cap (one
             // released while named gave its heap range to a new texture, whose bytes the old view then read).
             if (_aliasBytes > KeptAliasBytes)
@@ -503,7 +503,7 @@ internal sealed class GpuTextureRegistry : IDisposable
         {
             releasing?.Invoke(texture);
 
-            // Views of it name a released texture from now on: a capture must not touch it (w161 read a freed one).
+            // Views of it name a released texture from now on: a capture must not touch it (one boot read a freed one).
             DebugLayer.ViewLiveness.Released(texture.Desktop);
             ComObject.Release(texture.Desktop);
             Interlocked.Increment(ref _released);
@@ -587,7 +587,7 @@ internal sealed class GpuTextureRegistry : IDisposable
     /// <summary>
     /// Every texture whose grace ended by <paramref name="lastFrame"/> and that has not yet taken the queues' submitted work
     /// takes it now, all of them the same values. Only the head used to take it, when it came to the front, so behind a
-    /// GPU that ran L behind the submissions one texture was released per L: w128's releases stood still for 100 presents
+    /// GPU that ran L behind the submissions one texture was released per L: one boot's releases stood still for 100 presents
     /// at a time (35,000 retired textures, 31.9 GB of placed heaps) and came all at once when the GPU caught up.
     /// </summary>
     private void Rearm(Queue<RetiredTexture> queue, long lastFrame)

@@ -9,7 +9,7 @@ namespace FiveStar.Loader.Tests;
 
 /// <summary>
 /// A game view whose dimension does not fit its resource (the scattering distance volume: 3D image instructions on a
-/// 2304x576 2D texture, all zero in w82) is named in a warning with the resource and the view desc.
+/// 2304x576 2D texture, all zero in one boot) is named in a warning with the resource and the view desc.
 /// </summary>
 public sealed unsafe class ViewDimensionsTests
 {

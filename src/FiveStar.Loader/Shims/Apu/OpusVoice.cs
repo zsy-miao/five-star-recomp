@@ -10,7 +10,7 @@ namespace FiveStar.Loader.Shims.Apu;
 /// decoder from its first packet to a reset; the decoder is made at the first decode, when the channel count is known.
 /// Concentus's factory takes the native libopus beside the loader (package Concentus.Native.NetCore, <c>opus.dll</c>)
 /// when it loads, else its C# port, which allocates its working arrays on every packet: about 200 MB of int arrays in
-/// 20 s of w126's world (12% of the game threads' allocations), each collected by the GC.
+/// 20 s of one boot's world (12% of the game threads' allocations), each collected by the GC.
 /// </summary>
 internal sealed class OpusVoice
 {

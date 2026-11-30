@@ -137,7 +137,7 @@ internal sealed class PipelineJournal : IDisposable
 
     /// <summary>
     /// Writes one record (its length, then its bytes) at the end of <paramref name="file"/> in a single write. When the
-    /// write fails (a full disk: boot w353, whose half-written record then crashed every later boot at its start) the
+    /// write fails (a full disk: one boot, whose half-written record then crashed every later boot at its start) the
     /// file is cut back to where the record started, so the next record starts on a record boundary. Whether it was
     /// written; <paramref name="intact"/> is false when it was not and the file could not be cut back either.
     /// </summary>

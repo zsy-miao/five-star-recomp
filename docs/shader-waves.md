@@ -249,3 +249,27 @@ What cannot be emulated:
   never checked. Refusing every barrier under a branch leaves no program fast (0 of a 127-program sample), so a fix
   needs the exact facts beside the fast ones.
 - Mesh lane numbers assume `SV_GroupIndex` fills hardware lanes in order. Drivers do this; D3D12 does not promise it.
+
+## Fewer rounds
+
+In the superstep form every wave operation is a stop: a group barrier and a run of the dispatch switch. A program's
+cost is its stops times its rounds, so the translator removes stops, and where it can, the need for the form.
+
+| Pass | What it does | Effect measured |
+|---|---|---|
+| `DeadWaveOperations` | drops wave operations whose result nothing reads (a ballot into an SGPR half or an SCC write that is dead after it, by liveness over the block graph; a mesh yield keeps every register, so liveness crosses it) | stops of the 8,765 mesh programs: 1,340,858 to 406,824 |
+| `BallotBits` | a lane's own bit of a ballot is read from the mask it came from, while neither is written | `CS_PedStandardSkinning`: 57 ballots to 20 |
+| `SuperstepSplitter` | one round serves every ballot, `vw_any` and `vw_count` of the mask the last round took, and up to four readfirstlanes of one mask in a row | stops: 406,824 to 299,243; no program above 300 |
+| `UniformWaveOperations` | a wave operation whose result every lane of the console wave already holds takes no round: `readfirstlane(x)` of a uniform value is `x`, `vw_any(m)` of a uniform mask is `m`; a branch on "any active lane" whose path changes nothing when no lane is active is always entered (never a loop's exit test or a path holding a loop) | superstep forms in every 4th mesh program: 23,912 stops to 11,663 |
+| `FirstLaneExchange` | a two-phase mesh program held back by a `v_readfirstlane` under a full EXEC deposits console lane 0's value in groupshared memory, yields to the group's barrier and reads it on every thread | in every 4th mesh program 255 of 625 with a floor of 64 drop to 4, for two or three barriers |
+| `WaterfallLoops` | a descriptor walked by readfirstlane, compare, run the matching lanes runs its body once with each lane's own value | 55 more programs drop to 4 |
+| `AnyLaneExchange` | a branch on "any lane" of a mask becomes a groupshared maximum of every thread's bit, a yield, and a branch on the console wave's result | 278 more programs drop to 4 (9 to 42 sites each) |
+
+An exchange is kept only when the window analysis then passes, and its result is the console's, so no runtime check
+or second body is needed. No exchange may lie in a region windows decide for themselves or after one that holds a
+yield (`WindowAnalysis.Divergent`, `FirstLaneExchange.Converged`). A program that would need more than 48 any-lane
+exchanges keeps its whole-wave form: the driver's compile of such a pipeline took minutes and many gigabytes.
+
+The same value rewrite runs on the superstep form of compute programs and, for the values only, on the native mesh
+form. Left with a floor of 64 after all of it: branches on a VCC held as an integer (461 programs), on
+`!vw_any(active)` (251), first-lane effects (237), masks whose lanes are not the console's (135) and SCC (22).

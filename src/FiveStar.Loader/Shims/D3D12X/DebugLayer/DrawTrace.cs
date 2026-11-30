@@ -794,7 +794,7 @@ internal sealed unsafe class DrawTrace
 
         Write(text);
 
-        // Reading a traced ExecuteIndirect's targets back inside the list hung the GPU on a mesh pass (w513, the
+        // Reading a traced ExecuteIndirect's targets back inside the list hung the GPU on a mesh pass (the
         // terrain's PS_TexturedDeferred): the readback, its query and the record probes come with --d3d12-probe-traced only.
         if (!ProbeTraced)
         {

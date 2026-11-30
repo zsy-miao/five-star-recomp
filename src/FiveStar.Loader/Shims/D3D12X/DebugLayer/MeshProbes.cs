@@ -125,7 +125,7 @@ internal static unsafe class MeshProbes
 
     private static bool Matches(string name)
     {
-        if (!Filter!.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Any(text => name.Contains(text, StringComparison.OrdinalIgnoreCase)))
+        if (!NanScan.Matches(name, Filter!))
         {
             return false;
         }

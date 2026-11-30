@@ -7,7 +7,7 @@ namespace FiveStar.Loader.Shims.D3D12X.Pipelines;
 
 /// <summary>
 /// A program's DXIL in native memory (<see cref="NativeMemory"/>), not the managed heap. The libraries held about 475
-/// MB of it as byte arrays (w85d), all on the large object heap, which the GC compacts under ConserveMemory with every
+/// MB of it as byte arrays, all on the large object heap, which the GC compacts under ConserveMemory with every
 /// managed thread stopped; a pipeline stream also copied each program into native memory again for every creation.
 /// The bytes live as long as this object is reachable: a library that drops a program, a pipeline recipe and a stream
 /// each hold the object, and the finalizer frees the bytes once none does. The GC is told of the native bytes

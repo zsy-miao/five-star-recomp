@@ -91,7 +91,7 @@ internal static unsafe class NativeStack
 
             // Only the innermost frame may be a leaf; past it, a frame without unwind data ends the walk, as does a
             // stack pointer that cannot be read (a fault report must not fault).
-            if ((function == 0 && i > 0) || !IsReadable(rsp))
+            if ((function == 0 && i > 0) || !GameHangWatch.IsReadable(rsp))
             {
                 break;
             }
@@ -136,20 +136,6 @@ internal static unsafe class NativeStack
         }
 
         return where;
-    }
-
-    private static bool IsReadable(ulong address)
-    {
-        MemoryBasicInformation info;
-
-        if (address == 0 || Kernel32.VirtualQueryEx(Kernel32.GetCurrentProcess(), (nint)address, &info, (nuint)sizeof(MemoryBasicInformation)) == 0)
-        {
-            return false;
-        }
-
-        bool blocked = (info.Protect & (Win32Constants.PageNoAccess | Win32Constants.PageGuard)) != 0;
-
-        return info.State == Win32Constants.MemCommit && !blocked;
     }
 
     private static void Unwind(byte* context, ulong pc, ulong imageBase, nint function)

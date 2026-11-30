@@ -25,7 +25,7 @@ internal static unsafe class GpuBreadcrumbs
     /// <summary>Recordings followed at once, a ring; each takes one dword. A power of two that divides 2^16.</summary>
     private const int Recordings = 1 << 13;
 
-    /// <summary>Operations kept per recording: chunks of <see cref="ChunkOperations"/>, made as a recording reaches them (w79's lists stopped at operations 520 to 3229, past the 512 kept before).</summary>
+    /// <summary>Operations kept per recording: chunks of <see cref="ChunkOperations"/>, made as a recording reaches them (one boot's lists stopped at operations 520 to 3229, past the 512 kept before).</summary>
     private const int ChunkOperations = 512;
     private const int MaxChunks = 128;
     private const int KeptOperations = ChunkOperations * MaxChunks;

@@ -278,7 +278,7 @@ internal static unsafe class DepthTwinCopy
     /// After a copy: the depth goes through COPY_SOURCE before it returns to <paramref name="state"/>. The transition
     /// out of DEPTH_WRITE makes the driver decompress the depth and rebuild what its depth test reads besides the texels:
     /// without it, the tiled lighting's draws tested their class against the depth from before the copy, though a
-    /// readback (which makes the same transition) showed the copied values (w233: its class-0 draw shaded 132,352 of
+    /// readback (which makes the same transition) showed the copied values (its class-0 draw shaded 132,352 of
     /// the 367,071 pixels whose depth read 0.0, with the depth-bounds class test as with EQUAL).
     /// </summary>
     private static void Settle(nint list, nint depth, int state)

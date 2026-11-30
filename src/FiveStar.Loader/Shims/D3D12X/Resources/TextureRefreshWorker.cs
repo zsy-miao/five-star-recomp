@@ -13,7 +13,7 @@ namespace FiveStar.Loader.Shims.D3D12X.Resources;
 /// against <see cref="GpuTexture.PageHashes"/>; only the subresources (mips, slices) a changed page lies in are
 /// detiled and uploaded, read whole from memory. A background thread takes the textures as they are marked; a
 /// submission (<see cref="Settle"/>) takes the ones left and waits for those in progress, so every texture marked
-/// before a submission is current for it. w109's whole-texture refresh on the submitting thread cost 19 ms a frame.
+/// before a submission is current for it. one boot's whole-texture refresh on the submitting thread cost 19 ms a frame.
 /// </summary>
 internal sealed unsafe class TextureRefreshWorker : IDisposable
 {
@@ -109,7 +109,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
     /// <c>--texture-refresh-wait</c>: a submission refreshes what is queued and waits for refreshes in progress, so a
     /// texture written before it is current for it. Off by default: the refresh worker's threads take the queue and a
     /// streamed mip, a CPU write or a video frame reaches the GPU at most a frame later, off the submitting threads
-    /// (w113: 59 to 124 ms of the submit path a frame went to the refresh).
+    /// (59 to 124 ms of the submit path a frame went to the refresh).
     /// </summary>
     public static bool WaitAtSubmit { get; set; }
 
@@ -224,7 +224,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
 
     /// <summary>
     /// <c>--texture-convert-once</c>: a texture already uploaded by a partial refresh this frame waits for the next one,
-    /// its marks kept, so a stream written in chunks costs one upload a frame (w486 made 21,800 partial uploads of a
+    /// its marks kept, so a stream written in chunks costs one upload a frame (one boot made 21,800 partial uploads of a
     /// texture already uploaded that frame). The frame check puts them back (<see cref="NextFrame"/>).
     /// </summary>
     private void TakeOrDefer(nint device, GpuTexture texture)
@@ -243,8 +243,8 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
 
     /// <summary>
     /// A new frame: the textures held back for having been uploaded in the last one are queued again, all of them.
-    /// Spreading them over frames (32 MiB a frame, w805) left as many frames past 256 ms of upload work (294) as
-    /// releasing all at once (w803: 291; without holding, w804: 254), so the difference does not come from here.
+    /// Spreading them over frames (32 MiB a frame) left as many frames past 256 ms of upload work (294) as
+    /// releasing all at once (291; without holding: 254), so the difference does not come from here.
     /// </summary>
     public void NextFrame()
     {

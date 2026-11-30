@@ -20,7 +20,7 @@ public sealed unsafe class ResidentLevelsTests
     private const int MipLevels = 5;
     private const int MinLodClamp = 7;
 
-    /// <summary>w179's packed 1024x1024 BC1 textures stood 0x4000 bytes apart: levels 3 to 8 take 0x3000 of the 0xab000.</summary>
+    /// <summary>one boot's packed 1024x1024 BC1 textures stood 0x4000 bytes apart: levels 3 to 8 take 0x3000 of the 0xab000.</summary>
     [Fact]
     public void A_view_from_level_3_reads_a_texture_of_the_small_levels_at_the_same_bytes()
     {
@@ -77,7 +77,7 @@ public sealed unsafe class ResidentLevelsTests
     }
 
     /// <summary>
-    /// The game makes three views of a texture (w180: 1024x1024 with 9 mips, then from levels 3 and 4): each one's
+    /// The game makes three views of a texture (1024x1024 with 9 mips, then from levels 3 and 4): each one's
     /// texture retired the last one's at the same address and its views went null.
     /// </summary>
     [Fact]
@@ -130,7 +130,7 @@ public sealed unsafe class ResidentLevelsTests
         Assert.Equal((0, 6), (Word(view, MostDetailedMip), Word(view, MipLevels)));
     }
 
-    /// <summary>w186: a 1024x1024 texture's 0xab000 bytes took in the 64x64 ones 0x4000 and 0xc000 behind it, and their views went null.</summary>
+    /// <summary>A 1024x1024 texture's 0xab000 bytes took in the 64x64 ones 0x4000 and 0xc000 behind it, and their views went null.</summary>
     [Fact]
     public void A_texture_whose_views_are_held_is_not_retired_by_one_that_starts_elsewhere()
     {
