@@ -36,6 +36,13 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
     /// </summary>
     internal const int GameSlots = 4;
 
+    /// <summary>
+    /// Slots after the game threads' that only zero fills take (<see cref="UploadZeros"/>), on the game threads' queue: they
+    /// hold no upload buffer, so many cost little, and a game thread making textures over memory not written yet (14 of a
+    /// load's 18 GB of fills at creation) waits for a slot's previous copy only after this many.
+    /// </summary>
+    internal const int ZeroSlots = 32;
+
     /// <summary>D3D12_RESOURCE_STATE_COPY_DEST (d3d12.h).</summary>
     private const int CopyDestState = 0x400;
 
@@ -58,6 +65,12 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
     /// <summary>Uploads in flight at most.</summary>
     private const int Slots = 16;
 
+    /// <summary>The largest subresource a zero fill takes from the zero buffer in video memory; larger ones are filled from the CPU.</summary>
+    private const ulong MaxZeroBytes = 256UL << 20;
+
+    /// <summary>The zero buffer's size at least, so small fills do not grow it step by step.</summary>
+    private const ulong MinZeroBytes = 16UL << 20;
+
     /// <summary>Waits between device checks while a slot's upload runs, up to about a minute.</summary>
     private const int WaitMilliseconds = 100;
     private const int MaxWaits = 600;
@@ -75,7 +88,8 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
 
     private readonly object _gate = new();
     private long _stagingBytes;
-    private readonly UploadSlot?[] _slots = new UploadSlot?[Slots + GameSlots];
+    private readonly UploadSlot?[] _slots = new UploadSlot?[Slots + GameSlots + ZeroSlots];
+    private readonly List<ID3D12Resource> _outgrownZeros = [];
     private readonly AutoResetEvent _completed = new(false);
     private ID3D12Device? _device;
     private ID3D12CommandQueue? _queue;
@@ -87,6 +101,9 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
     private ulong _gameSubmitted;
     private int _next;
     private int _nextGame;
+    private int _nextZero;
+    private ID3D12Resource? _zeros;
+    private ulong _zeroBytes;
     private ulong _submitted;
     private bool _disposed;
 
@@ -202,6 +219,64 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
         return Uploaded(texture, submitted);
     }
 
+    /// <summary>
+    /// Fills every subresource of <paramref name="texture"/> with zeros, copied on the GPU from a zeroed buffer in video
+    /// memory (<see cref="ZeroBuffer"/>): what a fill from memory nothing has written yet uploads, without reading,
+    /// hashing or detiling it and without the upload buffer's trip over the bus. False when it cannot (a subresource past
+    /// <see cref="MaxZeroBytes"/>, or as <see cref="Upload"/>); the caller fills from the CPU then.
+    /// </summary>
+    public bool UploadZeros(nint device, GpuTexture texture)
+    {
+        _failure = null;
+        TextureUploadProfile.Begin();
+        var layout = _layout ??= new Footprints();
+        Fill? fill;
+
+        try
+        {
+            fill = Prepare(device, texture, layout, zeros: true);
+        }
+        catch (Exception exception) when (Expected(exception))
+        {
+            _failure = exception.Message;
+
+            return false;
+        }
+
+        if (fill is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            var zeros = ZeroBuffer(layout, fill.Count);
+
+            if (zeros is null)
+            {
+                Abandon(fill);
+
+                return false;
+            }
+
+            RecordZeros(fill, zeros, texture.State, layout);
+            fill.Slot.List.Close();
+            TextureUploadProfile.Mark(TextureUploadProfile.Record);
+        }
+        catch (Exception exception) when (Expected(exception))
+        {
+            _failure = exception.Message;
+            Abandon(fill);
+
+            return false;
+        }
+
+        bool submitted = Finish(fill, texture);
+        TextureUploadProfile.Mark(TextureUploadProfile.Submit);
+
+        return Uploaded(texture, submitted);
+    }
+
     /// <summary>Counts a submitted fill on the texture (<see cref="GpuTexture.Uploads"/>); passes <paramref name="submitted"/> on.</summary>
     private static bool Uploaded(GpuTexture texture, bool submitted)
     {
@@ -277,6 +352,8 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
 
             if (finished)
             {
+                _zeros?.Dispose();
+                _outgrownZeros.ForEach(zeros => zeros.Dispose());
                 _queue?.Dispose();
                 _gameQueue?.Dispose();
                 _device?.Dispose();
@@ -298,7 +375,7 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
     /// as the slot is busy and no other fill takes it. With the wait under the lock every fill queued behind one slot's
     /// GPU copy, and one boot's game thread spent a tenth of its samples waiting for the lock.
     /// </summary>
-    private Fill? Prepare(nint device, GpuTexture texture, Footprints layout, bool onGpu = false)
+    private Fill? Prepare(nint device, GpuTexture texture, Footprints layout, bool onGpu = false, bool zeros = false)
     {
         if (!Opened(device))
         {
@@ -334,15 +411,21 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
             total = (ulong)layout.Placed[0].Footprint.RowPitch * layout.Rows[0];
         }
 
+        // Zeros come from the zero buffer: the slot's upload buffer stays as it is.
+        if (zeros)
+        {
+            total = 0;
+        }
+
         TextureUploadProfile.Mark(TextureUploadProfile.Layout);
 
-        return Reserved(resource, count, total, onGpu);
+        return Reserved(resource, count, total, onGpu, zeros);
     }
 
     /// <summary>A busy slot for the fill of <paramref name="resource"/>, ready for its copies; null when the uploader is disposed.</summary>
-    private Fill? Reserved(ID3D12Resource resource, int count, ulong total, bool onGpu)
+    private Fill? Reserved(ID3D12Resource resource, int count, ulong total, bool onGpu, bool zeros)
     {
-        var (index, slot, created) = Reserve();
+        var (index, slot, created) = Reserve(zeros);
         TextureUploadProfile.Mark(TextureUploadProfile.Slot);
 
         if (slot is null)
@@ -377,7 +460,7 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
     }
 
     /// <summary>Under the lock: the next slot, made busy (a new one when there is none yet); none when the uploader is disposed.</summary>
-    private (int Index, UploadSlot? Slot, bool Created) Reserve()
+    private (int Index, UploadSlot? Slot, bool Created) Reserve(bool zeros)
     {
         lock (_gate)
         {
@@ -386,7 +469,7 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
                 return (0, null, false);
             }
 
-            var (index, slot, created) = TakeSlot();
+            var (index, slot, created) = TakeSlot(zeros);
             slot.Busy = true;
 
             return (index, slot, created);
@@ -478,22 +561,17 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
 
                 slot.Target = fill.Resource;
 
+                // The two queues are not ordered otherwise: a copy waits for the texture's last copy on the other one.
                 if (fill.Index >= Slots)
                 {
+                    After(_gameQueue!, _fence!, Volatile.Read(ref texture.SharedCopy));
                     Volatile.Write(ref texture.GameCopy, Submit(_gameQueue!, _gameFence!, slot, ref _gameSubmitted));
 
                     return true;
                 }
 
-                // After its fill on a game thread: that copy runs first, as the two queues are not ordered otherwise.
-                ulong game = Volatile.Read(ref texture.GameCopy);
-
-                if (game != 0 && _gameFence!.CompletedValue < game)
-                {
-                    _queue!.Wait(_gameFence, game).CheckError();
-                }
-
-                Submit(_queue!, _fence!, slot, ref _submitted);
+                After(_queue!, _gameFence!, Volatile.Read(ref texture.GameCopy));
+                Volatile.Write(ref texture.SharedCopy, Submit(_queue!, _fence!, slot, ref _submitted));
 
                 return true;
             }
@@ -524,6 +602,15 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
         Volatile.Write(ref submitted, value);
 
         return value;
+    }
+
+    /// <summary>Has <paramref name="queue"/> wait on the GPU for <paramref name="fence"/> to reach <paramref name="value"/>, unless it has.</summary>
+    private static void After(ID3D12CommandQueue queue, ID3D12Fence fence, ulong value)
+    {
+        if (value != 0 && fence.CompletedValue < value)
+        {
+            queue.Wait(fence, value).CheckError();
+        }
     }
 
     /// <summary>After a failed detile or record: the texture is let go and the slot, whose list is open, dropped for a new one.</summary>
@@ -607,12 +694,17 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
     /// Under the lock: the next slot once no fill holds it (a new one, its list open, when there is none), and whether it
     /// is new; the next fill takes the slot after it. The slot's previous copy may still run (<see cref="Ready"/>).
     /// </summary>
-    private (int Index, UploadSlot Slot, bool Created) TakeSlot()
+    private (int Index, UploadSlot Slot, bool Created) TakeSlot(bool zeros)
     {
         int index;
 
-        // A game thread's fill takes one of its own slots (GameSlots), the others the shared ring.
-        if (TextureUploadProfile.OnGameThread)
+        // A zero fill takes a zero slot, a game thread's fill one of its own slots (GameSlots), the others the shared ring.
+        if (zeros)
+        {
+            index = Slots + GameSlots + _nextZero;
+            _nextZero = (_nextZero + 1) % ZeroSlots;
+        }
+        else if (TextureUploadProfile.OnGameThread)
         {
             index = Slots + _nextGame;
             _nextGame = (_nextGame + 1) % GameSlots;
@@ -766,6 +858,69 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
     private static bool Takes(bool[]? only, int subresource)
     {
         return only is null || (subresource < only.Length && only[subresource]);
+    }
+
+    /// <summary>
+    /// The zeroed buffer in video memory a zero fill copies from, at least as large as the largest of the fill's
+    /// <paramref name="count"/> subresources (each copied from its start); null past <see cref="MaxZeroBytes"/>. A committed
+    /// buffer is zeroed when made and nothing writes it; one outgrown stays alive for copies still running, until disposal.
+    /// </summary>
+    private ID3D12Resource? ZeroBuffer(Footprints layout, int count)
+    {
+        ulong needed = 0;
+
+        for (int subresource = 0; subresource < count; subresource++)
+        {
+            var footprint = layout.Placed[subresource].Footprint;
+            needed = Math.Max(needed, (ulong)footprint.RowPitch * layout.Rows[subresource] * (ulong)footprint.Depth);
+        }
+
+        if (needed > MaxZeroBytes)
+        {
+            return null;
+        }
+
+        lock (_gate)
+        {
+            if (_zeros is null || _zeroBytes < needed)
+            {
+                if (_zeros is not null)
+                {
+                    _outgrownZeros.Add(_zeros);
+                }
+
+                // Doubling: the outgrown buffers together stay smaller than the one in use.
+                ulong size = Math.Max(System.Numerics.BitOperations.RoundUpToPowerOf2(needed), MinZeroBytes);
+                _zeros = _device!.CreateCommittedResource(new HeapProperties(HeapType.Default), HeapFlags.None, Vortice.Direct3D12.ResourceDescription.Buffer(size), ResourceStates.CopySource);
+                _zeroBytes = size;
+            }
+
+            return _zeros;
+        }
+    }
+
+    /// <summary>Copies of the zero buffer into each subresource of the fill, between transitions out of and back into <paramref name="state"/>.</summary>
+    private static void RecordZeros(Fill fill, ID3D12Resource zeros, int state, Footprints layout)
+    {
+        var list = fill.Slot.List;
+        var resting = (ResourceStates)state;
+        bool transition = state != CopyDestState;
+
+        if (transition)
+        {
+            list.ResourceBarrierTransition(fill.Resource, resting, ResourceStates.CopyDest);
+        }
+
+        for (int subresource = 0; subresource < fill.Count; subresource++)
+        {
+            var placed = layout.Placed[subresource] with { Offset = 0 };
+            list.CopyTextureRegion(new TextureCopyLocation(fill.Resource, (uint)subresource), 0, 0, 0, new TextureCopyLocation(zeros, placed), null);
+        }
+
+        if (transition)
+        {
+            list.ResourceBarrierTransition(fill.Resource, ResourceStates.CopyDest, resting);
+        }
     }
 
     private static void Record(UploadSlot slot, ID3D12Resource resource, int state, int count, bool[]? only, Footprints layout)
