@@ -70,9 +70,15 @@ internal static unsafe class UavViews
             return;
         }
 
+        // A lookup reads without a lock; TryRemove takes its bucket's lock even for a handle it does not hold.
         for (uint i = 0; i < count; i++)
         {
-            Views.TryRemove(first + (nint)((ulong)i * increment), out _);
+            nint handle = first + (nint)((ulong)i * increment);
+
+            if (Views.ContainsKey(handle))
+            {
+                Views.TryRemove(handle, out _);
+            }
         }
     }
 

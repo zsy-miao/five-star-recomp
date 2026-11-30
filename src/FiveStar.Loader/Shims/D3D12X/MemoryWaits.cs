@@ -66,7 +66,8 @@ internal static unsafe class MemoryWaits
     private const int DwordBytes = 4;
     private const int QwordBytes = 8;
     private const long DetailedEvents = 16;
-    private const int YieldPolls = 2000;
+    private const int PollMilliseconds = 1;
+    private const int PassMilliseconds = 50;
     private const int IdleMilliseconds = 100;
     private const long StallMilliseconds = 1500;
     private const int StallDumps = 3;
@@ -767,31 +768,37 @@ internal static unsafe class MemoryWaits
         return fence;
     }
 
-    /// <summary>The watcher: per queue, releases the oldest waits that hold or timed out, signalling each ticket once its group is done.</summary>
+    /// <summary>
+    /// The watcher: per queue, releases the oldest waits that hold or timed out, signalling each ticket once its group is
+    /// done. Every millisecond it reads the queues' front waits without the waits' lock (a submission never waits on the
+    /// scan); the locked pass that releases runs when one of them holds, a release was asked for, a present hold is on,
+    /// or every <see cref="PassMilliseconds"/> for the deadlines and the stall reports. A submission or a release wakes it
+    /// at once. It spun before (up to 2,000 Thread.Yield calls under the lock between reads): a quarter of a core at the
+    /// prompt, met by every submission on the lock.
+    /// </summary>
     private static void Watch()
     {
-        int polls = 0;
+        var fronts = new List<PendingWait>();
+        long lastPass = 0;
 
         while (true)
         {
-            bool waiting = false;
-            bool released = false;
+            bool flagged = Fronts(fronts);
 
-            try
+            if (fronts.Count == 0)
             {
-                lock (Gate)
-                {
-                    foreach (var state in Queues.Values)
-                    {
-                        released |= Release(state, ref waiting);
-                    }
-                }
+                Wake.WaitOne(IdleMilliseconds);
+
+                continue;
             }
-            catch (Exception exception) when (exception is not OutOfMemoryException)
+
+            bool released = false;
+            long now = Environment.TickCount64;
+
+            if (flagged || now - lastPass >= PassMilliseconds || fronts.Exists(static front => front.Met()))
             {
-                // The watcher is the only Signal of the queues' waits: it never ends, and what it held goes on.
-                ReleaseAfter(exception);
-                waiting = true;
+                lastPass = now;
+                released = Pass();
             }
 
             if (_stallToDump != 0)
@@ -799,20 +806,57 @@ internal static unsafe class MemoryWaits
                 DumpStall();
             }
 
-            if (!waiting)
+            if (!released)
             {
-                Wake.WaitOne(IdleMilliseconds);
-                polls = 0;
-            }
-            else if (released)
-            {
-                polls = 0;
-            }
-            else
-            {
-                Pause(ref polls);
+                Wake.WaitOne(PollMilliseconds);
             }
         }
+    }
+
+    /// <summary>Each queue's front wait, copied under the lock; true when a release or a present hold asks for a pass.</summary>
+    private static bool Fronts(List<PendingWait> fronts)
+    {
+        fronts.Clear();
+        bool flagged = false;
+
+        lock (Gate)
+        {
+            foreach (var state in Queues.Values)
+            {
+                if (state.Pending.TryPeek(out var front))
+                {
+                    fronts.Add(front);
+                    flagged |= state.ReleaseNow || state.PresentTicket != 0;
+                }
+            }
+        }
+
+        return flagged;
+    }
+
+    /// <summary>The locked pass: every queue's waits that hold or have to go are released; true when one was.</summary>
+    private static bool Pass()
+    {
+        bool waiting = false;
+        bool released = false;
+
+        try
+        {
+            lock (Gate)
+            {
+                foreach (var state in Queues.Values)
+                {
+                    released |= Release(state, ref waiting);
+                }
+            }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // The watcher is the only Signal of the queues' waits: it never ends, and what it held goes on.
+            ReleaseAfter(exception);
+        }
+
+        return released;
     }
 
     /// <summary>After a failed watch every queue's pending waits are released, so no queue waits on a ticket nobody signals.</summary>
@@ -835,18 +879,6 @@ internal static unsafe class MemoryWaits
         state.Pending.Clear();
         _ = ((delegate* unmanaged<nint, ulong, int>)ComObject.Slot(state.Fence, FenceSignalSlot))(state.Fence, state.Tickets);
         DebugLayer.FrameTimeline.WaitReleased(((XboxQueueObject*)state.Queue)->Number, state.Tickets);
-    }
-
-    private static void Pause(ref int polls)
-    {
-        if (++polls < YieldPolls)
-        {
-            Thread.Yield();
-        }
-        else
-        {
-            Thread.Sleep(1);
-        }
     }
 
     /// <summary>Releases the queue's oldest waits that hold or timed out; <paramref name="waiting"/> becomes true when one is left.</summary>

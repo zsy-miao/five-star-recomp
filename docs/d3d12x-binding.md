@@ -124,6 +124,13 @@ constant 2 + (root constant 0 & 0x3ff) × 32).
 - Draws also note their tables' records, and the queue mirrors them again before the recording runs: the game fills
   some tables after recording the work that reads them.
 
+The console reads a table's records when the work runs, not when it is recorded: SetRootDescriptorTable puts only the
+table's address into the program's user SGPRs, and the program loads each record from heap memory as it executes; the
+API lets descriptors change after recording, until execution. So the mirror at submission is the one that matches the
+console: a record the game rewrites between a bind and the submission (about 550 a frame at the prompt) reaches the
+draw with its new value there as well. Only a record rewritten while a submission that read it is still on the GPU
+would differ.
+
 **Window guard** (`WindowGuard`). A program's store or atomic through a 32-bit pointer would land in the window: the
 prelude drops it and counts it per program; each captured present names those programs. The cap table counts
 threads and groups past the superstep and round caps per program; the span table drops stores whose high dword is
