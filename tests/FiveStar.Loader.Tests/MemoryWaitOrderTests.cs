@@ -250,6 +250,37 @@ public sealed unsafe class MemoryWaitOrderTests
     }
 
     [Fact]
+    public void A_list_of_cache_flushes_only_is_left_out_when_submitted_again_while_queued()
+    {
+        var list = (XboxObject*)NativeMemory.AllocZeroed(XboxInterfaces.CommandListObjectSize);
+
+        try
+        {
+            // Nothing recorded is not a list of flushes; two flushes and nothing else is.
+            Assert.False(ListSubmissions.OnlyOrders((nint)list));
+            ListSegments.Of(list)->Commands = 2;
+            ListMemoryWaits.Of(list)->Flushes = 2;
+            Assert.True(ListSubmissions.OnlyOrders((nint)list));
+
+            // The mark is taken once: the submission after it runs again.
+            ListSubmission.Of((nint)list)->LeftOut = 1;
+            Assert.True(ListSubmissions.LeftOut((nint)list));
+            Assert.False(ListSubmissions.LeftOut((nint)list));
+
+            // Any other command, a write or a wait makes it a list that has to run.
+            ListSegments.Of(list)->Commands = 3;
+            Assert.False(ListSubmissions.OnlyOrders((nint)list));
+            ListSegments.Of(list)->Commands = 2;
+            ListMemoryWaits.Of(list)->Wrote(Cell + 0x300);
+            Assert.False(ListSubmissions.OnlyOrders((nint)list));
+        }
+        finally
+        {
+            NativeMemory.Free(list);
+        }
+    }
+
+    [Fact]
     public void A_present_takes_the_first_allocator_whose_frame_is_done_and_none_while_all_are_queued()
     {
         // Allocators whose last frames end at fence values 7, 8 and 9; one never used (0).

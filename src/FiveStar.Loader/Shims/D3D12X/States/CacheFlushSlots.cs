@@ -38,6 +38,7 @@ internal static unsafe class CacheFlushSlots
         try
         {
             ListSegments.Of(self)->Commands++;
+            ListMemoryWaits.Of(self)->Flushes++;
             IndirectGather.Synced(self, IndirectGatherCloser.CacheFlush);
             Barrier(self->Inner);
 
