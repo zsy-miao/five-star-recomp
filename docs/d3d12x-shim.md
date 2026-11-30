@@ -420,7 +420,9 @@ at least as late as the console, which goes on at the write itself. Most writer 
 whole submissions only, 1 wait of 8,195 could be ordered this way), and such a list's fence can be reached long
 after its write, behind a wait whose writer waits for this reader. So a list cut at its waits signals the queue's
 fence of segments after each segment (`MemoryWaits.SegmentRan`), its writes are stamped per segment, and a reader waits
-for the segment that holds the write only.
+for the segment that holds the write only. A write of such a list is never stamped with its whole submission (on a
+queue's first submission no segment fence exists yet): its readers are watched in memory. A submission marks its
+writes in the history (queue, thread), and nothing reads a list through the history: the game frees its lists.
 The waits left for the watcher are those whose writer is not submitted yet when the waiting list is (the game does
 submit a reader before its writer, from the same thread) and those on a cell no list writes (the progress cell
 0x1475e75d0, which the CPU writes); memory is what the console's wait polls, so watching it is exact for both.
