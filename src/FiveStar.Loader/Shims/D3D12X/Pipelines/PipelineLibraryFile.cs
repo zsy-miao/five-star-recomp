@@ -111,6 +111,27 @@ internal static unsafe class PipelineLibraryFile
         return new PipelineLibraryView(map, view, Keys(start, count), (nint)(start + BlobOffset(count)), (nuint)size);
     }
 
+    /// <summary>The salt in the header of the segment file at <paramref name="path"/>; null when it is not a segment of this format.</summary>
+    public static byte[]? Salt(string path)
+    {
+        Span<byte> header = stackalloc byte[HeaderSize];
+
+        using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+        {
+            if (file.ReadAtLeast(header, HeaderSize, throwOnEndOfStream: false) < HeaderSize)
+            {
+                return null;
+            }
+        }
+
+        if (BinaryPrimitives.ReadUInt32LittleEndian(header) != Magic || BinaryPrimitives.ReadUInt32LittleEndian(header[VersionField..]) != Version)
+        {
+            return null;
+        }
+
+        return header.Slice(SaltField, SaltSize).ToArray();
+    }
+
     private static void WriteHeader(Span<byte> bytes, ReadOnlySpan<byte> salt, IReadOnlyList<string> keys, long size)
     {
         bytes.Clear();

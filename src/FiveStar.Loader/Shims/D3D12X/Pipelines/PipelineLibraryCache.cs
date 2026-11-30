@@ -43,6 +43,9 @@ internal sealed unsafe class PipelineLibraryCache : IDisposable
     /// <summary>How often the saver looks for segments other processes wrote (<see cref="Refresh"/>).</summary>
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(1);
 
+    /// <summary>The salts of this build under each root-signature option (<see cref="OtherOptionsOfThisBuild"/>).</summary>
+    private static readonly Lazy<List<byte[]>> BuildSalts = new(AllSalts);
+
     /// <summary>Segment files named in this process, over every cache it opens: two never share a name.</summary>
     private static int _sequence;
 
@@ -71,6 +74,7 @@ internal sealed unsafe class PipelineLibraryCache : IDisposable
     private int _unsaved;
     private int _hits;
     private int _stored;
+    private int _notStored;
     private int _refused;
     private int _joined;
 
@@ -83,7 +87,13 @@ internal sealed unsafe class PipelineLibraryCache : IDisposable
     }
 
     /// <summary>Pipelines loaded from the cache, stored in it, and loads the driver refused.</summary>
-    public string Summary => $"pipeline cache: {Volatile.Read(ref _hits)} loaded (cache hits), {Volatile.Read(ref _stored)} stored (built by the driver), {Volatile.Read(ref _refused)} refused, {_index.Count + _activeSet.Count} pipelines in {_folder}";
+    public string Summary => $"pipeline cache: {Volatile.Read(ref _hits)} loaded (cache hits), {Volatile.Read(ref _stored)} stored (built by the driver){NotStoredNote}, {Volatile.Read(ref _refused)} refused, {_index.Count + _activeSet.Count} pipelines in {_folder}";
+
+    private string NotStoredNote => Volatile.Read(ref _notStored) switch
+    {
+        0 => string.Empty,
+        var count => $", {count} built but not stored",
+    };
 
     /// <summary>
     /// The cache in <paramref name="folder"/> for the device (an ID3D12Device1 or later), or null when the device has
@@ -91,15 +101,14 @@ internal sealed unsafe class PipelineLibraryCache : IDisposable
     /// </summary>
     public static PipelineLibraryCache? Open(string folder, nint device1, LoaderLog log)
     {
-        var root = BindlessRoot.Serialized();
+        var salt = Salt(Binding.UserDataConstants.Enabled, MeshLaunch.Enabled);
 
-        if (root is null)
+        if (salt is null)
         {
             return null;
         }
 
         Directory.CreateDirectory(folder);
-        var salt = SHA256.HashData([.. Encoding.ASCII.GetBytes(Format), .. root]);
         var cache = new PipelineLibraryCache(folder, device1, salt, log);
 
         if (!cache.NewActive())
@@ -112,6 +121,49 @@ internal sealed unsafe class PipelineLibraryCache : IDisposable
         cache.Load();
 
         return cache;
+    }
+
+    /// <summary>
+    /// The salt of segments made with the root signature of <paramref name="userConstants"/> and
+    /// <paramref name="meshLaunch"/> (<c>--user-data-constants</c>, <c>--mesh-launch</c>); null when it cannot be serialized.
+    /// </summary>
+    public static byte[]? Salt(bool userConstants, bool meshLaunch)
+    {
+        var root = BindlessRoot.Serialized(userConstants, meshLaunch);
+
+        if (root is null)
+        {
+            return null;
+        }
+
+        return SHA256.HashData([.. Encoding.ASCII.GetBytes(Format), .. root]);
+    }
+
+    /// <summary>
+    /// Whether a segment made with <paramref name="salt"/> is this build's under other root-signature options: a process
+    /// with them loads it, so it is kept, only not used here. The salt holds the root signature, which those options
+    /// change (and a user-data-constants run without programs on demand drops): a warm-up whose root signature was not
+    /// the boots' deleted all 302 segments the boots of the same build had loaded.
+    /// </summary>
+    public static bool OtherOptionsOfThisBuild(ReadOnlySpan<byte> salt)
+    {
+        foreach (var other in BuildSalts.Value)
+        {
+            if (salt.SequenceEqual(other))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The salts of every root-signature option this build has.</summary>
+    private static List<byte[]> AllSalts()
+    {
+        bool[] both = [false, true];
+
+        return both.SelectMany(userConstants => both.Select(meshLaunch => Salt(userConstants, meshLaunch))).OfType<byte[]>().ToList();
     }
 
     /// <summary>Waits up to <paramref name="timeout"/> until every segment found at opening can be loaded from.</summary>
@@ -238,24 +290,55 @@ internal sealed unsafe class PipelineLibraryCache : IDisposable
     /// <summary>Adds a pipeline built for the stream named <paramref name="key"/> to the active library.</summary>
     public void Store(string key, nint pipeline)
     {
+        int hr;
+
         lock (_active)
         {
-            if (ReadOnly || _library == 0 || _activeSet.Contains(key) || HResult.Failed(DesktopPipelineLibrary.Store(_library, key, pipeline)))
+            // A library the last save could not replace (out of memory then) is made at the next store: stores were
+            // dropped unseen until the process ended.
+            if (ReadOnly || _activeSet.Contains(key) || (_library == 0 && !NewActive()))
             {
                 return;
             }
 
-            _activeKeys.Add(key);
-            _activeSet.Add(key);
-            _dirty = true;
+            hr = DesktopPipelineLibrary.Store(_library, key, pipeline);
 
-            if (++_unsaved >= SaveBatch)
+            if (!HResult.Failed(hr))
             {
-                _wake.Set();
+                Kept(key);
             }
         }
 
+        if (HResult.Failed(hr))
+        {
+            NotStored(hr);
+
+            return;
+        }
+
         Interlocked.Increment(ref _stored);
+    }
+
+    /// <summary>A build the driver would not store: counted in the summary, the first logged, as it is built again next boot.</summary>
+    private void NotStored(int hr)
+    {
+        if (Interlocked.Increment(ref _notStored) == 1)
+        {
+            _log.Warn($"[d3d12_xs] pipeline cache: the driver did not store a built pipeline ({HResult.Format(hr)}); the next boot builds it again. Such stores are counted");
+        }
+    }
+
+    /// <summary>Notes a pipeline the active library now holds; under the active lock.</summary>
+    private void Kept(string key)
+    {
+        _activeKeys.Add(key);
+        _activeSet.Add(key);
+        _dirty = true;
+
+        if (++_unsaved >= SaveBatch)
+        {
+            _wake.Set();
+        }
     }
 
     /// <summary>
@@ -433,22 +516,37 @@ internal sealed unsafe class PipelineLibraryCache : IDisposable
     {
         var files = Directory.EnumerateFiles(_folder, "*" + PipelineLibraryFile.Extension).Order(StringComparer.Ordinal).ToList();
         var mapped = new List<PipelineLibrarySegment>();
+        int otherOptions = 0;
         files.ForEach(file => Unseen(file));
 
         foreach (var file in Evict(files))
         {
             var segment = PipelineLibrarySegment.Map(file, _salt);
 
-            if (segment is null)
+            if (segment is not null)
             {
-                _log.Warn($"[d3d12_xs] pipeline cache: {Path.GetFileName(file)} deleted ({Refusal(HResult.Ok)})");
-                TryDelete(file);
+                Add(segment);
+                mapped.Add(segment);
 
                 continue;
             }
 
-            Add(segment);
-            mapped.Add(segment);
+            var salt = PipelineLibraryFile.Salt(file);
+
+            if (salt is not null && OtherOptionsOfThisBuild(salt))
+            {
+                otherOptions++;
+            }
+            else
+            {
+                _log.Warn($"[d3d12_xs] pipeline cache: {Path.GetFileName(file)} deleted ({Refusal(HResult.Ok)})");
+                TryDelete(file);
+            }
+        }
+
+        if (otherOptions > 0)
+        {
+            _log.Warn($"[d3d12_xs] pipeline cache: {otherOptions} segment(s) of this build made with other root-signature options (--user-data-constants, --mesh-launch, or programs on demand off) kept but not used: run with the options that made them");
         }
 
         _log.Detail($"  [d3d12_xs] pipeline cache: {_index.Count} pipelines in {mapped.Count} segment(s) of {_folder}");

@@ -15,6 +15,12 @@ internal enum PipelineHostOutcome
     /// <summary>The host passed its time limit and was ended.</summary>
     KilledTime,
 
+    /// <summary>
+    /// The driver answered E_OUTOFMEMORY while the host was far from its limit (an RTX 5090: after 46 s at a peak under
+    /// 1 GB of 24): not the limit's doing, so the loader builds it itself.
+    /// </summary>
+    DriverOutOfMemory,
+
     /// <summary>The host did not start, or the driver refused the pipeline: the loader builds it itself.</summary>
     Failed,
 
