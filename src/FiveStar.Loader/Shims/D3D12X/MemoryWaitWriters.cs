@@ -130,11 +130,20 @@ internal static unsafe class MemoryWaitWriters
 
     /// <summary>
     /// <paramref name="list"/> (a wrapper) ran as the submission that ends at <paramref name="value"/> of the queue's
-    /// shim <paramref name="fence"/>: the writes it recorded that no segment stamped are stamped with it.
+    /// shim <paramref name="fence"/>: its writes are stamped with it, unless the list holds waits. Such a list's writes
+    /// take the fence of their segment (<see cref="Ran(nint, int, in WriterEntry)"/>) or none: the end of its
+    /// submission stands behind its own later waits, and a reader made to wait for that end, whose write one of
+    /// those waits needs, held its queue until the watcher's timeout (on a queue's first submission no segment fence
+    /// exists yet, and the whole submission's fence was stamped instead).
     /// </summary>
     [HotPath]
     public static void Ran(nint list, nint fence, ulong value)
     {
+        if (MemoryWaits.HasWaits(list))
+        {
+            return;
+        }
+
         var run = new WriterEntry { Fence = fence, FenceValue = value, QueueFence = fence, QueueValue = value };
         Ran(list, -1, run);
     }
@@ -158,7 +167,7 @@ internal static unsafe class MemoryWaitWriters
         {
             if (Writers.TryGetValue(waits->Written[i], out var history))
             {
-                history.Ran(list, segment, run);
+                history.Ran(list, waits->Recording, segment, run);
             }
         }
     }
@@ -171,6 +180,7 @@ internal static unsafe class MemoryWaitWriters
         waits->SubmittedAt = Stopwatch.GetTimestamp();
         waits->Queue = queue->Number;
         waits->Thread = Environment.CurrentManagedThreadId;
+
         MarkSubmitted(list, queue->Number);
         MemoryWaits.Submitting();
         MemoryWaits.WriterSubmitted(list, queue->Number);

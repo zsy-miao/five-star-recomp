@@ -59,6 +59,7 @@ public sealed unsafe class MemoryWaitOrderTests
         history.Add(List, at: 10, value: 5, bytes: 8, recording: 1);
         history.Submitted(List, recording: 1, queue: 3, thread: 7);
         history.Add(List, at: 30, value: 6, bytes: 8, recording: 2);
+
         var entries = history.Entries();
         Assert.Equal(2, entries.Length);
         Assert.True(entries[0].Submitted);
@@ -161,6 +162,29 @@ public sealed unsafe class MemoryWaitOrderTests
         finally
         {
             NativeMemory.Free(early);
+            NativeMemory.Free(cut);
+        }
+    }
+
+    [Fact]
+    public void A_list_cut_at_its_waits_whose_segments_were_not_stamped_is_not_ordered_by_the_end_of_its_submission()
+    {
+        const ulong Own = Cell + 0x400;
+        var cut = (XboxObject*)NativeMemory.AllocZeroed(XboxInterfaces.CommandListObjectSize);
+
+        try
+        {
+            // The list writes, then waits (one segment closed). On a queue's first submission no segment fence exists.
+            MemoryWaitWriters.Wrote(cut, Own, 3, sizeof(ulong));
+            ListSegments.Of(cut)->Count = 1;
+            Submit(cut, 0x7e57_6000, 1);
+
+            // Its write is on its way, but the end of the submission is behind the list's own wait: no fence to wait for.
+            Assert.True(MemoryWaitWriters.Submitted(Own, GreaterEqual, 3, ulong.MaxValue, out _));
+            Assert.False(MemoryWaitWriters.Ran(Own, GreaterEqual, 3, ulong.MaxValue, out _));
+        }
+        finally
+        {
             NativeMemory.Free(cut);
         }
     }

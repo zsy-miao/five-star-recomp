@@ -63,10 +63,11 @@ internal sealed class WriterHistory
     }
 
     /// <summary>
-    /// <paramref name="list"/> ran: its submitted writes in <paramref name="segment"/> (any when negative) that are
-    /// not stamped yet take <paramref name="run"/>'s fences.
+    /// <paramref name="list"/> ran: the submitted writes of its <paramref name="recording"/> in
+    /// <paramref name="segment"/> (any when negative) that are not stamped yet take <paramref name="run"/>'s fences.
+    /// A write of an earlier recording that was never stamped stays so: this submission does not run it.
     /// </summary>
-    public void Ran(nint list, int segment, in WriterEntry run)
+    public void Ran(nint list, int recording, int segment, in WriterEntry run)
     {
         lock (_entries)
         {
@@ -74,7 +75,7 @@ internal sealed class WriterHistory
             {
                 ref var entry = ref _entries[i];
 
-                if (entry.List != list || !entry.Submitted || entry.Fence != 0 || (segment >= 0 && entry.Segment != segment))
+                if (entry.List != list || entry.Recording != recording || !entry.Submitted || entry.Fence != 0 || (segment >= 0 && entry.Segment != segment))
                 {
                     continue;
                 }
