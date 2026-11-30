@@ -68,6 +68,20 @@ internal static partial class AnyLaneExchange
         return Branch(blocks, block, instructions);
     }
 
+    /// <summary>The branch ending the block at <paramref name="address"/> when it is on "any lane" of a mask whose lanes hold the console's bits; else null.</summary>
+    public static long? At(List<CodeBlock> blocks, IReadOnlyList<string> prologue, int threads, IReadOnlyList<Instruction> instructions, long address)
+    {
+        var entries = new WindowAnalysis(blocks, prologue, threads).EntryFacts();
+        var block = blocks.FirstOrDefault(candidate => candidate.Address == address);
+
+        if (entries is null || block is null || !entries.TryGetValue(block.Address, out var entry) || !Qualifies(block, entry, threads, inexact: false))
+        {
+            return null;
+        }
+
+        return Branch(blocks, block, instructions);
+    }
+
     /// <summary>The address of the last branch instruction of <paramref name="block"/>.</summary>
     private static long? Branch(List<CodeBlock> blocks, CodeBlock block, IReadOnlyList<Instruction> instructions)
     {

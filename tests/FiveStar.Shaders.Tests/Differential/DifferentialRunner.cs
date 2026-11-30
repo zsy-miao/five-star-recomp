@@ -45,6 +45,7 @@ public sealed class DifferentialRunner
     public const string NoExchangesNote = "no wave exchanges";
 
     private const string ExchangesComment = "// wave exchanges: ";
+    private const string NarrowerComment = "// narrower hardware waves differ: ";
 
     private static readonly TranslationOptions Structured = new(StructuredControlFlow: true, PinWaveSize: false, EmulateWaveSize: true);
 
@@ -209,6 +210,83 @@ public sealed class DifferentialRunner
         catch (UnsupportedProgramException exception)
         {
             return new DifferentialOutcome(name, "ms", DifferentialVerdict.Skipped, Cut("unsupported: " + exception.Message));
+        }
+    }
+
+    /// <summary>
+    /// A mesh program in the form it takes on narrower hardware waves now (its native form when the window analysis
+    /// passes, else its superstep form) against the form it took before the active-lane facts (Waves.ActiveLaneFacts):
+    /// that analysis's native form, or its superstep form where that analysis held it back. The same text agrees.
+    /// </summary>
+    public DifferentialOutcome RunAgainstEarlierAnalysis(string path, int maxSource)
+    {
+        var name = Path.GetFileNameWithoutExtension(path);
+        var program = new ProgramLoader(new RdnaDecoder()).Load(path, null).Program;
+
+        if (program is null || program.Stage != ShaderStage.Mesh)
+        {
+            return new DifferentialOutcome(name, "ms", DifferentialVerdict.Skipped, "not a mesh program");
+        }
+
+        try
+        {
+            var now = Native(program, enter: true, share: true);
+            var native = !now.Contains(NarrowerComment, StringComparison.Ordinal);
+
+            if (!native)
+            {
+                now = HlslTranslator.SuperstepVariant(program, Structured);
+            }
+
+            var before = EarlierForm(program);
+
+            if (before == now)
+            {
+                return new DifferentialOutcome(name, "ms", DifferentialVerdict.SameText, "unchanged");
+            }
+
+            if (Math.Max(now.Length, before.Length) > maxSource)
+            {
+                return new DifferentialOutcome(name, "ms", DifferentialVerdict.Skipped, $"large: {now.Length} and {before.Length} characters");
+            }
+
+            var reference = Prepare(name + ".before", ShaderStage.Mesh, before, string.Empty);
+
+            var outcome = Against(name, reference, name + ".now", now);
+            var form = "superstep";
+
+            if (native)
+            {
+                form = "native";
+            }
+
+            return outcome with { Detail = Cut($"{form}: {outcome.Detail}") };
+        }
+        catch (UnsupportedProgramException exception)
+        {
+            return new DifferentialOutcome(name, "ms", DifferentialVerdict.Skipped, Cut("unsupported: " + exception.Message));
+        }
+    }
+
+    /// <summary>The form a mesh program took before the active-lane facts: native when that analysis passed, else superstep.</summary>
+    private static string EarlierForm(ShaderProgram program)
+    {
+        ActiveLaneFacts.Disabled = true;
+
+        try
+        {
+            var native = HlslTranslator.Translate(program, Structured).Hlsl;
+
+            if (!native.Contains(NarrowerComment, StringComparison.Ordinal))
+            {
+                return native;
+            }
+
+            return HlslTranslator.SuperstepVariant(program, Structured);
+        }
+        finally
+        {
+            ActiveLaneFacts.Disabled = false;
         }
     }
 

@@ -1,10 +1,12 @@
 // Copyright (c) 2026 Five Star Recomp contributors.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Text.RegularExpressions;
+
 namespace FiveStar.Shaders.Translation.Waves;
 
 /// <summary>Runs statements on a <see cref="WindowState"/>; an effect that may differ from the console's is a reason to stop.</summary>
-internal sealed class StatementTransfer
+internal sealed partial class StatementTransfer
 {
     private const string AllocationProbe = "WaveIsFirstLane";
 
@@ -78,7 +80,8 @@ internal sealed class StatementTransfer
 
         if (ValueFact.IsSubset(kind) && active.IsExact)
         {
-            exact = fact.Held;
+            // Lanes outside EXEC are clear in both: what the condition is on the active lanes decides.
+            exact = fact.Held | OnActiveLanes(value, () => ValueRules.Condition(value, _state)).Exact;
         }
 
         if (target == WindowNames.Active)
@@ -109,13 +112,14 @@ internal sealed class StatementTransfer
     private void AssignValue(string target, string value)
     {
         var fact = ValueRules.Evaluate(value, _state, _threads);
+        var onActive = OnActiveLanes(value, () => ValueRules.Evaluate(value, _state, _threads)).Exact;
 
         if (WindowNames.IsScalar(target))
         {
             fact = fact with { Uniform = ValueFact.AllBits, AllUniform = ValueFact.AllBits, Kind = MaskKind.Uniform };
         }
 
-        _state.Set(target, fact);
+        _state.Set(target, fact with { ActiveExact = onActive });
     }
 
     /// <summary>
@@ -125,23 +129,30 @@ internal sealed class StatementTransfer
     private void AssignGuarded(string target, string value)
     {
         var fact = ValueRules.Evaluate(value, _state, _threads);
+        var onActive = OnActiveLanes(value, () => ValueRules.Evaluate(value, _state, _threads)).Exact;
         var old = _state.Get(target);
         var (exact, held) = (0u, 0u);
 
         if (_state.Get(WindowNames.Active).Full)
         {
             // Every lane is active: every lane takes the value, as an unguarded write.
-            _state.Set(target, fact with { Kind = MaskKind.Other });
+            _state.Set(target, fact with { Kind = MaskKind.Other, ActiveExact = onActive });
 
             return;
         }
 
-        if (_state.Get(WindowNames.Active).IsExact)
+        if (!_state.Get(WindowNames.Active).IsExact)
+        {
+            // The window's active lanes may not be the console's: what they take says nothing.
+            onActive = 0;
+        }
+        else
         {
             (exact, held) = (fact.Held & old.Exact, fact.Held & old.Held);
         }
 
-        _state.Set(target, new ValueFact(exact, held, fact.Uniform, 0, MaskKind.Other, false, null));
+        // The active lanes take the value (exact there when the inputs are on those lanes), the others keep theirs.
+        _state.Set(target, new ValueFact(exact, held, fact.Uniform, 0, MaskKind.Other, false, null) { ActiveExact = onActive });
     }
 
     /// <summary>
@@ -156,7 +167,10 @@ internal sealed class StatementTransfer
         var window = calls.Any(call => ValueRules.IsWindowCall(call, _state));
         var exact = ValueRules.IsExact(statement.Reads, calls, _state);
         var held = !window && statement.Reads.All(name => _state.Get(name).IsHeld);
-        var guardedHeld = isGuarded && _state.Get(WindowNames.Active).IsExact && held;
+
+        // A guarded effect runs on the active lanes only: inputs the console's there are enough.
+        var onActive = !ActiveLaneFacts.Disabled && !window && !OtherLanePattern().IsMatch(statement.Text) && statement.Reads.All(name => _state.Get(name).OnActive == ValueFact.AllBits);
+        var guardedHeld = isGuarded && _state.Get(WindowNames.Active).IsExact && (held || onActive);
         var (uniform, allUniform) = (false, false);
 
         string? reason = null;
@@ -191,6 +205,34 @@ internal sealed class StatementTransfer
         return reason;
     }
 
+    /// <summary>
+    /// <paramref name="evaluate"/> with each value's bits equal to the console's on the active lanes read as exact; as it is
+    /// when <paramref name="text"/> reads another lane (a lane read or a quad operation may read an inactive one).
+    /// </summary>
+    private ValueFact OnActiveLanes(string text, Func<ValueFact> evaluate)
+    {
+        if (ActiveLaneFacts.Disabled)
+        {
+            return ValueFact.Unknown;
+        }
+
+        if (OtherLanePattern().IsMatch(text))
+        {
+            return evaluate();
+        }
+
+        _state.ActiveLanes = true;
+
+        try
+        {
+            return evaluate();
+        }
+        finally
+        {
+            _state.ActiveLanes = false;
+        }
+    }
+
     private void Assigned(string target, uint exact, uint held, uint uniform, uint allUniform)
     {
         if (target == WindowNames.Active)
@@ -220,4 +262,8 @@ internal sealed class StatementTransfer
 
         return 0;
     }
+
+    // A read of another lane: by number (vw_read, vw_read_fill) or of a quad neighbour.
+    [GeneratedRegex(@"\b(?:vw_read\w*|quad_perm|Quad\w+)\(")]
+    private static partial Regex OtherLanePattern();
 }

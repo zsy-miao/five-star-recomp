@@ -38,6 +38,16 @@ internal readonly record struct ValueFact(uint Exact, uint Held, uint Uniform, u
     /// </summary>
     public MaskKind? BallotOf { get; init; }
 
+    /// <summary>
+    /// The bits that equal the console's value on every lane active now in the window (with EXEC itself the console's): a
+    /// value written under <c>if (active)</c> from such inputs, whatever the inactive lanes keep. Valid while EXEC only
+    /// shrinks; read through <see cref="OnActive"/>, which includes <see cref="Exact"/>.
+    /// </summary>
+    public uint ActiveExact { get; init; }
+
+    /// <summary>The bits equal to the console's on every active lane: <see cref="ActiveExact"/> and <see cref="Exact"/>.</summary>
+    public uint OnActive => ActiveExact | Exact;
+
     public bool IsExact => Exact == AllBits;
 
     /// <summary>Each window lane's own bit is the console's.</summary>
@@ -69,6 +79,7 @@ internal readonly record struct ValueFact(uint Exact, uint Held, uint Uniform, u
         return new ValueFact(exact, held, uniform, allUniform, kind, nonEmpty, constant)
         {
             Full = first.Full && second.Full, OwnBits = first.HasOwnBits && second.HasOwnBits, BallotOf = SameBallot(first, second),
+            ActiveExact = first.OnActive & second.OnActive,
         };
     }
 

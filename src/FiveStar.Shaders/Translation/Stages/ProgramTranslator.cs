@@ -223,7 +223,7 @@ internal static partial class ProgramTranslator
                 continue;
             }
 
-            if (Enclosing(again, why) is not long site || any.ContainsKey(site) || entered.Contains(site))
+            if ((Enclosing(again, why) ?? Undecided(again, why)) is not long site || any.ContainsKey(site) || entered.Contains(site))
             {
                 return null;
             }
@@ -254,6 +254,25 @@ internal static partial class ProgramTranslator
         var start = Convert.ToInt64(path.Groups["start"].Value, Hex);
 
         return AnyLaneExchange.Enclosing(again.Blocks, again.Prologue, again.MeshThreads, again.Instructions, start);
+    }
+
+    /// <summary>
+    /// The branch on "any lane" that <paramref name="why"/> names when its mask's bits are the console's once the other
+    /// exchanges are in: a mask made where windows took different paths is not exact before those paths are exchanged,
+    /// so the first sites miss it.
+    /// </summary>
+    private static long? Undecided(TranslationState again, string? why)
+    {
+        var branch = AnyBranchPattern().Match(why ?? string.Empty);
+
+        if (ActiveLaneFacts.Disabled || !branch.Success)
+        {
+            return null;
+        }
+
+        var block = Convert.ToInt64(branch.Groups["block"].Value, Hex);
+
+        return AnyLaneExchange.At(again.Blocks, again.Prologue, again.MeshThreads, again.Instructions, block);
     }
 
     /// <summary>The branch addresses as exchange sites, numbered from 0 in their order.</summary>
@@ -335,6 +354,9 @@ internal static partial class ProgramTranslator
 
     [GeneratedRegex(@"^0x[0-9a-fA-F]+: the path from 0x(?<start>[0-9a-fA-F]+) has a barrier the console wave does not run")]
     private static partial Regex BarrierPathPattern();
+
+    [GeneratedRegex(@"^0x(?<block>[0-9a-fA-F]+): branch on !?vw_any\(")]
+    private static partial Regex AnyBranchPattern();
 
     /// <summary>The exchanges of one translation: first-lane sites, thread ids read directly, any-lane sites.</summary>
     private sealed record ExchangeSites(Dictionary<long, int> FirstLane, Dictionary<long, string> Direct, Dictionary<long, int> AnyLane)
