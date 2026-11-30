@@ -22,7 +22,7 @@ internal static class HostComposition
         Shims.D3D12X.Present.FramePacer.Rate = options.FrameRate;
         Shims.D3D12X.DebugLayer.ViewLiveness.Enabled = options.CheckViewLiveness;
 
-        Shims.D3D12X.DebugLayer.SnapshotSelfCheck.Configure(options.SnapshotSelfCheck);
+        ConfigureSelfCheck(options);
         Shims.D3D12X.IndirectClamp.WorkBudget = options.IndirectWorkBudget;
         Shims.D3D12X.Binding.SubmissionMirror.Enabled = options.MirrorAtSubmission;
         Shims.D3D12X.XboxDescriptorHeaps.WholeHeap = options.MirrorWholeHeap;
@@ -43,6 +43,25 @@ internal static class HostComposition
         Shims.D3D12X.DebugLayer.DispatchCaptures.TranslatedFolder = options.TranslatedDirectory;
 
         Shims.D3D12X.Resources.GpuTextureRegistry.RetireUnreferenced = !options.KeepUnmappedTextures;
+    }
+
+    /// <summary>
+    /// With <c>--stability-gate</c> the self-check runs on one work in
+    /// <see cref="Shims.D3D12X.DebugLayer.SnapshotSelfCheck.DefaultEvery"/> and only counts, for the stability report
+    /// (its frame-time cost is not measured, so it is not on in every boot); <c>--snapshot-self-check</c> sets its own
+    /// rate and logs its findings, <c>--no-snapshot-self-check</c> keeps it off under the gate.
+    /// </summary>
+    private static void ConfigureSelfCheck(HostOptions options)
+    {
+        var asked = options.SnapshotSelfCheck;
+        Shims.D3D12X.DebugLayer.SnapshotFindings.Quiet = asked is null;
+
+        if (asked is null && options.StabilityGate && !options.NoSnapshotSelfCheck)
+        {
+            asked = (Shims.D3D12X.DebugLayer.SnapshotSelfCheck.DefaultEvery, []);
+        }
+
+        Shims.D3D12X.DebugLayer.SnapshotSelfCheck.Configure(asked);
     }
 
     private static readonly TimeSpan LoadWindowSpan = TimeSpan.FromSeconds(120);
