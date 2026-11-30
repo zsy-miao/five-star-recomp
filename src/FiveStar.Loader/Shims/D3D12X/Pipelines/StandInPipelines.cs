@@ -36,6 +36,7 @@ internal sealed unsafe class StandInPipelines
 
     /// <summary>The kind of a stand-in that never builds.</summary>
     private const string HeldKind = "held";
+    private const string RayTracingCause = "ray tracing";
 
     /// <summary>Names listed in the summary's most skipped pipelines.</summary>
     private const int MostSkippedShown = 10;
@@ -43,6 +44,7 @@ internal sealed unsafe class StandInPipelines
     private readonly ConcurrentDictionary<nint, string> _names = new();
     private readonly ConcurrentDictionary<nint, StandInUse> _uses = new();
     private readonly ConcurrentDictionary<string, long> _skippedByName = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, nint> _skippedHandles = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, long> _skippedBefore = new(StringComparer.Ordinal);
     private readonly HashSet<nint> _small = [];
     private readonly HashSet<nint> _essential = [];
@@ -758,6 +760,7 @@ internal sealed unsafe class StandInPipelines
         if (count == 1)
         {
             _skippedKinds[name] = _kinds.GetValueOrDefault(standIn, string.Empty);
+            _skippedHandles[name] = standIn;
         }
 
         if (count == 1 && _skippedByName.Count <= SkipsLogged)
@@ -796,7 +799,50 @@ internal sealed unsafe class StandInPipelines
         var top = entries.OrderByDescending(entry => entry.Value).Take(MostSkippedShown)
             .Select(entry => $"{entry.Key} x{entry.Value} ({_skippedKinds.GetValueOrDefault(entry.Key, "?")})");
 
-        return $"most skipped: {string.Join(", ", top)}";
+        return $"most skipped: {string.Join(", ", top)}; {SkippedByCause(entries)}";
+    }
+
+    /// <summary>
+    /// Skipped work by why its stand-in stays: ray tracing, a --skip-pipelines text, a creation that failed, or the
+    /// state of its build (programs not made, still building, built since); and the pipelines most skipped for a cause
+    /// other than ray tracing.
+    /// </summary>
+    private string SkippedByCause(KeyValuePair<string, long>[] entries)
+    {
+        var causes = entries.Select(entry => (entry.Key, entry.Value, Cause: Cause(entry.Key))).ToList();
+        var totals = causes.GroupBy(entry => entry.Cause).OrderByDescending(group => group.Sum(entry => entry.Value))
+            .Select(group => $"{group.Key} {group.Sum(entry => entry.Value)} in {group.Count()}");
+        var others = causes.Where(entry => entry.Cause != RayTracingCause).OrderByDescending(entry => entry.Value).Take(MostSkippedShown)
+            .Select(entry => $"{entry.Key} x{entry.Value} ({entry.Cause})");
+
+        return $"skipped by cause: {string.Join(", ", totals)}; most skipped not for ray tracing: {string.Join(", ", others)}";
+    }
+
+    private string Cause(string name)
+    {
+        if (_skippedKinds.GetValueOrDefault(name) == HeldKind)
+        {
+            if (RayTracingPrograms.Skips(name))
+            {
+                return RayTracingCause;
+            }
+
+            var text = SkippedPipelines.Match(name, SkippedPipelines.Texts);
+
+            if (text is null)
+            {
+                return "creation failed";
+            }
+
+            return $"--skip-pipelines {text}";
+        }
+
+        if (!_skippedHandles.TryGetValue(name, out var standIn))
+        {
+            return "?";
+        }
+
+        return State(standIn);
     }
 
     /// <summary>Where a stand-in's build is, for the census: built since, waiting for its programs, still building, or released.</summary>
