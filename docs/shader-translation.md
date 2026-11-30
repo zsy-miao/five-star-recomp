@@ -307,7 +307,17 @@ of the console pipeline cache, and the loader to every pair the runtime would re
 
 A mesh producer linked to a PS's full layout can pass the 32 KB a mesh shader has for the outputs of its 128
 vertices. `StageLinker.TrimInputs(psHlsl)` drops the `PSIn` members the PS never reads first; the producer is then
-linked to the trimmed PS.
+linked to the trimmed PS, without the outputs that PS does not read. `fivestar shader link` links mesh pairs the same way.
+
+Packed halves (`HalfPacking`):
+
+| Item | Rule |
+|---|---|
+| When | the trimmed PS's inputs and the position still pass 32 KB (128 vertices x scalars x 4 B, plus the cull scalar of 128 primitives); or at translation, a PS whose inputs (one register each) and the position pass the 32 input registers (`PS_PedTextured_Eight_Decals`: nine params and the halves of thirteen) |
+| Which | ped and vehicle G-buffer pairs: `MS_VS_TransformD`, `MS_VS_TransformSkinD(_NoDeform)`, `MSNC_VS_PedTransformSkinAlpha`, `MSNC_VS_PedTransformSkin_Decals` with five f16 params each |
+| PS | each `ATTRLO<n>`/`ATTRHI<n>` pair becomes one `nointerpolation uint ATTRPK<n>`, the param's raw channels; each half is `f16tof32` of the three vertices' values (`GetAttributeAtVertex`) weighted by `SV_Barycentrics` (perspective-correct, as the halves were) |
+| Producer | exports the param's channels as they are (`asuint`) |
+| Cost | half the scalars of a packed param; a PS under the limit keeps hardware interpolation |
 
 ### Mesh shaders (NGG)
 

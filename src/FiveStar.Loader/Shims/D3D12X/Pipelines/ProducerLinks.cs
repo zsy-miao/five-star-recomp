@@ -17,8 +17,8 @@ namespace FiveStar.Loader.Shims.D3D12X.Pipelines;
 /// E_INVALIDARG. Such a producer is translated again with its outputs laid out for the pixel shader's inputs
 /// (<c>StageLinker.Link</c>) and compiled once into <c>&lt;name&gt;.link-&lt;key&gt;.dxil</c> beside the
 /// programs made on demand. For a mesh producer the pixel shader is first compiled without the inputs it never reads
-/// (<c>&lt;name&gt;.trim.dxil</c>, <see cref="StageLinker.TrimInputs"/>): its full layout passes the 32 KB a mesh
-/// program has for the outputs of its 128 vertices.
+/// (<c>&lt;name&gt;.trim.dxil</c>, <see cref="StageLinker.TrimInputs"/>, its f16 halves packed when even those inputs
+/// would pass it): its full layout passes the 32 KB a mesh program has for the outputs of its 128 vertices.
 /// </summary>
 internal sealed class ProducerLinks
 {
@@ -127,8 +127,10 @@ internal sealed class ProducerLinks
 
         if (_lost.TryAdd((producer, pixel), 0))
         {
-            var first = failure.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? failure;
-            ShimContext.Log?.Warn($"[d3d12_xs] pipeline {pixel} + {producer}: link failed: {first}; it stays a stand-in and its draws are skipped");
+            // Every line of the compiler's report, each on a line of its own.
+            var lines = failure.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var report = string.Concat(lines.Select(line => "\n      " + line));
+            ShimContext.Log?.Warn($"[d3d12_xs] pipeline {pixel} + {producer}: link failed; it stays a stand-in and its draws are skipped:{report}");
         }
 
         return null;

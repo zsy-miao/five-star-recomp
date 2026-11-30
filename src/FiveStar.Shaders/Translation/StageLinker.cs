@@ -25,9 +25,22 @@ public static partial class StageLinker
     private const string ReturnAnchor = "\n  return o;";
     private const string StagedAnchor = "\n    verts[in_gi] = o;";
     private const string MeshEntry = "out vertices Out verts[";
+    private const string Components = "xyzw";
+
+    // D3D12's mesh output limit; each primitive outputs its cull flag, one scalar.
+    private const int MeshOutputBytes = 32768;
+    private const int ScalarBytes = 4;
 
     // HLSL scalar type per DXIL signature component type (1 uint, 2 int, 3 float, 4..6 their 16-bit forms).
     private static readonly string[] ScalarTypes = ["float", "uint", "int", "float", "min16uint", "min16int", "min16float"];
+
+    /// <summary>An added f16 input: the low or the high halves of a parameter's channels, or both packed (<see cref="HalfPacking"/>).</summary>
+    private enum HalfForm
+    {
+        Low,
+        High,
+        Packed,
+    }
 
     /// <summary>The producer HLSL with its <c>Out</c> struct laid out for the consumer's PSV0 input elements.</summary>
     public static string Link(string producerHlsl, IReadOnlyList<PsvElement> consumerInputs)
@@ -75,6 +88,69 @@ public static partial class StageLinker
         linked = OutputNarrowing.Apply(linked, layout.Narrowed);
 
         return Drop(linked, dropped);
+    }
+
+    /// <summary>
+    /// A mesh program on its own with its last outputs (never a system value) written to static variables until its
+    /// outputs fit the 32 KB of its group; as it is when they fit. For its own compile only, which gives a pipeline the
+    /// signature its link is decided by: a pixel shader reading a dropped output gets the producer linked from the
+    /// full source (MSNC_VS_MirrorReflectionPedTransformSkinDecalsD exports 16 params and failed to compile at all).
+    /// </summary>
+    public static string FitMeshOutputs(string hlsl)
+    {
+        var entry = MeshCountsPattern().Match(hlsl);
+        var match = OutStructPattern().Match(hlsl);
+
+        if (!entry.Success || !match.Success)
+        {
+            return hlsl;
+        }
+
+        var vertices = int.Parse(entry.Groups["vertices"].Value, CultureInfo.InvariantCulture);
+        var primitives = int.Parse(entry.Groups["primitives"].Value, CultureInfo.InvariantCulture);
+        var lines = match.Groups["members"].Value.Split('\n');
+        var members = lines.Select(Parse).ToList();
+        var scalars = members.Sum(Scalars);
+        var dropped = new List<OutStructMember>();
+
+        for (var index = members.Count - 1; index >= 0 && ((scalars * vertices) + primitives) * ScalarBytes > MeshOutputBytes; index--)
+        {
+            if (!members[index].Semantic.StartsWith("SV_", StringComparison.Ordinal))
+            {
+                dropped.Add(members[index]);
+                scalars -= Scalars(members[index]);
+            }
+        }
+
+        if (dropped.Count == 0)
+        {
+            return hlsl;
+        }
+
+        var kept = lines.Where(line => !dropped.Exists(member => Parse(line).Name == member.Name));
+        var group = match.Groups["members"];
+
+        return Drop(hlsl[..group.Index] + string.Join("\n", kept) + hlsl[(group.Index + group.Length)..], dropped);
+    }
+
+    /// <summary>The 4-byte scalars of an output: its vector width times its array length.</summary>
+    private static int Scalars(OutStructMember member)
+    {
+        var shape = Regex.Match(member.Declaration, @"^[a-z]+?(?<width>[234]?)\s+\w+(?:\[(?<rows>\d+)\])?");
+        var width = 1;
+        var rows = 1;
+
+        if (shape.Groups["width"].Length > 0)
+        {
+            width = int.Parse(shape.Groups["width"].Value, CultureInfo.InvariantCulture);
+        }
+
+        if (shape.Groups["rows"].Success)
+        {
+            rows = int.Parse(shape.Groups["rows"].Value, CultureInfo.InvariantCulture);
+        }
+
+        return width * rows;
     }
 
     /// <summary>Writes and reads of dropped outputs go to a static variable of their type each.</summary>
@@ -156,7 +232,7 @@ public static partial class StageLinker
                 || pixelHlsl.Contains($"pin.{member.Groups["name"].Value}", StringComparison.Ordinal);
         });
 
-        return InputNarrowing.Apply(pixelHlsl[..group.Index] + string.Join("\n", kept) + pixelHlsl[(group.Index + group.Length)..]);
+        return HalfPacking.ApplyOverBudget(InputNarrowing.Apply(pixelHlsl[..group.Index] + string.Join("\n", kept) + pixelHlsl[(group.Index + group.Length)..]));
     }
 
     /// <summary>A key for the consumer inputs a link depends on: producers linked to equal inputs are the same.</summary>
@@ -186,16 +262,10 @@ public static partial class StageLinker
     }
 
     /// <summary>Writes an added f16 half from the members of its parameter register (all of them 0 when it has none).</summary>
-    private static string CopyHalf(string hlsl, IReadOnlyList<OutStructMember> members, (string Member, int Register, bool High) half)
+    private static string CopyHalf(string hlsl, IReadOnlyList<OutStructMember> members, (string Member, int Register, HalfForm Kind, int Columns) half)
     {
         var parameter = new Regex($@"^(?:p{half.Register}_(?<mask>[xyzw]+)|param{half.Register})$");
         var sources = members.Select(member => (Member: member, Match: parameter.Match(member.Name))).Where(entry => entry.Match.Success).ToList();
-        var shift = string.Empty;
-
-        if (half.High)
-        {
-            shift = " >> 16";
-        }
 
         if (sources.Count == 0)
         {
@@ -203,7 +273,7 @@ public static partial class StageLinker
         }
 
         var gathered = string.Concat(sources.Select(entry => Gather(entry.Member.Name, entry.Match.Groups["mask"].Value)));
-        var statement = $"\n  {{ float4 lk = 0;{gathered} o.{half.Member} = f16tof32(asuint(lk){shift}); }}";
+        var statement = $"\n  {{ float4 lk = 0;{gathered} o.{half.Member} = {HalfValue("lk", half.Kind, half.Columns)}; }}";
 
         // Vertex shaders fill o and return it; staging mesh shaders fill o and store it.
         if (!hlsl.Contains(MeshEntry, StringComparison.Ordinal))
@@ -228,7 +298,28 @@ public static partial class StageLinker
         // Mesh shaders that write their outputs at each export: copy the half where its parameter is exported.
         var export = new Regex($@"(verts\[in_gi\]\.(?:p{half.Register}_[xyzw]+|param{half.Register})\s*=[^;]*;)");
 
-        return export.Replace(hlsl, $"$1 verts[in_gi].{half.Member} = f16tof32(asuint(_e){shift});");
+        return export.Replace(hlsl, $"$1 verts[in_gi].{half.Member} = {HalfValue("_e", half.Kind, half.Columns)};");
+    }
+
+    /// <summary>An added half's value from its parameter's channels: the low or high f16 as a float, or both packed.</summary>
+    private static string HalfValue(string channels, HalfForm kind, int columns)
+    {
+        return kind switch
+        {
+            HalfForm.Low => $"f16tof32(asuint({channels}))",
+            HalfForm.High => $"f16tof32(asuint({channels}) >> 16)",
+            _ => $"asuint({channels}).{Components[..Math.Clamp(columns, 1, Components.Length)]}",
+        };
+    }
+
+    private static HalfForm HalfKind(string semantic)
+    {
+        return semantic switch
+        {
+            LowHalf => HalfForm.Low,
+            HighHalf => HalfForm.High,
+            _ => HalfForm.Packed,
+        };
     }
 
     private static string Gather(string member, string mask)
@@ -260,6 +351,9 @@ public static partial class StageLinker
         return $"{type} {AddedPrefix}{number}{array} : {element.Name}{element.SemanticIndex};";
     }
 
+    [GeneratedRegex(@"out vertices Out verts\[(?<vertices>\d+)\].*?out primitives MSPrim prims\[(?<primitives>\d+)\]")]
+    private static partial Regex MeshCountsPattern();
+
     [GeneratedRegex(@"^struct Out \{\n(?<members>.*?)\n\};", RegexOptions.Singleline | RegexOptions.Multiline)]
     private static partial Regex OutStructPattern();
 
@@ -282,7 +376,7 @@ public static partial class StageLinker
 
         public List<OutStructMember> Members { get; }
 
-        public List<(string Member, int Register, bool High)> Halves { get; } = [];
+        public List<(string Member, int Register, HalfForm Kind, int Columns)> Halves { get; } = [];
 
         /// <summary>Producer members declared narrower, as wide as the consumer reads them (<see cref="OutputNarrowing"/>).</summary>
         public List<(OutStructMember Member, int Width)> Narrowed { get; } = [];
@@ -323,9 +417,9 @@ public static partial class StageLinker
             var number = _lines.Count;
             _lines.Add("  " + prefix + Added(element, number));
 
-            if (name is LowHalf or HighHalf)
+            if (name is LowHalf or HighHalf or HalfPacking.PackedSemantic)
             {
-                Halves.Add(($"{AddedPrefix}{number}", element.SemanticIndex, name == HighHalf));
+                Halves.Add(($"{AddedPrefix}{number}", element.SemanticIndex, HalfKind(name), element.Columns));
             }
         }
 

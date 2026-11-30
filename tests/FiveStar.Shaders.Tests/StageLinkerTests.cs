@@ -210,6 +210,103 @@ public sealed class StageLinkerTests
         Assert.Contains("pos0 : SV_Position", linked, StringComparison.Ordinal);
     }
 
+    // A parameter holding f16 pairs: channel x 1.0 (low) and 2.0 (high), channel y 3.0 and 4.0, at every vertex.
+    private const string HalfProducer = """
+        struct Out {
+          float4 p0_xyzw : TEXCOORD0;
+          float4 pos0 : SV_Position;
+        };
+        Out main(uint vid : SV_VertexID) {
+          Out o;
+          float2 uv = float2((vid << 1) & 2, vid & 2);
+          o.p0_xyzw = asfloat(uint4(0x40003c00u, 0x44004200u, 0u, 0u));
+          o.pos0 = float4(uv * float2(1, -1) + float2(-1, 1), 0, 1);
+          return o;
+        }
+        """;
+
+    private const string HalfConsumer = """
+        struct PSIn {
+          float2 attrlo0 : ATTRLO0;
+          float2 attrhi0 : ATTRHI0;
+        };
+        uint4 main(PSIn pin) : SV_Target0 {
+          float4 attrlo0 = 0; attrlo0.xy = pin.attrlo0;
+          float4 attrhi0 = 0; attrhi0.xy = pin.attrhi0;
+          return uint4(asuint(attrlo0.x), asuint(attrhi0.x), asuint(attrlo0.y), 0u);
+        }
+        """;
+
+    [WarpFact]
+    public void Packed_halves_interpolated_from_the_vertices_read_as_the_halves_do()
+    {
+        var folder = Directory.CreateTempSubdirectory("fivestar-halves").FullName;
+        var workbench = new ShaderWorkbench(ShaderToolchain.Find(), folder);
+        var packed = HalfPacking.Apply(HalfConsumer);
+
+        Assert.Contains("nointerpolation uint2 attrpk0 : ATTRPK0;", packed, StringComparison.Ordinal);
+        Assert.DoesNotContain(": ATTRLO0", packed, StringComparison.Ordinal);
+
+        var pixel = workbench.Compile("ps_halves", packed, "ps");
+        var inputs = PsvSignatureParser.Parse(DxbcContainer.Parse(pixel).Find(PsvSignatureParser.ChunkCode)!.Data.Span).Inputs;
+        var linkedSource = StageLinker.Link(HalfProducer, inputs);
+        Assert.Contains("o.lnk0 = asuint(lk).xy;", linkedSource, StringComparison.Ordinal);
+
+        using var device = new WarpDevice();
+        var runner = new WarpRunner(device, UserDataBinding.RootConstants);
+        var result = runner.Graphics(Job(workbench.Compile("vs_halves", linkedSource, "vs"), pixel));
+        var values = result.Pixel(0, Size / 2, Size / 2).Select(BitConverter.UInt32BitsToSingle).ToArray();
+
+        Assert.Equal(1f, values[0], 5);
+        Assert.Equal(2f, values[1], 5);
+        Assert.Equal(3f, values[2], 5);
+    }
+
+    [Fact]
+    public void Halves_are_packed_only_when_a_mesh_program_could_not_export_the_inputs()
+    {
+        Assert.Equal(HalfConsumer, HalfPacking.ApplyOverBudget(HalfConsumer));
+
+        var members = string.Concat(Enumerable.Range(1, 15).Select(index => $"  float4 a{index}_xyzw : TEXCOORD{index};\n"));
+        var wide = HalfConsumer.Replace("struct PSIn {\n", "struct PSIn {\n" + members, StringComparison.Ordinal);
+        var packed = HalfPacking.ApplyOverBudget(wide);
+
+        Assert.Contains("nointerpolation uint2 attrpk0 : ATTRPK0;", packed, StringComparison.Ordinal);
+        Assert.Contains("float3 vw_bary : SV_Barycentrics;", packed, StringComparison.Ordinal);
+        Assert.Contains("attrhi0.xy = (pin.vw_bary.x * f16tof32(GetAttributeAtVertex(pin.attrpk0, 0) >> 16)", packed, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Halves_are_packed_when_the_inputs_pass_the_input_registers()
+    {
+        Assert.Equal(HalfConsumer, HalfPacking.ApplyOverRegisters(HalfConsumer));
+
+        var members = string.Concat(Enumerable.Range(1, 30).Select(index => $"  float4 a{index}_xyzw : TEXCOORD{index};\n"));
+        var wide = HalfConsumer.Replace("struct PSIn {\n", "struct PSIn {\n" + members, StringComparison.Ordinal);
+
+        Assert.Contains("nointerpolation uint2 attrpk0 : ATTRPK0;", HalfPacking.ApplyOverRegisters(wide), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_mesh_program_past_its_output_limit_compiles_without_its_last_outputs()
+    {
+        var members = string.Concat(Enumerable.Range(0, 16).Select(index => $"  float4 param{index} : TEXCOORD{index};\n"));
+        var writes = string.Concat(Enumerable.Range(0, 16).Select(index => $"  verts[in_gi].param{index} = {index};\n"));
+        var producer = $"struct Out {{\n{members}  float4 pos0 : SV_Position;\n}};\n"
+            + "void main(uint in_gi : SV_GroupIndex, out vertices Out verts[128], out indices uint3 tris[128], out primitives MSPrim prims[128]) {\n"
+            + $"{writes}  verts[in_gi].pos0 = 0;\n}}\n";
+
+        var fitted = StageLinker.FitMeshOutputs(producer);
+
+        // 4 + 14 x 4 scalars per vertex and one per primitive fit 32 KB; 4 + 15 x 4 do not.
+        Assert.DoesNotContain("param15 : TEXCOORD15", fitted, StringComparison.Ordinal);
+        Assert.Contains("unread_param15 = 15;", fitted, StringComparison.Ordinal);
+        Assert.Contains("unread_param14 = 14;", fitted, StringComparison.Ordinal);
+        Assert.Contains("param13 : TEXCOORD13", fitted, StringComparison.Ordinal);
+        Assert.Contains("pos0 : SV_Position", fitted, StringComparison.Ordinal);
+        Assert.Equal(fitted, StageLinker.FitMeshOutputs(fitted));
+    }
+
     private static PsvElement Element(string name, int index, int row)
     {
         return new PsvElement(name, index, 1, row, 4, 0, true, PsvSemanticKind.Arbitrary, 3, 2);

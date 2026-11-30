@@ -459,6 +459,8 @@ internal sealed partial class ProgramEmitter
             return Coherent(text);
         }
 
+        text = HalfPacking.ApplyOverRegisters(text);
+
         // EXEC starts with live pixels only; wave operations must still see helper lanes (needs ps_6_7).
         text = text.Replace("bool active = true", "bool active = !IsHelperLane()", StringComparison.Ordinal);
         text = WholeQuadEntry(text);

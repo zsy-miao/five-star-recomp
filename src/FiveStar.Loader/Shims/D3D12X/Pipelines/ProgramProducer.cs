@@ -382,6 +382,13 @@ internal sealed class ProgramProducer
     {
         CompileOutcome outcome;
 
+        // A mesh program whose outputs pass its 32 KB compiles without its last ones; a link restores them from the
+        // source for the pixel shaders that read them (ProducerLinks).
+        if (request.Profile == MeshProfile)
+        {
+            request = request with { Hlsl = StageLinker.FitMeshOutputs(request.Hlsl) };
+        }
+
         if (dxcOnly && Hosting is not null)
         {
             outcome = Hosting.Backend.Fallback(request, _compiler.Options.CompileTimeout, "dxc only");
@@ -490,7 +497,8 @@ internal sealed class ProgramProducer
         File.WriteAllText(linkedRequest.HlslPath, linked, Encoding.UTF8);
         File.WriteAllText(Path.ChangeExtension(dxilPath, ".log"), outcome.Error, Encoding.UTF8);
 
-        return $"link {ProgramStatus.CompileFailure}: {DxcCompiler.FirstError(outcome.Error)}";
+        // The whole report, not its first line: the validator's first line says only "validation errors".
+        return $"link {ProgramStatus.CompileFailure}: {outcome.Error.Trim()}";
     }
 
     /// <summary>
