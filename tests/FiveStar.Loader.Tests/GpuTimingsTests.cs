@@ -212,6 +212,40 @@ public sealed class GpuTimingsTests
         }
     }
 
+    /// <summary>
+    /// A list of the loader's own (a texture upload on its own queue) is one pass on that queue's number: untimed, its
+    /// GPU time showed only as a game pass taking longer.
+    /// </summary>
+    [WarpFact]
+    public void A_list_of_the_loaders_own_is_a_pass_on_its_own_queue()
+    {
+        using var gpu = GpuDevice.CreateWarp(debugLayer: false);
+        using var context = new CommandContext(gpu.Device);
+        using var queue = gpu.Device.CreateCommandQueue(new CommandQueueDescription(CommandListType.Direct));
+        using var fence = gpu.Device.CreateFence(1);
+
+        try
+        {
+            GpuTimings.Detach();
+            GpuTimings.Enable(true);
+            GpuTimings.Attach(gpu.Device.NativePointer, null);
+            nint list = context.List.NativePointer;
+
+            GpuTimings.OwnBegin(list, GpuTimings.UploadPass);
+            GpuTimings.OwnEnd(list);
+            context.ExecuteAndWait();
+            GpuTimings.OwnExecuted(GpuTimings.UploadQueue, queue.NativePointer, fence.NativePointer, 1, list);
+            GpuTimings.CollectNow();
+
+            Assert.Contains("queue #101 busy ", GpuTimings.Report(1), StringComparison.Ordinal);
+            Assert.Equal(1L, GpuTimings.Timed);
+        }
+        finally
+        {
+            GpuTimings.Detach();
+        }
+    }
+
     private const int HeavyFrames = 5;
     private const int RecordingsPerFrame = 5000;
     private const int RecycledLists = 64;

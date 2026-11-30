@@ -144,6 +144,7 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
             Detile(texture, source, fill.Slot.Data, fill.Count, only, layout);
             TextureUploadProfile.Mark(TextureUploadProfile.Detile);
             Record(fill.Slot, fill.Resource, texture.State, fill.Count, only, layout);
+            DebugLayer.GpuTimings.OwnEnd(fill.Slot.List.NativePointer);
             fill.Slot.List.Close();
             TextureUploadProfile.Mark(TextureUploadProfile.Record);
         }
@@ -202,6 +203,7 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
         try
         {
             RecordDetile(fill, texture.State, runs, shape, layout, (root, pipeline));
+            DebugLayer.GpuTimings.OwnEnd(fill.Slot.List.NativePointer);
             fill.Slot.List.Close();
             TextureUploadProfile.Mark(TextureUploadProfile.Record);
         }
@@ -260,6 +262,7 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
             }
 
             RecordZeros(fill, zeros, texture.State, layout);
+            DebugLayer.GpuTimings.OwnEnd(fill.Slot.List.NativePointer);
             fill.Slot.List.Close();
             TextureUploadProfile.Mark(TextureUploadProfile.Record);
         }
@@ -565,13 +568,13 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
                 if (fill.Index >= Slots)
                 {
                     After(_gameQueue!, _fence!, Volatile.Read(ref texture.SharedCopy));
-                    Volatile.Write(ref texture.GameCopy, Submit(_gameQueue!, _gameFence!, slot, ref _gameSubmitted));
+                    Volatile.Write(ref texture.GameCopy, Submit(_gameQueue!, _gameFence!, slot, ref _gameSubmitted, DebugLayer.GpuTimings.GameUploadQueue));
 
                     return true;
                 }
 
                 After(_queue!, _gameFence!, Volatile.Read(ref texture.GameCopy));
-                Volatile.Write(ref texture.SharedCopy, Submit(_queue!, _fence!, slot, ref _submitted));
+                Volatile.Write(ref texture.SharedCopy, Submit(_queue!, _fence!, slot, ref _submitted, DebugLayer.GpuTimings.UploadQueue));
 
                 return true;
             }
@@ -593,12 +596,14 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
     /// Under the lock: runs the slot's list on <paramref name="queue"/> and signals the next value of <paramref name="fence"/>,
     /// which is returned (the slot's value is the caller's to set before anything can fail: see <see cref="Finish"/>).
     /// </summary>
-    private static ulong Submit(ID3D12CommandQueue queue, ID3D12Fence fence, UploadSlot slot, ref ulong submitted)
+    private static ulong Submit(ID3D12CommandQueue queue, ID3D12Fence fence, UploadSlot slot, ref ulong submitted, int number)
     {
         ulong value = submitted + 1;
         slot.Fence = value;
         queue.ExecuteCommandList(slot.List);
         queue.Signal(fence, value).CheckError();
+
+        DebugLayer.GpuTimings.OwnExecuted(number, queue.NativePointer, fence.NativePointer, value, slot.List.NativePointer);
         Volatile.Write(ref submitted, value);
 
         return value;
@@ -903,6 +908,8 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
     private static void RecordZeros(Fill fill, ID3D12Resource zeros, int state, Footprints layout)
     {
         var list = fill.Slot.List;
+        DebugLayer.GpuTimings.OwnBegin(list.NativePointer, DebugLayer.GpuTimings.UploadPass);
+
         var resting = (ResourceStates)state;
         bool transition = state != CopyDestState;
 
@@ -926,6 +933,8 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
     private static void Record(UploadSlot slot, ID3D12Resource resource, int state, int count, bool[]? only, Footprints layout)
     {
         var list = slot.List;
+        DebugLayer.GpuTimings.OwnBegin(list.NativePointer, DebugLayer.GpuTimings.UploadPass);
+
         var resting = (ResourceStates)state;
         bool transition = state != CopyDestState;
 
@@ -960,6 +969,8 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
     {
         var slot = fill.Slot;
         var list = slot.List;
+        DebugLayer.GpuTimings.OwnBegin(list.NativePointer, DebugLayer.GpuTimings.DetilePass);
+
         var scratch = slot.Scratch!;
         nint native = list.NativePointer;
         list.ResourceBarrierTransition(scratch, ResourceStates.Common, ResourceStates.UnorderedAccess);
