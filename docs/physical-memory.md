@@ -268,8 +268,29 @@ removal report counts the GPU writes recorded into the heap by kind.
 
 **State: works, off by default.** With the flag fixed the heap holds the whole 2.2 GiB through the boot and the
 GPU's busiest queue does about 40% less work a frame ([Measured](#measured)). It stays an A/B until more boots with
-capture runs show whether one frame of a stretched streak in the one such boot (I10) is its doing. Not started: write-combined XMem frames (the 1.6 GiB range, the GPU pool's pieces), which need
-the page store to give frames from an upload heap mapped at the reservation.
+capture runs show whether one frame of a stretched streak in the one such boot (I10) is its doing.
+
+**The write-combined page ranges (not started).** The census's 1,664 MiB of 0x2404 pages are two ranges
+(census of a 250 s boot, 64 KiB blocks):
+
+| Range | Blocks | Each block mapped | CPU writes, reads | GPU reads, writes (recorded) | DirectStorage | Under textures |
+|---|---|---|---|---|---|---|
+| the 1,617 MiB reservation (flags 0x23) | 25,874 | once, never remapped | 0, 0 | 6,519, 6,926 | 0 | 18,324 blocks |
+| the 47 MiB piece of the GPU pool's placeholder | 752 | once | 720, 13 | 3,053,589, 22,767 | 0 | 0 |
+
+A frame mapped once and never again is what a BAR heap can hold: its bytes live at one address. It would take:
+
+| Step | What |
+|---|---|
+| Reservation | the reservation (or the placeholder piece, freed first) becomes a GPU upload heap steered to its address, as for the graphics heap |
+| First mapping | binds the frame to its place in the heap: the page store records (heap, offset) for the frame instead of its section page and copies the section page's bytes in; the frame's first mapping (the idle pool mapping, flags 0x2004) must then never be read or written, which the census shows but nothing enforces |
+| Everything that finds a frame | `TryLocate`, the address map, placed buffers, `WriteFrames` and the zeroing on free go to the heap for a bound frame |
+| Remap, unmap, free | copy the bytes back to the section page and unbind, or refuse the heap for that reservation from then on; none seen in a boot |
+| Budget | 1.6 GiB more local memory on top of 2.2 GiB: needs a local-budget check and the system-memory path as the fallback |
+
+The piece is where the gain is: it is read by the GPU on almost every recorded access, and it is small. The big
+range is GPU-only and mostly under textures, whose desktop copies already live in video memory, so it would gain
+little. Not yet confirmed: which pool's frames the big range takes (the 0x380 streaming pool's, by its size).
 
 ## Measured
 
