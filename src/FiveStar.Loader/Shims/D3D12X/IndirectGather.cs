@@ -589,7 +589,8 @@ internal static unsafe class IndirectGather
     /// <summary>The pipelines whose work ended gathering most often, by name.</summary>
     private static string CloserSummary()
     {
-        var parts = Closers.OrderByDescending(entry => entry.Value).Take(TopClosers)
+        // ToArray is the dictionary's own snapshot: ordering it directly throws when a recording thread adds a pipeline meanwhile.
+        var parts = Closers.ToArray().OrderByDescending(entry => entry.Value).Take(TopClosers)
             .Select(entry => $"{QueueProgress.PipelineName(entry.Key)} x{entry.Value}");
 
         return string.Join(", ", parts);

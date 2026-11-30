@@ -61,7 +61,8 @@ internal static unsafe class ViewCensus
 
         var text = new StringBuilder(string.Create(CultureInfo.InvariantCulture, $"  [view census] {Counts.Count} kinds of texture view at an address:"));
 
-        foreach (var (key, count) in Counts.OrderByDescending(entry => entry.Value).Take(Lines))
+        // ToArray is the dictionary's own snapshot: ordering it directly throws when another thread adds a kind meanwhile.
+        foreach (var (key, count) in Counts.ToArray().OrderByDescending(entry => entry.Value).Take(Lines))
         {
             text.Append(CultureInfo.InvariantCulture, $"\n      {count} x {key}");
         }
