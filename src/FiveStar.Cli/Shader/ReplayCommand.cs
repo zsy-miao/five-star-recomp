@@ -26,6 +26,7 @@ internal static class ReplayCommand
     private const string SavedExtension = ".bin";
     private const string VideoMemory = "video";
     private const string SystemMemory = "system";
+    private const int TwoBarriers = 2;
 
     public static int Run(IReadOnlyList<string> args)
     {
@@ -33,7 +34,7 @@ internal static class ReplayCommand
 
         if (arguments.Positional.Count != 1)
         {
-            throw new ArgumentException("replay <capture folder> [--adapter hardware|warp|<index>] [--hlsl <file> | --translator current] [--runs N] [--tolerance F] [--shown N] [--backend hlsl|dxil|dxil-only] [--debug-layer] [--group-wave] [--save-outputs <dir>] [--expected <dir>] [--game-memory video|system]");
+            throw new ArgumentException("replay <capture folder> [--adapter hardware|warp|<index>] [--hlsl <file> | --translator current] [--runs N] [--tolerance F] [--shown N] [--backend hlsl|dxil|dxil-only] [--debug-layer] [--group-wave] [--save-outputs <dir>] [--expected <dir>] [--game-memory video|system] [--bench N]");
         }
 
         var folder = new CaptureFolder(arguments.Positional[0]);
@@ -43,6 +44,15 @@ internal static class ReplayCommand
         using var device = Device(arguments.Option("adapter") ?? Hardware, arguments.Flag(DebugLayerFlag));
         var tolerance = Tolerance(arguments.Option("tolerance"));
         var import = ImportGameMemory(arguments.Option("game-memory"));
+        var bench = arguments.IntegerOption("bench");
+
+        if (bench is not null)
+        {
+            Bench(device, folder, capture, candidate, bench.Value, arguments.IntegerOption("runs") ?? DefaultRuns, import);
+
+            return Success;
+        }
+
         var report = Replay(device, folder, capture, candidate, arguments.IntegerOption("runs") ?? DefaultRuns, tolerance, arguments.IntegerOption("shown") ?? DefaultShown, arguments.Option("expected"), import);
         Print(capture, candidate, device, report, import);
         SaveOutputs(arguments.Option("save-outputs"), report.Outcome);
@@ -88,6 +98,34 @@ internal static class ReplayCommand
         }
 
         return new ReplayReport(outcome, differences, device.TakeErrors());
+    }
+
+    /// <summary>
+    /// <c>--bench N</c>: the dispatch N times in one list per row, each row adding one thing the frame records around
+    /// a dispatch; microseconds per dispatch, the median over the runs.
+    /// </summary>
+    private static void Bench(GpuDevice device, CaptureFolder folder, DispatchCapture capture, ReplayCandidate candidate, int repeat, int runs, bool imported)
+    {
+        ReplayBench[] rows =
+        [
+            new("one dispatch alone", 1, 1, Rebind: false, StampEach: false),
+            new("back to back, no barrier", repeat, 0, Rebind: false, StampEach: false),
+            new("a UAV barrier after each", repeat, 1, Rebind: false, StampEach: false),
+            new("two UAV barriers after each", repeat, TwoBarriers, Rebind: false, StampEach: false),
+            new("UAV barrier, heaps and roots set again", repeat, 1, Rebind: true, StampEach: false),
+            new("UAV barrier, a timestamp after each", repeat, 1, Rebind: false, StampEach: true),
+            new("UAV barrier, rebind and timestamp", repeat, 1, Rebind: true, StampEach: true),
+        ];
+
+        var memory = imported ? SystemMemory : VideoMemory;
+        Console.WriteLine($"{capture.Program.Name} on {device.AdapterName}: {capture.Dispatches.Count} dispatch(es) per copy, game memory in {memory} memory");
+        var replay = new DispatchReplay(device.Device) { ImportGameMemory = imported };
+
+        foreach (var row in rows)
+        {
+            double perDispatch = replay.Bench(folder, capture, candidate.Dxil, row, runs);
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  {row.Name} (x{row.Repeat}): {perDispatch:F2} us per dispatch"));
+        }
     }
 
     /// <summary>The first run's outputs as <c>&lt;resource&gt;.bin</c> in <paramref name="directory"/>, for <c>--expected</c>.</summary>
