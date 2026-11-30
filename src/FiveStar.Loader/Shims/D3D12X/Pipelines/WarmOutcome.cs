@@ -9,7 +9,7 @@ internal enum WarmOutcome
     /// <summary>The driver built it and the cache stored it.</summary>
     Built,
 
-    /// <summary>The cache already had it, an earlier run saw it refused, or another record makes the same pipeline.</summary>
+    /// <summary>The cache already had it, another record makes the same pipeline, or --skip-pipelines or ray tracing holds it.</summary>
     Skipped,
 
     /// <summary>A shader has no translated program (the game's creation fails the same way).</summary>
@@ -23,4 +23,7 @@ internal enum WarmOutcome
 
     /// <summary>The cache had it and it was loaded (<c>--warm-load-cached</c>): the driver compiled it into its own shader cache.</summary>
     Loaded,
+
+    /// <summary>Not tried: an earlier run recorded the driver's refusal, which still holds (<see cref="WarmFailures"/>).</summary>
+    SkippedRefused,
 }

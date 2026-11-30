@@ -88,7 +88,8 @@ flowchart LR
 | The object | our own `ID3D12PipelineState` (`StandInPipelineObject`): a vtable, the desktop pipeline once built, 0x20 zero bytes the game reads, its own reference count; its last Release releases the desktop pipeline |
 | Set while unbuilt | the list sets nothing and drops its draws, dispatches and ExecuteIndirect calls until the next SetPipelineState |
 | Derive (slot 55) from a stand-in | uses the description kept under the stand-in's address |
-| A build that fails with E_OUTOFMEMORY | is queued again 2 minutes later, twice at most (`OutOfMemoryRetries`); other failures are final |
+| A build that fails with E_OUTOFMEMORY | is queued again 2 minutes later, then after waits doubling up to 64 minutes, with no cap on the builds (`RetryWait`), also when it failed within the creation budget; the log line holds the memory in use and free and the shader table's size. Other failures are final, among them an estimate past the machine's whole memory |
+| A heavy build whose key is cached but whose segment is still opening | waits up to 2 minutes for the segments instead of compiling (`LoadOrWait`) |
 | Pipelines that must not be stand-ins | are waited for at their first use ([programs-on-demand.md](programs-on-demand.md#pipelines-made-at-first-use)) |
 
 **Waiting by name.** `--wait-pipelines <part,...>` waits, instead of skipping, for a stand-in whose name holds one of
@@ -134,11 +135,17 @@ never wait.
 
 | Host ended (`PipelineHost.FollowUp`) | Then |
 |---|---|
-| built, refused, or E_OUTOFMEMORY far below its limit (the driver's own answer: an RTX 5090 at a peak under 1 GB of 24) | the loader creates it itself |
+| built, refused, or E_OUTOFMEMORY far below its limit (the driver's own answer: an RTX 5090 at a peak under 1 GB of 24) | the loader creates it itself; after such a refusal its builds again skip the host |
 | past 10 minutes within its memory | the loader compiles it itself, with no time limit |
 | at its memory limit, below the vendor's cap | a stand-in, built again later (E_OUTOFMEMORY retries) |
 | at the cap, or the driver crashed | a stand-in for the boot; past the cap it is recorded like an unbuildable one |
 | No compile runs | one always may start |
+
+Every host is a new process in a new job with a device of its own (feature level 12_0, default settings), so nothing
+of an earlier host or of the loader's device (its shader tables, its background-work mode) reaches it, and a host
+started again for the same pipeline begins as the refused one did. The job limits commit, and a single commit it
+refuses never counts in the peak: a low peak alone does not rule the limit out. The host's line gives the peak to a
+tenth of a GB, and the loader's own create that follows runs under no job.
 
 Private bytes count the compile host's and leave out the loader's write-combined memory. Program work waits for the
 same ceiling, so `--warm-pipelines` runs bounded too. The sample summary names the driver compiles running (pipeline,

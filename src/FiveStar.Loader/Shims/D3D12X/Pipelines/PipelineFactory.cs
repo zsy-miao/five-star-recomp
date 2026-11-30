@@ -38,10 +38,14 @@ internal sealed unsafe class PipelineFactory
 
     private const int MegabyteShift = 20;
     private const int GigabyteShift = 30;
+    private const double BytesPerGigabyte = 1L << GigabyteShift;
 
     /// <summary>D3D12_RASTERIZER_DESC.CullMode and D3D12_CULL_MODE_NONE (d3d12.h).</summary>
     private const int CullModeOffset = 4;
     private const int NoCulling = 1;
+
+    /// <summary>The most a heavy build waits for the cache's segments to open before it compiles (they open in seconds).</summary>
+    private static readonly TimeSpan SegmentWait = TimeSpan.FromMinutes(2);
 
     private readonly object _gate = new();
     private readonly object _heavy = new();
@@ -53,6 +57,9 @@ internal sealed unsafe class PipelineFactory
     private readonly RectanglePipelines? _rectangles;
     private readonly Dictionary<nint, GraphicsPipelineDescription> _created = [];
     private readonly Lazy<PipelineHostRequest?> _hostRequest;
+
+    /// <summary>Pipelines whose host the driver refused out of memory far below its limit (<see cref="PipelineHostOutcome.DriverOutOfMemory"/>).</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _hostRefused = new(StringComparer.Ordinal);
 
     /// <param name="device2">A desktop ID3D12Device2 (the caller keeps it alive).</param>
     /// <param name="rootSignature">The root signature of translated programs on that device (<see cref="BindlessRoot"/>).</param>
@@ -118,6 +125,15 @@ internal sealed unsafe class PipelineFactory
     /// of leaving it to the program workers (<see cref="ProducerLinks"/>).
     /// </summary>
     public bool LinkInline { get; init; }
+
+    /// <summary>The host heavy pipelines are built in first; null takes <see cref="PipelineHost.Current"/> (a test gives its own).</summary>
+    public PipelineHost? Host { get; init; }
+
+    /// <summary>
+    /// The DXIL size past which a pipeline is heavy here: built in the host first, and waiting for its cache segment
+    /// (<see cref="CompileBudget.IsHeavy"/>; a test lowers it).
+    /// </summary>
+    public long HostedPast { get; init; } = CompileBudget.HeavyShaderBytes;
 
     public int Graphics(GraphicsPipelineDescription description, Guid* iid, nint* result)
     {
@@ -760,7 +776,7 @@ internal sealed unsafe class PipelineFactory
             // pipelines that differ only in what the desktop form drops): the build of the first one stored it.
             nint cached = 0;
 
-            if (Cache is not null && !HResult.Failed(Cache.Load(stream, &iid, &cached)))
+            if (Cache is not null && Cached(stream, iid, &cached, what))
             {
                 CompileBudget.Exit(ticket);
 
@@ -791,6 +807,39 @@ internal sealed unsafe class PipelineFactory
         }
     }
 
+    /// <summary>
+    /// Loads <paramref name="stream"/> from the cache into <paramref name="result"/>; false when it is built instead. A
+    /// heavy one (never on a game thread) waits for its segment to open rather than compile for minutes. A pipeline the
+    /// cache holds and does not give is named once with the reason, so a boot that compiles what the last one stored
+    /// says why.
+    /// </summary>
+    private bool Cached(DesktopStream stream, Guid iid, nint* result, string what)
+    {
+        var wait = TimeSpan.Zero;
+
+        if (stream.ShaderBytes > HostedPast)
+        {
+            wait = SegmentWait;
+        }
+
+        int hr = Cache!.LoadOrWait(stream, &iid, result, wait);
+
+        if (!HResult.Failed(hr))
+        {
+            return true;
+        }
+
+        // A light one whose segment is still opening is built in less time than the wait: not worth a line each.
+        bool opening = hr == HResult.Pending && wait == TimeSpan.Zero;
+
+        if (hr != HResult.NotFound && !opening)
+        {
+            _warnings.Warn($"cached-{hr:x8}-{what}", $"[d3d12_xs] pipeline cache: {what} is cached but was not loaded ({HResult.Format(hr)}, {Diagnostics.MemorySnapshot.Summary()}); it is built again");
+        }
+
+        return false;
+    }
+
     /// <summary>The driver compile of an admitted pipeline: in a pipeline host first when one is on, the heaviest one at a time.</summary>
     private PipelineResult Compile(DesktopStream stream, Guid iid, string what)
     {
@@ -803,12 +852,12 @@ internal sealed unsafe class PipelineFactory
 
         if (stream.ShaderBytes < HeavyShaderBytes)
         {
-            return BuildNow(stream, iid);
+            return BuildNow(stream, iid, what);
         }
 
         lock (_heavy)
         {
-            return BuildNow(stream, iid);
+            return BuildNow(stream, iid, what);
         }
     }
 
@@ -819,16 +868,19 @@ internal sealed unsafe class PipelineFactory
     /// </summary>
     private PipelineResult? BuildInHost(DesktopStream stream, string what)
     {
-        var host = PipelineHost.Current;
+        var host = Host ?? PipelineHost.Current;
 
-        if (host is null || !CompileBudget.IsHeavy(stream.ShaderBytes))
+        if (host is null || stream.ShaderBytes <= HostedPast)
         {
             return null;
         }
 
         var request = _hostRequest.Value;
 
-        if (request is null)
+        // Every host is a new process with a new job and device, so one the driver refused far below its limit starts
+        // in the state the last one did and is refused again (an RTX 5090: in 12 s, then in 1 s twice): the builds again
+        // of that pipeline go straight to the loader's own create.
+        if (request is null || _hostRefused.ContainsKey(stream.Key))
         {
             return null;
         }
@@ -838,7 +890,9 @@ internal sealed unsafe class PipelineFactory
         // Start and end in the log, not only as details: a host's driver compile overlaps whatever else the GPU does.
         ShimContext.Log?.Info($"  [d3d12_xs] pipeline host: {what} ({stream.ShaderBytes >> MegabyteShift} MB of DXIL) started, limit {limit >> GigabyteShift} GB");
         var result = host.Build(request, stream, limit, PipelineHost.DefaultTimeLimit);
-        string line = $"[d3d12_xs] pipeline host: {what} ({stream.ShaderBytes >> MegabyteShift} MB of DXIL) {result.Outcome} (0x{result.HResult:x8}) after {result.Seconds:F0} s, peak {result.PeakBytes >> GigabyteShift} GB of {limit >> GigabyteShift} GB";
+
+        // The peak to a tenth: "0 GB of 24" did not say whether the host had compiled anything.
+        string line = $"[d3d12_xs] pipeline host: {what} ({stream.ShaderBytes >> MegabyteShift} MB of DXIL) {result.Outcome} (0x{result.HResult:x8}) after {result.Seconds:F0} s, peak {result.PeakBytes / BytesPerGigabyte:F1} GB of {limit >> GigabyteShift} GB";
 
         switch (PipelineHost.FollowUp(result, limit, CompileBudget.VendorId))
         {
@@ -847,11 +901,16 @@ internal sealed unsafe class PipelineFactory
 
                 return null;
             case PipelineHostFollowUp.LoaderBuilds:
-                ShimContext.Log?.Warn($"{line}: {result.Reason ?? HostNote(result.Outcome)}; the loader builds it itself");
+                ShimContext.Log?.Warn($"{line}: {result.Reason ?? HostNote(result.Outcome)}; the loader builds it itself ({Diagnostics.MemorySnapshot.Summary()})");
+
+                if (result.Outcome == PipelineHostOutcome.DriverOutOfMemory)
+                {
+                    _ = _hostRefused.TryAdd(stream.Key, 0);
+                }
 
                 return null;
             case PipelineHostFollowUp.RetryLater:
-                // E_OUTOFMEMORY: the stand-in's build is queued again later (StandInPipelines.OutOfMemoryRetries).
+                // E_OUTOFMEMORY: the stand-in's build is queued again later (StandInPipelines.RetryWait).
                 ShimContext.Log?.Warn(line + "; built again later, a stand-in meanwhile");
 
                 return new PipelineResult(HResult.OutOfMemory, 0);
@@ -904,17 +963,23 @@ internal sealed unsafe class PipelineFactory
             ShimContext.Log?.Warn($"[d3d12_xs] pipeline {what} ({stream.ShaderBytes >> MegabyteShift} MB of DXIL) not built: its compile is expected to take {estimate} GB, more than this machine can give; it stays a stand-in");
         }
 
-        return new PipelineResult(HResult.OutOfMemory, 0);
+        // Not E_OUTOFMEMORY, which is built again later without end: this one's estimate is past the machine's whole
+        // memory, whatever is free.
+        return new PipelineResult(HResult.Fail, 0);
     }
 
-    private PipelineResult BuildNow(DesktopStream stream, Guid iid)
+    /// <summary>
+    /// The loader's own create, stored in the cache whatever came before it (a host that built, refused or ran out of
+    /// time); a pipeline the cache did not take is named once, as the next boot builds it again.
+    /// </summary>
+    private PipelineResult BuildNow(DesktopStream stream, Guid iid, string what)
     {
         nint pipeline = 0;
         int hr = stream.Create(_device2, &iid, &pipeline);
 
-        if (!HResult.Failed(hr) && pipeline != 0)
+        if (!HResult.Failed(hr) && pipeline != 0 && Cache is not null && !Cache.Store(stream.Key, pipeline))
         {
-            Cache?.Store(stream.Key, pipeline);
+            _warnings.Warn($"unstored-{what}", $"[d3d12_xs] pipeline cache: {what} was built but not stored; the next boot builds it again");
         }
 
         return new PipelineResult(hr, pipeline);

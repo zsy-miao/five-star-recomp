@@ -3,8 +3,10 @@
 
 using System.Diagnostics;
 using System.IO.MemoryMappedFiles;
+using System.Runtime.CompilerServices;
 using FiveStar.Graphics;
 using FiveStar.Loader.Diagnostics;
+using FiveStar.Loader.Native;
 using FiveStar.Loader.Shims.D3D12X.Pipelines;
 using FiveStar.Loader.Tests.Support;
 using FiveStar.Shaders.Hardware;
@@ -256,6 +258,120 @@ public sealed unsafe class D3D12XPipelineCacheTests
     }
 
     [DxcFact]
+    public void A_cached_pipeline_whose_segment_is_still_opening_is_loaded_after_a_wait_not_built_again()
+    {
+        // Each boot stored the 3 MB light-chain pipelines and the next compiled them again: asked for before the segment
+        // holding them was open, the load answered E_PENDING and the build went to the driver.
+        var folder = Directory.CreateTempSubdirectory("fivestar-psowait-");
+
+        try
+        {
+            using var device = GpuDevice.CreateWarp(debugLayer: false);
+            var (device2, root) = DesktopObjects(device.Device.NativePointer);
+            var program = TranslatedProgram.Of("cs", HardwareStage.Compute, Compile(folder.FullName));
+            var description = new ComputePipelineDescription(0, new ShaderSource(ShaderSourceKind.CacheCode, new byte[24]));
+            var log = new LoaderLog(new StringWriter(), null, false);
+
+            var (first, factory) = CacheAndFactory(folder.FullName, device2, root, program, log);
+            Assert.Equal(PrebuildOutcome.Built, new JournalPrebuild(factory, first).Build(new WarmTarget(0, null, description)));
+            using var stream = factory.PrepareCompute(description)!.Stream;
+            first.Dispose();
+
+            // Opened and asked at once, as a boot's first creations are: its segments are still being opened.
+            using var next = PipelineLibraryCache.Open(folder.FullName, device2, log)!;
+            var iid = DesktopDevice.PipelineStateIid;
+            nint pipeline;
+
+            Assert.Equal(0, next.LoadOrWait(stream, &iid, &pipeline, TimeSpan.FromMinutes(1)));
+            DesktopDevice.Release(pipeline);
+            DesktopDevice.Release(root);
+            DesktopDevice.Release(device2);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [DxcFact]
+    public void A_pipeline_the_loader_builds_after_its_host_refused_is_stored_and_loaded_by_the_next_boot()
+    {
+        // An RTX 5090: the host's driver refused two light-chain compute pipelines out of memory in each of four boots,
+        // the loader built them itself, and the next boot started the same host compile. The loader's own build is
+        // stored like any other, and the next process loads it without starting a host.
+        var folder = Directory.CreateTempSubdirectory("fivestar-psohost-");
+
+        try
+        {
+            using var device = GpuDevice.CreateWarp(debugLayer: false);
+            var (device2, root) = DesktopObjects(device.Device.NativePointer);
+            var program = TranslatedProgram.Of("cs", HardwareStage.Compute, Compile(folder.FullName));
+            var description = new ComputePipelineDescription(0, new ShaderSource(ShaderSourceKind.CacheCode, new byte[24]));
+            var log = new LoaderLog(new StringWriter(), null, false);
+            var asked = new StrongBox<int>();
+
+            var (first, factory) = CacheAndFactory(folder.FullName, device2, root, program, log, RefusingHost(asked));
+            Assert.Equal(PrebuildOutcome.Built, new JournalPrebuild(factory, first).Build(new WarmTarget(0, null, description)));
+            Assert.Equal(1, asked.Value);
+            Assert.Contains(" 1 stored", first.Summary, StringComparison.Ordinal);
+            first.Dispose();
+
+            var (next, later) = CacheAndFactory(folder.FullName, device2, root, program, log, RefusingHost(asked));
+            var result = later.Build(later.PrepareCompute(description)!.Stream, DesktopDevice.PipelineStateIid, "cs");
+
+            Assert.Equal((HResult.Ok, 1), (result.Hr, asked.Value));
+            Assert.Contains(" 1 loaded", next.Summary, StringComparison.Ordinal);
+            DesktopDevice.Release(result.Pipeline);
+            next.Dispose();
+            DesktopDevice.Release(root);
+            DesktopDevice.Release(device2);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [DxcFact]
+    public void A_pipeline_whose_host_the_driver_refused_goes_straight_to_the_loader_when_built_again()
+    {
+        // The water's temporal resolve on an RTX 5090: refused in the host after 12 s, then twice more after 1 s each. A
+        // new host starts as the refused one did, so the builds again of that pipeline ask none (no cache here, so
+        // every build compiles).
+        var folder = Directory.CreateTempSubdirectory("fivestar-psorefused-");
+
+        try
+        {
+            using var device = GpuDevice.CreateWarp(debugLayer: false);
+            var (device2, root) = DesktopObjects(device.Device.NativePointer);
+            var program = TranslatedProgram.Of("cs", HardwareStage.Compute, Compile(folder.FullName));
+            var description = new ComputePipelineDescription(0, new ShaderSource(ShaderSourceKind.CacheCode, new byte[24]));
+
+            var warnings = new OnceLog(new LoaderLog(new StringWriter(), null, false));
+            var builds = new PipelineBuildQueue(1, PipelineBuildQueue.AnyTime);
+            var asked = new StrongBox<int>();
+            var standIns = new StandInPipelines(TimeSpan.Zero, builds, builds, warnings);
+            var factory = new PipelineFactory(device2, root, new FixedProgramLibrary(program), new ProgramSignatures(folder.FullName), warnings, null, standIns, null) { Host = RefusingHost(asked), HostedPast = 0 };
+
+            for (var build = 0; build < 3; build++)
+            {
+                var result = factory.Build(factory.PrepareCompute(description)!.Stream, DesktopDevice.PipelineStateIid, "cs");
+
+                Assert.Equal(HResult.Ok, result.Hr);
+                DesktopDevice.Release(result.Pipeline);
+            }
+
+            Assert.Equal(1, asked.Value);
+            DesktopDevice.Release(root);
+            DesktopDevice.Release(device2);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [DxcFact]
     public void Journaled_pipelines_missing_from_the_cache_are_counted_and_followed_until_built()
     {
         var folder = Directory.CreateTempSubdirectory("fivestar-coverage-");
@@ -318,7 +434,7 @@ public sealed unsafe class D3D12XPipelineCacheTests
             {
                 for (var index = 0; index < Saves; index++)
                 {
-                    cache.Store(Guid.NewGuid().ToString("N"), kept);
+                    _ = cache.Store(Guid.NewGuid().ToString("N"), kept);
                     cache.Save();
                 }
             });
@@ -509,7 +625,7 @@ public sealed unsafe class D3D12XPipelineCacheTests
     }
 
     /// <summary>A cache on <paramref name="folder"/> with its segments open, and a factory that builds into it.</summary>
-    private static (PipelineLibraryCache Cache, PipelineFactory Factory) CacheAndFactory(string folder, nint device2, nint root, TranslatedProgram program, LoaderLog log)
+    private static (PipelineLibraryCache Cache, PipelineFactory Factory) CacheAndFactory(string folder, nint device2, nint root, TranslatedProgram program, LoaderLog log, PipelineHost? host = null)
     {
         var warnings = new OnceLog(log);
         var builds = new PipelineBuildQueue(1, PipelineBuildQueue.AnyTime);
@@ -517,9 +633,26 @@ public sealed unsafe class D3D12XPipelineCacheTests
 
         var cache = PipelineLibraryCache.Open(folder, device2, log)!;
         Assert.True(cache.WaitForSegments(TimeSpan.FromMinutes(1)));
-        var factory = new PipelineFactory(device2, root, new FixedProgramLibrary(program), new ProgramSignatures(folder), warnings, null, new StandInPipelines(TimeSpan.Zero, builds, builds, warnings), cache);
+        var standIns = new StandInPipelines(TimeSpan.Zero, builds, builds, warnings);
+
+        // With a host every pipeline counts as heavy, so the test's small program goes through it.
+        long hostedPast = host is null ? CompileBudget.HeavyShaderBytes : 0;
+        var factory = new PipelineFactory(device2, root, new FixedProgramLibrary(program), new ProgramSignatures(folder), warnings, null, standIns, cache) { Host = host, HostedPast = hostedPast };
 
         return (cache, factory);
+    }
+
+    /// <summary>A host whose driver refuses every build out of memory far below its limit; <paramref name="asked"/> counts them.</summary>
+    private static PipelineHost RefusingHost(StrongBox<int> asked)
+    {
+        Func<DesktopStream, long, PipelineHostResult> refuse = (_, _) =>
+        {
+            Interlocked.Increment(ref asked.Value);
+
+            return new PipelineHostResult(PipelineHostOutcome.DriverOutOfMemory, HResult.OutOfMemory, 232, 600L << 20);
+        };
+
+        return new PipelineHost(string.Empty) { Answer = refuse };
     }
 
     private static nint Load(PipelineLibraryCache cache, DesktopStream stream)

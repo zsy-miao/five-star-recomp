@@ -101,6 +101,9 @@ internal sealed record HostOptions
     /// </summary>
     public bool WarmLoadCached { get; set; }
 
+    /// <summary>The warm-up tries every pipeline an earlier run recorded as refused (<c>--warm-retry-failures</c>).</summary>
+    public bool WarmRetryFailures { get; set; }
+
     /// <summary>The program cache folder of programs made on demand (<c>--program-cache</c>); null means the work folder's.</summary>
     public string? ProgramCache { get; set; }
 

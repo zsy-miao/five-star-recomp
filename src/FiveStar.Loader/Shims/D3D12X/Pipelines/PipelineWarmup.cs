@@ -39,18 +39,25 @@ internal sealed unsafe class PipelineWarmup
     private readonly LoaderLog _log;
     private readonly ConcurrentDictionary<string, byte> _seen = new(StringComparer.Ordinal);
     private readonly HashSet<string> _refused;
+    private readonly string _stamp;
     private readonly object _failures = new();
     private readonly WarmTally _tally = new();
     private readonly BlockingCollection<(PipelineRecipe Recipe, string Key, bool Load)> _heavy = [];
     private volatile bool _stopping;
 
-    public PipelineWarmup(PipelineFactory factory, PipelineLibraryCache cache, string cacheFolder, LoaderLog log)
+    /// <summary>
+    /// A warm-up into <paramref name="cache"/> (in <paramref name="cacheFolder"/>) through <paramref name="factory"/>;
+    /// <paramref name="retryFailures"/> tries every recorded refusal again (<c>--warm-retry-failures</c>), else only
+    /// those that no longer hold (<see cref="WarmFailures"/>). Logs to <paramref name="log"/>.
+    /// </summary>
+    public PipelineWarmup(PipelineFactory factory, PipelineLibraryCache cache, string cacheFolder, LoaderLog log, bool retryFailures)
     {
         _factory = factory;
         _cache = cache;
         _failurePath = Path.Combine(cacheFolder, FailureFile);
         _log = log;
-        _refused = ReadFailures(_failurePath);
+        _refused = WarmFailures.Read(_failurePath, retryFailures);
+        _stamp = WarmFailures.Stamp();
     }
 
     /// <summary>
@@ -159,7 +166,15 @@ internal sealed unsafe class PipelineWarmup
         var key = recipe.Stream.Key;
         bool cached = _cache.Contains(key);
 
-        if ((cached && !LoadsCached) || _refused.Contains(key) || !_seen.TryAdd(key, 0))
+        if (!cached && _refused.Contains(key))
+        {
+            recipe.Stream.Dispose();
+            _tally.Count(WarmOutcome.SkippedRefused);
+
+            return;
+        }
+
+        if ((cached && !LoadsCached) || !_seen.TryAdd(key, 0))
         {
             recipe.Stream.Dispose();
             _tally.Count(WarmOutcome.Skipped);
@@ -264,6 +279,15 @@ internal sealed unsafe class PipelineWarmup
             _log.Info($"  {took.TotalSeconds:F0} s: {recipe.Names} ({shaderBytes / BytesPerMebibyte} MiB of DXIL, estimate {(double)estimate / BytesPerGibibyte:F0} GB, private {(double)grown / BytesPerGibibyte:+0.0;-0.0} GB over the build)");
         }
 
+        // A pipeline --skip-pipelines or ray tracing holds is not the driver's refusal: not recorded (thousands of such
+        // lines filled the file of the shared cache).
+        if (result.Pipeline == 0 && (SkippedPipelines.Skips(recipe.Names) || RayTracingPrograms.Skips(recipe.Names)))
+        {
+            _tally.Count(WarmOutcome.Skipped);
+
+            return;
+        }
+
         if (HResult.Failed(result.Hr) || result.Pipeline == 0)
         {
             _tally.Count(WarmOutcome.Refused);
@@ -288,7 +312,7 @@ internal sealed unsafe class PipelineWarmup
                 {
                     using var file = new FileStream(_failurePath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
                     using var writer = new StreamWriter(file);
-                    writer.WriteLine($"{key} {HResult.Format(hr)} {names}");
+                    writer.WriteLine(WarmFailures.Line(key, hr, _stamp, DateTime.UtcNow, names));
 
                     return;
                 }
@@ -318,15 +342,5 @@ internal sealed unsafe class PipelineWarmup
         }
 
         return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{done}/{total} after {elapsed:hh\\:mm\\:ss}, {left} left at {rate:F2}/s (about {remaining})");
-    }
-
-    private static HashSet<string> ReadFailures(string path)
-    {
-        if (!File.Exists(path))
-        {
-            return new HashSet<string>(StringComparer.Ordinal);
-        }
-
-        return File.ReadLines(path).Select(line => line.Split(' ')[0]).ToHashSet(StringComparer.Ordinal);
     }
 }

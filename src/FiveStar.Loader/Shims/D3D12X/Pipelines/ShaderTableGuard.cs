@@ -44,6 +44,7 @@ internal static class ShaderTableGuard
     private static LoaderLog? _log;
     private static bool _warned;
     private static int _holding;
+    private static string? _lastNote;
 
     /// <summary>Where the size comes from: 0 before the first check, then <see cref="FromDriver"/> or <see cref="Estimated"/>.</summary>
     private static int _source;
@@ -53,6 +54,12 @@ internal static class ShaderTableGuard
 
     /// <summary>Whether first uses of pipelines are held now.</summary>
     public static bool Holding => Volatile.Read(ref _holding) != 0;
+
+    /// <summary>
+    /// The larger shader table at the last check, for a failure's log line (whether the driver refused a pipeline near
+    /// its 512 MiB); empty before the first check or off NVIDIA.
+    /// </summary>
+    public static string Note => Volatile.Read(ref _lastNote) ?? string.Empty;
 
     /// <summary>The stand-ins whose DXIL is counted and the desktop device whose tables are read.</summary>
     public static void Attach(StandInPipelines standIns, Func<nint> device, LoaderLog log)
@@ -97,6 +104,8 @@ internal static class ShaderTableGuard
 
         // Which source the guard works from, at the first check and when it changes, so a boot that never warns says why.
         int read = table != 0 ? FromDriver : Estimated;
+        string note = read == FromDriver ? $"; shader table {size:F0} of 512 MiB" : $"; shader table about {size:F0} of 512 MiB, estimated";
+        Volatile.Write(ref _lastNote, note);
 
         if (Interlocked.Exchange(ref _source, read) != read)
         {

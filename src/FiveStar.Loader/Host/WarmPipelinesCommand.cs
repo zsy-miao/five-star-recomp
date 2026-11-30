@@ -26,6 +26,9 @@ internal static unsafe class WarmPipelinesCommand
     /// <summary>The most builds at once by default: each driver compile can take gigabytes.</summary>
     private const int DefaultJobs = 4;
 
+    /// <summary>The most the warm-up waits for the pipeline cache's segments to open (thousands open in seconds).</summary>
+    private static readonly TimeSpan SegmentWait = TimeSpan.FromMinutes(2);
+
     public static int Run(HostOptions options, LoaderLog log)
     {
         ShimContext.UseLog(log);
@@ -106,8 +109,31 @@ internal static unsafe class WarmPipelinesCommand
         }
     }
 
+    /// <summary>
+    /// Before the first build: reads the adapter's vendor and driver as a boot does (the compile estimates, the host's
+    /// cap and the stamp of the recorded refusals follow them, and a warm-up ran with neither), and, in the parent only,
+    /// whose shards have ended, drops the recorded refusals too old to hold for any run (<see cref="WarmFailures"/>).
+    /// Then waits for the cache's segments: a cached pipeline asked for while its segment was still opening answered
+    /// E_PENDING and was left out (with <c>--warm-load-cached</c> one process loaded 2,876 and left 206 out).
+    /// </summary>
+    private static void Prepare(HostOptions options, PipelineLibraryCache cache, string cacheFolder, nint device2, LoaderLog log)
+    {
+        GpuMemoryBudget.Open(device2, log)?.Dispose();
+
+        if (options.WarmShard is null)
+        {
+            _ = WarmFailures.Prune(Path.Combine(cacheFolder, PipelineWarmup.FailureFile), DateTime.UtcNow);
+        }
+
+        if (!cache.WaitForSegments(SegmentWait))
+        {
+            log.Warn($"warm-up: the pipeline cache's segments are still opening after {SegmentWait.TotalSeconds:F0} s; pipelines in them are left out");
+        }
+    }
+
     private static int Warm(HostOptions options, PipelineFolders folders, nint device2, nint root, PipelineLibraryCache cache, LoaderLog log)
     {
+        Prepare(options, cache, folders.Cache!, device2, log);
         var warnings = new OnceLog(log);
         var index = ProgramIndex.Load(folders.Programs!);
         var (library, onDemand, forget) = Library(folders, index, device2, warnings, log);
@@ -116,7 +142,7 @@ internal static unsafe class WarmPipelinesCommand
         var standIns = new StandInPipelines(PipelineSlots.CreationBudget, builds, builds, warnings);
         var factory = new PipelineFactory(device2, root, library, new ProgramSignatures(folders.Programs!), warnings, null, standIns, cache) { OnDemand = onDemand, LinkInline = true };
         var shard = options.WarmShard ?? (0, 1);
-        var warmup = new PipelineWarmup(factory, cache, folders.Cache!, log) { BuildsHeavy = shard.Count == 1, LoadsCached = options.WarmLoadCached };
+        var warmup = new PipelineWarmup(factory, cache, folders.Cache!, log, options.WarmRetryFailures) { BuildsHeavy = shard.Count == 1, LoadsCached = options.WarmLoadCached };
 
         // The pipelines earlier boots asked for, in first-use order, then (unless --warm-used-only) the console cache's.
         var used = PipelineJournal.Read(folders.Cache!);

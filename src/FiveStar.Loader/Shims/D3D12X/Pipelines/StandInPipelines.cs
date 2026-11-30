@@ -31,8 +31,11 @@ internal sealed unsafe class StandInPipelines
     /// <summary>Names listed in the summary's count of work skipped before later work of the same list ran.</summary>
     private const int SkipsShown = 4;
 
-    /// <summary>Builds again of a pipeline whose build failed out of memory.</summary>
-    public const int OutOfMemoryRetries = 2;
+    /// <summary>
+    /// The longest wait between two builds of a pipeline that keeps failing out of memory, as a power of two times
+    /// <see cref="RetryDelay"/> (64 minutes by default): the waits double up to it, with no cap on the builds.
+    /// </summary>
+    public const int MostRetryDoublings = 5;
 
     /// <summary>The kind of a stand-in that never builds.</summary>
     private const string HeldKind = "held";
@@ -104,7 +107,7 @@ internal sealed unsafe class StandInPipelines
         _self = GCHandle.Alloc(this, GCHandleType.Weak);
     }
 
-    /// <summary>How long after a build failed out of memory it is queued again (<see cref="OutOfMemoryRetries"/> times at most).</summary>
+    /// <summary>How long after a build first failed out of memory it is queued again; later waits double (<see cref="RetryWait"/>).</summary>
     public TimeSpan RetryDelay { get; init; } = DefaultRetryDelay;
 
     /// <summary>The default <see cref="RetryDelay"/>.</summary>
@@ -151,15 +154,19 @@ internal sealed unsafe class StandInPipelines
 
         // A build that failed within the budget (held: --skip-pipelines, ray tracing; or refused by the driver) gives a
         // stand-in that never builds: the console never fails a creation, and a failure handed to the game stalled its
-        // loading at the press-a-button screen (several boots).
-        if (done && (HResult.Failed(build.Result.Hr) || build.Result.Pipeline == 0))
+        // loading at the press-a-button screen (several boots). One out of memory gets a stand-in built again later, as
+        // past the budget (Failed): a driver answering out of memory within a second left it unbuilt for the boot.
+        bool failed = done && (HResult.Failed(build.Result.Hr) || build.Result.Pipeline == 0);
+        bool retried = failed && build.Result.Hr == HResult.OutOfMemory && again is not null;
+
+        if (failed && !retried)
         {
             *result = Unbuilt(what);
 
             return HResult.Ok;
         }
 
-        if (done)
+        if (done && !failed)
         {
             *result = build.Result.Pipeline;
             built?.Invoke(build.Result.Pipeline);
@@ -1103,9 +1110,10 @@ internal sealed unsafe class StandInPipelines
     }
 
     /// <summary>
-    /// A build that gave no pipeline: one out of memory is queued again after <see cref="RetryDelay"/>, up to
-    /// <see cref="OutOfMemoryRetries"/> times, as the memory was short at that moment (issue #64: three pipelines failed so
-    /// on a 64 GB machine and stayed skipped, the screen-probe lighting among them); any other failure is final.
+    /// A build that gave no pipeline: one out of memory is queued again after <see cref="RetryWait"/>, as often as it
+    /// fails so, since the memory may be there later (issue #64: three pipelines failed so on a 64 GB machine and stayed
+    /// skipped, the screen-probe lighting among them; an RTX 5090 refused the water's temporal resolve three times within
+    /// a minute and gave it up after the fixed two retries). Any other failure is final.
     /// </summary>
     private void Failed(nint standIn, int hr, string what, TimeSpan took)
     {
@@ -1119,12 +1127,8 @@ internal sealed unsafe class StandInPipelines
             if (hr == HResult.OutOfMemory && _live.Contains(standIn) && _again.TryGetValue(standIn, out var prepare))
             {
                 attempt = _retries.GetValueOrDefault(standIn) + 1;
-
-                if (attempt <= OutOfMemoryRetries)
-                {
-                    _retries[standIn] = attempt;
-                    retry = prepare;
-                }
+                _retries[standIn] = attempt;
+                retry = prepare;
             }
         }
 
@@ -1135,7 +1139,14 @@ internal sealed unsafe class StandInPipelines
             return;
         }
 
-        _warnings.Warn($"retry-{attempt}-{what}", $"[d3d12_xs] pipeline {what} failed after {took.TotalSeconds:F0} s: {HResult.Format(hr)}; built again in {RetryDelay.TotalSeconds:F0} s ({attempt} of {OutOfMemoryRetries}), its work skipped meanwhile");
-        _ = Task.Delay(RetryDelay).ContinueWith(_ => Queue(standIn, retry, Stopwatch.GetTimestamp()), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        var wait = RetryWait(RetryDelay, attempt);
+        _warnings.Warn($"retry-{attempt}-{what}", $"[d3d12_xs] pipeline {what} failed after {took.TotalSeconds:F0} s: {HResult.Format(hr)} ({Diagnostics.MemorySnapshot.Summary()}{ShaderTableGuard.Note}); built again in {wait.TotalSeconds:F0} s (attempt {attempt + 1}), its work skipped meanwhile");
+        _ = Task.Delay(wait).ContinueWith(_ => Queue(standIn, retry, Stopwatch.GetTimestamp()), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+    }
+
+    /// <summary>The wait before build <paramref name="attempt"/> + 1 of a pipeline failing out of memory: <paramref name="first"/>, doubling up to 2^<see cref="MostRetryDoublings"/> times it.</summary>
+    public static TimeSpan RetryWait(TimeSpan first, int attempt)
+    {
+        return first * (1 << Math.Clamp(attempt - 1, 0, MostRetryDoublings));
     }
 }

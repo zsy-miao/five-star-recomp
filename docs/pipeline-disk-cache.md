@@ -27,9 +27,9 @@ hit is synchronous: the game gets the desktop pipeline itself, never a stand-in.
 |---|---|
 | Key | the first 16 bytes of a SHA-256 over the stream: each subobject's type and payload, the DXIL in place of shader pointers, the input elements. Everything the loader substitutes is in the stream, so in the key. Padding of the blend and depth-stencil descs is zeroed first (`StatePadding`): the game leaves stack bytes there |
 | Salt | SHA-256 of a format string and the serialized bindless root signature; files with another salt are deleted, except those of this format under other root-signature options (`--user-data-constants`, `--mesh-launch`, which programs on demand being off also drops): they are kept, unused, with a warning, so a warm-up with other options never deletes what the boots load. The format number (now 2) goes up whenever keys or streams change |
-| Refused loads | a key the driver refuses is built anew and not offered again in that process. Mesh streams carry topology `TRIANGLE`: without the subobject every mesh pipeline was refused (`D3D12XPipelineKeyTests`) |
-| Opening | every segment is mapped read-only and indexed; a background thread opens them newest first while the device is created. A pipeline whose segment is not open yet is built as if not cached; a segment the driver refuses is deleted |
-| New pipelines | go to an empty library of this process, sealed at most 5 s after a store, after every 256 and at exit, written through a `.tmp` file and a rename. A killed boot loses at most those seconds of builds, and builds still running at exit. A store the driver refuses is counted (`built but not stored` in the summary, the first logged) |
+| Refused loads | a key the driver refuses is built anew and not offered again in that process, except one refused with E_OUTOFMEMORY, which is offered again at its next build. The log names each (`is cached but was not loaded`, with the HRESULT and the memory). Mesh streams carry topology `TRIANGLE`: without the subobject every mesh pipeline was refused (`D3D12XPipelineKeyTests`) |
+| Opening | every segment is mapped read-only and indexed; a background thread opens them newest first while the device is created. A pipeline whose segment is not open yet is built as if not cached, except one of more than 2 MB of DXIL, whose build thread waits up to 2 minutes for the segments; a segment the driver refuses is deleted |
+| New pipelines | every pipeline the loader creates goes there, also one a pipeline host built, refused or ran out of time for: to an empty library of this process, sealed at most 5 s after a store, after every 256 and at exit, written through a `.tmp` file and a rename. A killed boot loses at most those seconds of builds, and builds still running at exit. A store the driver refuses is counted (`built but not stored` in the summary) and the pipeline named |
 | Other processes | never write each other's segments; once a minute the folder is listed again and new segments are opened (`Refresh`), so a warm-up beside the game hands its pipelines over within about two minutes ([running.md](running.md#warm-up-in-the-background)) |
 | Size | past 32 GiB the oldest segments are deleted when the cache opens |
 | Duplicates | a build that finds its key cached when its thread takes it loads the pipeline instead |
@@ -75,7 +75,7 @@ the game.
 ```
 fivestar-loader --warm-pipelines <shaders.rpf | cache blob> --shader-dir <fssm> [--translated-dir <dxil>]
     [--program-cache <dir>] [--pipeline-cache <dir>] [--warm-used-only] [--warm-load-cached]
-    [--warm-jobs N] [--warm-processes N] [--warm-step K] [--warm-match text]
+    [--warm-retry-failures] [--warm-jobs N] [--warm-processes N] [--warm-step K] [--warm-match text]
 ```
 
 It runs no game. It first takes the journal's pipelines in the order the game first asked, then (unless
@@ -88,6 +88,7 @@ same factory as the game. Programs both the translation and the program cache la
 |---|---|---|
 | `--warm-used-only` | off | only the journal's pipelines |
 | `--warm-load-cached` | off | loads each pipeline the disk cache already holds instead of skipping it, so the driver's own shader cache has its machine code; matters on a cold driver cache |
+| `--warm-retry-failures` | off | tries every pipeline an earlier run recorded as refused (Failures, below) |
 | `--warm-jobs <n>` | 4 | build threads, split over the processes |
 | `--warm-processes <n>` | one per 16 GB of RAM, 1 to 4 | processes (`WarmShards`), each building every n-th pipeline into the same cache: one process admits one compile of more than 2 MB at a time, n processes admit n |
 | `--warm-step <k>`, `--warm-match <text>` | all | every k-th record; only records with a program whose name holds the text |
@@ -97,8 +98,9 @@ same factory as the game. Programs both the translation and the program cache la
 | Memory | builds go through the boot's compile budget; none starts with less than 8 GB of commit available; `--min-free-memory` and `--max-commit` end the run and its helpers; `--host-pipelines` puts heavy compiles in pipeline hosts |
 | 4 MiB of DXIL or more | built alone, in a last pass of the parent, and only with 40 GB of commit available; else left out and logged |
 | Order | compute pipelines first, the largest code first |
+| Start | waits for the cache's segments to open (seconds), so no cached pipeline answers E_PENDING and is left out |
 | Resume | a pipeline whose key is cached is skipped; Ctrl+C finishes the running builds and writes the cache |
-| Failures | pipelines the driver refuses are listed in `warm-failures.txt` and not retried while their key stays the same; `--d3d12-debug` logs the runtime's reason |
+| Failures | pipelines the driver refuses are listed in `warm-failures.txt` with the day and a stamp of the loader build, `--host-pipelines`, the driver and the root signature (`WarmFailures`); a later run skips one only while its stamp is the same, for 7 days, and never for E_OUTOFMEMORY, which depends on the machine's state. Lines without a stamp (older builds) are tried again, and stamped lines past the 7 days leave the file at the next run. `--warm-retry-failures` tries all; the summary counts `skipped for a refusal an earlier run recorded` apart from the cached, repeated and held ones, and a held pipeline (`--skip-pipelines`, ray tracing) is no longer recorded. `--d3d12-debug` logs the runtime's reason |
 | Log | builds over 20 s are named; counts every 30 s; with several processes a `warm-up shards` line with the time left |
 
 **Warm with the boot's modes.** The warm-up takes the translation and pipeline modes from its own options, and a
