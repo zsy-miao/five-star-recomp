@@ -143,11 +143,19 @@ past the 47-bit user space.
 | Device 16 | the RTS0 part becomes a `RootLayout`: parameters packed into user SGPRs in order (table 1, root constant 1 each, root view 2), from s8 for graphics and s4 for compute ([pipeline cache](pipeline-cache.md#bindings)) |
 | List 33, 34 | keep the layout; set the bindless root signature and the fallback table |
 | List 35 to 46 | write user SGPRs: a table its window offset, constants their values, a root view the console address as passed (its memory gets a buffer if none covers it). Graphics SGPRs 8 to 15 also go to dwords 0 to 7 for mesh and geometry programs |
-| Draws, dispatches (12 to 14, 61) | upload the 128 dwords when they changed to a 512-byte block of `UserDataRing` (64 MiB, write-combined, a block reused after 131,072 others) and point root parameter 0 (a root CBV) at it |
+| Draws, dispatches (12 to 14, 61) | upload the user data when it changed to a 512-byte block of `UserDataRing` (64 MiB, write-combined, a block reused once its recording's last submission has finished) and point root parameter 0 (a root CBV) at it: the dwords up to the root signature's last SGPR, and at least every SGPR the stage has (graphics s0 to s31, compute s0 to s15; `UserData.Used`) |
 | Reset (10, 139) | clears the binding state |
 
 `--user-data-constants` sets parameter 0 as 32 root constants instead; programs must read them so
 (`FIVESTAR_USER_CONSTANTS`), so it takes programs made on demand with a program cache and pipeline key of their own.
+
+A program reads SGPRs its root signature has no parameter for. `PS_DeferredPedTexturedNC` takes its texture table
+from s15 and its sampler table from s16 (S# at s16 + index × 16, sampler 80 for a ped's decals), while its root
+signature has 7 SGPRs, s8 to s14: both read 0, the start of their heap, as nothing writes them. An upload that ended
+with the root signature's SGPRs rounded to 16 bytes (16 dwords) left s16 to what the block held from the recording
+that had it before: not 0 in one draw in ten, which then read its sampler records from elsewhere and sampled with sampler 0. Lucia's
+shirt at the first prompt (13 draws) showed its front print repeated over the back in about half the frames, in
+other draws each frame.
 
 ## Address map
 

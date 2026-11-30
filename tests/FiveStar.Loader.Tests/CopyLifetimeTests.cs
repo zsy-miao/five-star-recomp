@@ -28,6 +28,7 @@ public sealed unsafe class CopyLifetimeTests : IDisposable
     private const ulong Source = 0x4000;
     private const uint ConstantBytes = 64;
     private const uint ConstantRounded = 256;
+    private const uint SamplerTableSgpr = 16;
 
     private static ulong _completed;
 
@@ -133,6 +134,39 @@ public sealed unsafe class CopyLifetimeTests : IDisposable
         }
 
         Assert.Equal(before + 1, UserDataRing.ReusedEarly);
+    }
+
+    /// <summary>
+    /// A program reads SGPRs its root signature has no parameter for (the ped pixel programs their sampler table at s16,
+    /// past the root signature's last and past the 16 dwords it rounds up to): the block of a draw holds the list's
+    /// zeros there, not what the recording that had the block before left.
+    /// </summary>
+    [Fact]
+    public void A_block_taken_again_holds_nothing_of_its_last_recording_in_the_sgprs_past_the_root_signature()
+    {
+        var ring = Ring(segments: 1);
+        var first = List();
+        var second = List();
+
+        var layout = default(RootLayout);
+        layout.Count = 1;
+        layout.Kinds[0] = (byte)RootParameterKind.Constants;
+        layout.Sizes[0] = (byte)(SamplerTableSgpr - UserData.GraphicsBase);
+
+        // A recording that never ran left every dword of its block set.
+        uint* stale = stackalloc uint[CommandListBindings.UserDataDwords];
+        new Span<uint>(stale, CommandListBindings.UserDataDwords).Fill(Marker);
+        ulong block = ring.Upload(first, stale, CommandListBindings.UserDataDwords);
+        ring.Release(first);
+
+        var bindings = (CommandListBindings*)Memory((nuint)sizeof(CommandListBindings));
+        bindings->GraphicsLayout = &layout;
+        UserData.Write(bindings, false, 0, 0, Marker);
+        Assert.Equal(block, ring.Upload(second, bindings->Graphics, UserData.Used(bindings, false)));
+
+        Assert.True(UserData.Used(bindings, false) > SamplerTableSgpr);
+        Assert.True(ring.Holds(block, new ReadOnlySpan<uint>(bindings->Graphics, (int)UserData.GraphicsDwords)));
+        Assert.Equal(0u, bindings->Graphics[SamplerTableSgpr]);
     }
 
     [Fact]
