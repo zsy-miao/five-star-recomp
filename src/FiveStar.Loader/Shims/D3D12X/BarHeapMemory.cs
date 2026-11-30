@@ -153,7 +153,7 @@ internal sealed unsafe class BarHeapMemory : IDisposable
 
     /// <summary>
     /// A buffer copy the lists record: the first <see cref="LoggedCopies"/> that read or write a GPU upload heap's buffer
-    /// are logged with both sides (w488's device hang stopped at such a copy), then their count at every power of two.
+    /// are logged with both sides (an early device hang stoppedat such a copy), then their count at every power of two.
     /// </summary>
     [HotPath]
     public static void Copy(string kind, nint destination, ulong destinationOffset, nint source, ulong sourceOffset, ulong bytes)
@@ -260,7 +260,7 @@ internal sealed unsafe class BarHeapMemory : IDisposable
     /// <summary>
     /// A bottom-of-pipe write the lists record (WriteBufferImmediate, the GPU's front end): the first
     /// <see cref="LoggedCopies"/> into a GPU upload heap are logged with their offset there, then their count at every
-    /// power of two (w813's page fault was such a write, not translated at heap offset 0x4565f000).
+    /// power of two (an early page fault was such a write, not translated at heap offset 0x4565f000).
     /// </summary>
     [HotPath]
     public static void FrontEndWrite(ulong address)
