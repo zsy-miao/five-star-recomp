@@ -22,6 +22,9 @@ public sealed unsafe class D3D12XStandInPipelineTests
     /// <summary>Upper bound for the background build in the test; it ends as soon as the gate opens.</summary>
     private static readonly TimeSpan BuildLimit = TimeSpan.FromSeconds(30);
 
+    /// <summary>The waits before builds 2 to 7, and before build 41, of a pipeline that keeps failing out of memory.</summary>
+    private static readonly double[] RetryMinutes = [2, 4, 8, 16, 32, 64, 64];
+
     [Fact]
     public void A_creation_within_the_budget_returns_the_desktop_pipeline_itself()
     {
@@ -206,8 +209,8 @@ public sealed unsafe class D3D12XStandInPipelineTests
     }
 
     /// <summary>
-    /// A build that failed out of memory is built again later, twice at most (issue #64: three pipelines failed so on a
-    /// 64 GB machine and their work stayed skipped for the whole boot); other failures are not.
+    /// A build that failed out of memory is built again later, as often as it fails so (issue #64: three pipelines failed
+    /// so on a 64 GB machine and their work stayed skipped for the whole boot); other failures are not.
     /// </summary>
     [Fact]
     public void A_build_out_of_memory_is_built_again_later()
@@ -226,13 +229,26 @@ public sealed unsafe class D3D12XStandInPipelineTests
         Assert.True(SpinWait.SpinUntil(() => standIns.Desktop(first, out _) == pipeline, BuildLimit));
         Assert.Equal(2, Volatile.Read(ref builds));
 
-        // Always out of memory: the first build and two more, then it stays a stand-in.
+        // Always out of memory: built again past the old cap of two retries (an RTX 5090 gave up the water's temporal
+        // resolve so), a stand-in meanwhile, the waits doubling up to 32 times the first.
         Func<PendingBuild?> never = () => new PendingBuild(() => new PipelineResult(HResult.OutOfMemory + (0 * Interlocked.Increment(ref failing)), 0), Heavy: false, "never", _ => { }, 1000);
         standIns.Waiting(_ => Task.CompletedTask, never, &result, null, "never");
-        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref failing) == 1 + StandInPipelines.OutOfMemoryRetries, BuildLimit));
-        Thread.Sleep(200);
-        Assert.Equal(1 + StandInPipelines.OutOfMemoryRetries, Volatile.Read(ref failing));
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref failing) >= 5, BuildLimit));
         Assert.Equal((0, true), (standIns.Desktop(result, out bool pending), pending));
+        var waits = Enumerable.Range(1, 6).Append(40).Select(attempt => StandInPipelines.RetryWait(StandInPipelines.DefaultRetryDelay, attempt).TotalMinutes);
+        Assert.Equal(RetryMinutes, waits);
+
+        // Out of memory within the creation budget (a driver that answers in a second): a stand-in built again, not
+        // one that never builds.
+        var patient = StandIns(TimeSpan.FromMinutes(1), retryDelay: TimeSpan.FromMilliseconds(20));
+        int quick = 0;
+        Func<PendingBuild?> later = () => new PendingBuild(() => Recovering(ref quick, pipeline), Heavy: false, "quick", _ => { }, 1000);
+        Assert.Equal(HResult.Ok, patient.Create(() => Recovering(ref quick, pipeline), &result, "quick", null, again: later));
+        nint early = result;
+
+        Assert.NotEqual(pipeline, early);
+        Assert.True(SpinWait.SpinUntil(() => patient.Desktop(early, out _) == pipeline, BuildLimit));
+        Assert.Equal(2, Volatile.Read(ref quick));
 
         // Another failure is final.
         int refused = 0;

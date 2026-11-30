@@ -38,6 +38,7 @@ internal sealed unsafe class PipelineFactory
 
     private const int MegabyteShift = 20;
     private const int GigabyteShift = 30;
+    private const double BytesPerGigabyte = 1L << GigabyteShift;
 
     /// <summary>D3D12_RASTERIZER_DESC.CullMode and D3D12_CULL_MODE_NONE (d3d12.h).</summary>
     private const int CullModeOffset = 4;
@@ -56,6 +57,9 @@ internal sealed unsafe class PipelineFactory
     private readonly RectanglePipelines? _rectangles;
     private readonly Dictionary<nint, GraphicsPipelineDescription> _created = [];
     private readonly Lazy<PipelineHostRequest?> _hostRequest;
+
+    /// <summary>Pipelines whose host the driver refused out of memory far below its limit (<see cref="PipelineHostOutcome.DriverOutOfMemory"/>).</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _hostRefused = new(StringComparer.Ordinal);
 
     /// <param name="device2">A desktop ID3D12Device2 (the caller keeps it alive).</param>
     /// <param name="rootSignature">The root signature of translated programs on that device (<see cref="BindlessRoot"/>).</param>
@@ -873,7 +877,10 @@ internal sealed unsafe class PipelineFactory
 
         var request = _hostRequest.Value;
 
-        if (request is null)
+        // Every host is a new process with a new job and device, so one the driver refused far below its limit starts
+        // in the state the last one did and is refused again (an RTX 5090: in 12 s, then in 1 s twice): the builds again
+        // of that pipeline go straight to the loader's own create.
+        if (request is null || _hostRefused.ContainsKey(stream.Key))
         {
             return null;
         }
@@ -883,7 +890,9 @@ internal sealed unsafe class PipelineFactory
         // Start and end in the log, not only as details: a host's driver compile overlaps whatever else the GPU does.
         ShimContext.Log?.Info($"  [d3d12_xs] pipeline host: {what} ({stream.ShaderBytes >> MegabyteShift} MB of DXIL) started, limit {limit >> GigabyteShift} GB");
         var result = host.Build(request, stream, limit, PipelineHost.DefaultTimeLimit);
-        string line = $"[d3d12_xs] pipeline host: {what} ({stream.ShaderBytes >> MegabyteShift} MB of DXIL) {result.Outcome} (0x{result.HResult:x8}) after {result.Seconds:F0} s, peak {result.PeakBytes >> GigabyteShift} GB of {limit >> GigabyteShift} GB";
+
+        // The peak to a tenth: "0 GB of 24" did not say whether the host had compiled anything.
+        string line = $"[d3d12_xs] pipeline host: {what} ({stream.ShaderBytes >> MegabyteShift} MB of DXIL) {result.Outcome} (0x{result.HResult:x8}) after {result.Seconds:F0} s, peak {result.PeakBytes / BytesPerGigabyte:F1} GB of {limit >> GigabyteShift} GB";
 
         switch (PipelineHost.FollowUp(result, limit, CompileBudget.VendorId))
         {
@@ -892,11 +901,16 @@ internal sealed unsafe class PipelineFactory
 
                 return null;
             case PipelineHostFollowUp.LoaderBuilds:
-                ShimContext.Log?.Warn($"{line}: {result.Reason ?? HostNote(result.Outcome)}; the loader builds it itself");
+                ShimContext.Log?.Warn($"{line}: {result.Reason ?? HostNote(result.Outcome)}; the loader builds it itself ({Diagnostics.MemorySnapshot.Summary()})");
+
+                if (result.Outcome == PipelineHostOutcome.DriverOutOfMemory)
+                {
+                    _ = _hostRefused.TryAdd(stream.Key, 0);
+                }
 
                 return null;
             case PipelineHostFollowUp.RetryLater:
-                // E_OUTOFMEMORY: the stand-in's build is queued again later (StandInPipelines.OutOfMemoryRetries).
+                // E_OUTOFMEMORY: the stand-in's build is queued again later (StandInPipelines.RetryWait).
                 ShimContext.Log?.Warn(line + "; built again later, a stand-in meanwhile");
 
                 return new PipelineResult(HResult.OutOfMemory, 0);
@@ -949,7 +963,9 @@ internal sealed unsafe class PipelineFactory
             ShimContext.Log?.Warn($"[d3d12_xs] pipeline {what} ({stream.ShaderBytes >> MegabyteShift} MB of DXIL) not built: its compile is expected to take {estimate} GB, more than this machine can give; it stays a stand-in");
         }
 
-        return new PipelineResult(HResult.OutOfMemory, 0);
+        // Not E_OUTOFMEMORY, which is built again later without end: this one's estimate is past the machine's whole
+        // memory, whatever is free.
+        return new PipelineResult(HResult.Fail, 0);
     }
 
     /// <summary>

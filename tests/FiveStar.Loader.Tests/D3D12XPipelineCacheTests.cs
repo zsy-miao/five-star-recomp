@@ -333,6 +333,45 @@ public sealed unsafe class D3D12XPipelineCacheTests
     }
 
     [DxcFact]
+    public void A_pipeline_whose_host_the_driver_refused_goes_straight_to_the_loader_when_built_again()
+    {
+        // The water's temporal resolve on an RTX 5090: refused in the host after 12 s, then twice more after 1 s each. A
+        // new host starts as the refused one did, so the builds again of that pipeline ask none (no cache here, so
+        // every build compiles).
+        var folder = Directory.CreateTempSubdirectory("fivestar-psorefused-");
+
+        try
+        {
+            using var device = GpuDevice.CreateWarp(debugLayer: false);
+            var (device2, root) = DesktopObjects(device.Device.NativePointer);
+            var program = TranslatedProgram.Of("cs", HardwareStage.Compute, Compile(folder.FullName));
+            var description = new ComputePipelineDescription(0, new ShaderSource(ShaderSourceKind.CacheCode, new byte[24]));
+
+            var warnings = new OnceLog(new LoaderLog(new StringWriter(), null, false));
+            var builds = new PipelineBuildQueue(1, PipelineBuildQueue.AnyTime);
+            var asked = new StrongBox<int>();
+            var standIns = new StandInPipelines(TimeSpan.Zero, builds, builds, warnings);
+            var factory = new PipelineFactory(device2, root, new FixedProgramLibrary(program), new ProgramSignatures(folder.FullName), warnings, null, standIns, null) { Host = RefusingHost(asked), HostedPast = 0 };
+
+            for (var build = 0; build < 3; build++)
+            {
+                var result = factory.Build(factory.PrepareCompute(description)!.Stream, DesktopDevice.PipelineStateIid, "cs");
+
+                Assert.Equal(HResult.Ok, result.Hr);
+                DesktopDevice.Release(result.Pipeline);
+            }
+
+            Assert.Equal(1, asked.Value);
+            DesktopDevice.Release(root);
+            DesktopDevice.Release(device2);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [DxcFact]
     public void Journaled_pipelines_missing_from_the_cache_are_counted_and_followed_until_built()
     {
         var folder = Directory.CreateTempSubdirectory("fivestar-coverage-");
