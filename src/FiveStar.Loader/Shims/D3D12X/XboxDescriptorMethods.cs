@@ -44,6 +44,10 @@ internal static unsafe class XboxDescriptorMethods
     /// <summary>ID3D12Resource::GetDesc (desktop order: object, then the return buffer).</summary>
     private const int ResourceGetDescSlot = 10;
 
+    /// <summary>Dwords 0 and 1 of a view's record: the base's low dword (or a heap index) and the stride with base_hi (<see cref="BufferRecord"/>).</summary>
+    private const int RecordBaseDword = 0;
+    private const int RecordHighDword = 1;
+
     private static XboxDeviceFactory D3D12X => ShimContext.Runtime.D3D12X;
 
     /// <summary>
@@ -214,6 +218,11 @@ internal static unsafe class XboxDescriptorMethods
             D3D12X.DrawTrace?.ShaderResourceView(traced, destination, resource, written);
             CreateDesktopView(self, CreateShaderResourceViewSlot, desktop, written, destination);
             Written(destination, resource, desktop, written, unordered: false);
+
+            if (ViewDimensions.IsStructure(description))
+            {
+                NoteStructureView(description, handle);
+            }
         }
         catch (Exception exception)
         {
@@ -377,6 +386,29 @@ internal static unsafe class XboxDescriptorMethods
     private static void NoteView(string kind, int format, int flags, uint elements, uint stride)
     {
         BufferRecords.NoteFieldless(BufferRecords.FieldlessView, $"a buffer {kind} of format {format}, flags 0x{flags:x}, {elements} elements of stride {stride}");
+    }
+
+    /// <summary>With <c>--raytracing</c>: a view of an acceleration structure is noted with the address it names and the record it left (<see cref="Bvh.StructureAddresses"/>).</summary>
+    private static void NoteStructureView(void* description, nint handle)
+    {
+        var builder = ShimContext.Runtime.BvhBuilder;
+
+        if (!builder.Enabled)
+        {
+            return;
+        }
+
+        var heap = D3D12X.DescriptorHeaps.Find(handle, out uint index);
+        uint word0 = 0;
+        uint word1 = 0;
+
+        if (heap is not null)
+        {
+            word0 = heap.RecordDword(index, RecordBaseDword);
+            word1 = heap.RecordDword(index, RecordHighDword);
+        }
+
+        builder.Addresses.View(ViewDimensions.StructureLocation(description), heap is not null, index, word0, word1);
     }
 
     private static void NoteConstantBuffer(ConstantBufferViewDescription* description)

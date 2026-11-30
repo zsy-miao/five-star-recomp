@@ -51,6 +51,9 @@ internal sealed unsafe class BvhRehydrator
         _counters = counters;
     }
 
+    /// <summary>Notes where each structure is written; null in tests.</summary>
+    public StructureAddresses? Addresses { get; init; }
+
     /// <summary>Rehydrates <paramref name="count"/> descs; <paramref name="sources"/> optionally holds their CPU source addresses.</summary>
     public int Rehydrate(uint count, byte* descs, ulong* sources)
     {
@@ -111,6 +114,7 @@ internal sealed unsafe class BvhRehydrator
         }
 
         _counters.RehydrationWritten();
+        Addresses?.Written("rehydrated BLAS", *(ulong*)(desc + DestOffset), size);
 
         return result;
     }

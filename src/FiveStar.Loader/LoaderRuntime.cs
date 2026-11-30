@@ -63,7 +63,7 @@ internal sealed class LoaderRuntime : IDisposable
         D3D12 = new D3D12Forwarder(log);
         D3D12X = new XboxDeviceFactory(D3D12, Stubs, CodeHeap, XMemPhysical, Images, pipelines, log);
         FidelityFx = new FidelityFxBridge(new XboxObjectResolver(D3D12X.Objects), log);
-        BvhBuilder = new BvhBuilderService(D3D12X.Objects, Loader, XMemPhysical, log);
+        BvhBuilder = new BvhBuilderService(D3D12X.Objects, Loader, XMemPhysical, D3D12X.MemoryViews, log);
 
         Network = new NetworkSeal(log);
         Gdk = CreateGdk(gdk, environment.Time);

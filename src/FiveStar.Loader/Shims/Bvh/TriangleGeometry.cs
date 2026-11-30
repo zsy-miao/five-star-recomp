@@ -40,6 +40,10 @@ internal static unsafe class TriangleGeometry
     private const ulong WideIndex = 4;
     private const ulong NarrowIndex = 2;
 
+    /// <summary><see cref="State"/> of a geometry whose vertex stream is all zero, and of one that holds data.</summary>
+    public const string Blank = "vertex stream blank";
+    public const string Holds = "vertex stream holds data";
+
     /// <summary>Copies <paramref name="geometry"/> to <paramref name="copy"/> with CPU addresses; false when a range is unreadable.</summary>
     public static bool TryTranslate(byte* geometry, byte* copy, GameMemorySource memory)
     {
@@ -105,6 +109,59 @@ internal static unsafe class TriangleGeometry
             *(geometry + FlagsOffset));
 
         return TriangleDecoder.Append(triangles, buffers);
+    }
+
+    /// <summary>
+    /// For the log (<see cref="StructureAddresses"/>): what stands in the way of reading <paramref name="geometry"/>
+    /// (its type, its formats, a range that cannot be read), or for one that can be read whether its vertex stream is
+    /// still all zero (<see cref="Blank"/>: nothing has written it yet) or holds data (<see cref="Holds"/>).
+    /// <paramref name="vertices"/> gets the stream's console address.
+    /// </summary>
+    public static string State(byte* geometry, GameMemorySource memory, out ulong vertices)
+    {
+        vertices = *(ulong*)(geometry + VertexStartOffset);
+        uint type = *(uint*)(geometry + TypeOffset);
+        uint indexFormat = *(uint*)(geometry + IndexFormatOffset);
+        uint vertexFormat = *(uint*)(geometry + VertexFormatOffset);
+        ulong stride = *(ulong*)(geometry + VertexStrideOffset);
+
+        if (type != Triangles)
+        {
+            return $"geometry type {type}";
+        }
+
+        if (!TriangleDecoder.IsSupported(vertexFormat, indexFormat) || stride > int.MaxValue)
+        {
+            return $"vertex format {vertexFormat}, index format {indexFormat}, stride {stride} not read";
+        }
+
+        ulong vertexBytes = stride * *(uint*)(geometry + VertexCountOffset);
+        ulong indexBytes = IndexSize(indexFormat) * *(uint*)(geometry + IndexCountOffset);
+        byte* stream = Locate(geometry + VertexStartOffset, vertexBytes, memory, out bool vertexOk);
+        _ = Locate(geometry + IndexBufferOffset, indexBytes, memory, out bool indexOk);
+        _ = Locate(geometry + TransformOffset, TransformSize, memory, out bool transformOk);
+
+        if (!vertexOk || vertexBytes > int.MaxValue)
+        {
+            return "vertex stream unreadable";
+        }
+
+        if (!indexOk || !transformOk)
+        {
+            return "index buffer or transform unreadable";
+        }
+
+        if (stream == null)
+        {
+            return "no vertex stream";
+        }
+
+        if (Bytes(stream, vertexBytes).IndexOfAnyExcept((byte)0) < 0)
+        {
+            return Blank;
+        }
+
+        return Holds;
     }
 
     /// <summary>The bytes at <paramref name="cpu"/>; empty for an absent range.</summary>
