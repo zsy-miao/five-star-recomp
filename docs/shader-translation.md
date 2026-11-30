@@ -379,6 +379,51 @@ GPUs without mesh shaders need the fallback for every mesh program (`--mesh-fall
 form). On an AMD iGPU without mesh-shader support the driver accepted every fallback pair of a 697-program sample; the
 largest compute halves need up to 16.6 GB of driver memory, so sweep them with `--jobs 1`.
 
+## Float helpers
+
+The console's float minimum, maximum, median and legacy product are prelude helpers of several desktop operations
+each. Operations are what the DXIL backend writes, bit casts not counted.
+
+| Console operation | Helper | Kept | Operations |
+|---|---|---|---|
+| `v_min_f32`, `v_max_f32`, `v_min3_f32`, `v_max3_f32` (f16 too) | `min_sz`, `max_sz`, twice for three operands | -0 orders below +0; a NaN operand is skipped; a denormal reads as a zero of its sign | 7; 4 with a constant zero; 1 with another constant (folded to FMin/FMax) |
+| `v_med3_f32` | `med3` | with a NaN among the three, their minimum | 11 |
+| `v_mul_legacy_f32`, the legacy mad, mac and fma forms | `mul_legacy`, `mad_legacy` | a zero factor gives +0, also times an infinity or a NaN | 5; 3 with a constant factor or a square; 1 more with the add |
+| the `clamp` output modifier | `saturate` | | 1 |
+
+In the 3,522 programs of the prologue's reference scene the helpers are 24% of the statements that write a vector
+register: legacy products 21% (76% of them of two values, 15% by a constant, 9% squares), minima and maxima 2.5%,
+medians 0.2%. Tiled lighting, the scattering gathers, ped skinning and the cascade shadows have 18 to 30%.
+
+Cheaper forms were measured on an RTX 4090 in November 2026 and none is used. Dispatch replay (`--bench`, back to
+back, the median of five runs, each the median of 21 or 31 lists; a form's own repeat was within 0.2%):
+
+| Program | Helpers, of the console program's vector statements | Every helper as the plain operation (wrong results) | Legacy product with one compare |
+|---|---|---|---|
+| `CS_AlphTransmissionPrefilterMip`, superstep form | 100 of 334 | 48.5 to 47.1 us, -3.0% | -0.2% |
+| `CS_AlphaTransmissionBlurGaussianX`, group-wave form | 22 of 170 | 19.9 to 19.4 us, -2.1% | +0.6% |
+| A loop of nothing but helpers (handwritten) | 13 of 20 | 29.7 to 11.3 us, -62% | +9% |
+
+- Arithmetic alone costs what its operations count, but the programs spend their time elsewhere: taking every guard
+  out, which is not an option, is worth 2 to 3%. In eleven of the frame's heaviest programs the guards are 2 to 11%
+  of the DXIL instructions (17% in the sky reflection), as in these two (8 and 2%).
+- The legacy product of two values, three quarters of the guards, has no cheaper exact form. `min(abs(a), abs(b)) == 0`
+  in place of the two compares gives the same bits on the RTX 4090 and on WARP and is no faster.
+- FMin and FMax give `min_sz`'s and `max_sz`'s bits on the RTX 4090 for every input tried (597,376 triples: 46 edge
+  values in every combination, with both zeros, denormals, infinities, quiet and signalling NaNs with payloads and
+  factors whose product underflows, then random bits). WARP returns its second operand for two zeros, so 1,769 of the
+  same triples differ there for the minimum and 1,750 for the maximum: the zero's sign is the implementation's, and
+  the helpers stay. The same holds for a median with a zero bound written as `min(max())` (equal on the RTX 4090; on
+  WARP 23,622 triples differ in two of the three operand orders tried).
+- Exact on any implementation: a value times itself needs no guard (`x * x` is +0 for both zeros and for denormals),
+  and a median of one value and two normal constants is `min(max(x, low), high)`. Together they are at most 0.9% of
+  the DXIL instructions of those heavy programs, so they are not worth retranslating every program for; a change
+  that does so anyway can take them along.
+
+The forms and the report of a gain come from foxhound (https://github.com/readmet3xt-lab/foxhound, commit 03ab739,
+`crates/victory-shader/src/emit/lower.rs`; facts only), which measured 8 to 10 ms of 45 to 50 in two of four frame
+replays on an RTX 4070 SUPER over its memory budget and nothing in the other two.
+
 ## Wave size
 
 A console program runs in waves of 32 or 64 lanes and names lanes by number; a PC GPU picks its own wave size. How
