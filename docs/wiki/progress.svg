@@ -5297,8 +5297,8 @@ svg { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 <text class="ink2" x="16.0" y="1059.0" font-size="11.0">about four frames a second; most of a frame</text>
 <text class="ink2" x="16.0" y="1073.0" font-size="11.0">is waiting between queues, not work</text>
 <text class="ink" x="16.0" y="1093.0" font-size="12.0">Picture faults</text>
-<text class="ink2" x="16.0" y="1108.0" font-size="11.0">pale specks on glass in some frames; specks</text>
-<text class="ink2" x="16.0" y="1122.0" font-size="11.0">around lights in the cutscene; dim interiors</text>
+<text class="ink2" x="16.0" y="1108.0" font-size="11.0">specks around lights in the cutscene; dim</text>
+<text class="ink2" x="16.0" y="1122.0" font-size="11.0">interiors; reflections without ray tracing</text>
 <text class="ink" x="16.0" y="1142.0" font-size="12.0">Texture streaming</text>
 <text class="ink2" x="16.0" y="1157.0" font-size="11.0">uploads stall single frames while a scene</text>
 <text class="ink2" x="16.0" y="1171.0" font-size="11.0">loads</text>

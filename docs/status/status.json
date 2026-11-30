@@ -222,7 +222,7 @@
         },
         {
           "name": "Picture faults",
-          "note": "pale specks on glass in some frames; specks around lights in the cutscene; dim interiors"
+          "note": "specks around lights in the cutscene; dim interiors; reflections without ray tracing"
         },
         {
           "name": "Texture streaming",
