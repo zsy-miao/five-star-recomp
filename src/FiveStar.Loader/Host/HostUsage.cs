@@ -174,7 +174,7 @@ internal static class HostUsage
           --check-view-liveness  before each draw and dispatch, check the bound tables' views: released resources, wrong kinds
           --direct-indirect <off|text,...>  mesh ExecuteIndirects of the pipelines whose name holds a text run on the
                                  game's own records, unclamped, while no work was skipped for a pipeline still being
-                                 built (default PS_Deferred, the G-buffer pipelines; off clamps every record)
+                                 built (default PS_Deferred,PS_TexturedDeferred,CascadeShadows; off clamps every record)
           --draw-all-quad-masks  a test: a draw under a quad sample mask (list slot 142) covers every pixel as before;
                                  by default a draw whose mask keeps the lesser half of the quad is left out
           --ring-pinning         accepted and ignored: a desktop descriptor behind a CPU-only view heap is never handed
