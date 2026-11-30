@@ -43,6 +43,9 @@ internal sealed unsafe class PipelineFactory
     private const int CullModeOffset = 4;
     private const int NoCulling = 1;
 
+    /// <summary>The most a heavy build waits for the cache's segments to open before it compiles (they open in seconds).</summary>
+    private static readonly TimeSpan SegmentWait = TimeSpan.FromMinutes(2);
+
     private readonly object _gate = new();
     private readonly object _heavy = new();
     private readonly nint _device2;
@@ -118,6 +121,15 @@ internal sealed unsafe class PipelineFactory
     /// of leaving it to the program workers (<see cref="ProducerLinks"/>).
     /// </summary>
     public bool LinkInline { get; init; }
+
+    /// <summary>The host heavy pipelines are built in first; null takes <see cref="PipelineHost.Current"/> (a test gives its own).</summary>
+    public PipelineHost? Host { get; init; }
+
+    /// <summary>
+    /// The DXIL size past which a pipeline is heavy here: built in the host first, and waiting for its cache segment
+    /// (<see cref="CompileBudget.IsHeavy"/>; a test lowers it).
+    /// </summary>
+    public long HostedPast { get; init; } = CompileBudget.HeavyShaderBytes;
 
     public int Graphics(GraphicsPipelineDescription description, Guid* iid, nint* result)
     {
@@ -760,7 +772,7 @@ internal sealed unsafe class PipelineFactory
             // pipelines that differ only in what the desktop form drops): the build of the first one stored it.
             nint cached = 0;
 
-            if (Cache is not null && !HResult.Failed(Cache.Load(stream, &iid, &cached)))
+            if (Cache is not null && Cached(stream, iid, &cached, what))
             {
                 CompileBudget.Exit(ticket);
 
@@ -791,6 +803,39 @@ internal sealed unsafe class PipelineFactory
         }
     }
 
+    /// <summary>
+    /// Loads <paramref name="stream"/> from the cache into <paramref name="result"/>; false when it is built instead. A
+    /// heavy one (never on a game thread) waits for its segment to open rather than compile for minutes. A pipeline the
+    /// cache holds and does not give is named once with the reason, so a boot that compiles what the last one stored
+    /// says why.
+    /// </summary>
+    private bool Cached(DesktopStream stream, Guid iid, nint* result, string what)
+    {
+        var wait = TimeSpan.Zero;
+
+        if (stream.ShaderBytes > HostedPast)
+        {
+            wait = SegmentWait;
+        }
+
+        int hr = Cache!.LoadOrWait(stream, &iid, result, wait);
+
+        if (!HResult.Failed(hr))
+        {
+            return true;
+        }
+
+        // A light one whose segment is still opening is built in less time than the wait: not worth a line each.
+        bool opening = hr == HResult.Pending && wait == TimeSpan.Zero;
+
+        if (hr != HResult.NotFound && !opening)
+        {
+            _warnings.Warn($"cached-{hr:x8}-{what}", $"[d3d12_xs] pipeline cache: {what} is cached but was not loaded ({HResult.Format(hr)}, {Diagnostics.MemorySnapshot.Summary()}); it is built again");
+        }
+
+        return false;
+    }
+
     /// <summary>The driver compile of an admitted pipeline: in a pipeline host first when one is on, the heaviest one at a time.</summary>
     private PipelineResult Compile(DesktopStream stream, Guid iid, string what)
     {
@@ -803,12 +848,12 @@ internal sealed unsafe class PipelineFactory
 
         if (stream.ShaderBytes < HeavyShaderBytes)
         {
-            return BuildNow(stream, iid);
+            return BuildNow(stream, iid, what);
         }
 
         lock (_heavy)
         {
-            return BuildNow(stream, iid);
+            return BuildNow(stream, iid, what);
         }
     }
 
@@ -819,9 +864,9 @@ internal sealed unsafe class PipelineFactory
     /// </summary>
     private PipelineResult? BuildInHost(DesktopStream stream, string what)
     {
-        var host = PipelineHost.Current;
+        var host = Host ?? PipelineHost.Current;
 
-        if (host is null || !CompileBudget.IsHeavy(stream.ShaderBytes))
+        if (host is null || stream.ShaderBytes <= HostedPast)
         {
             return null;
         }
@@ -907,14 +952,18 @@ internal sealed unsafe class PipelineFactory
         return new PipelineResult(HResult.OutOfMemory, 0);
     }
 
-    private PipelineResult BuildNow(DesktopStream stream, Guid iid)
+    /// <summary>
+    /// The loader's own create, stored in the cache whatever came before it (a host that built, refused or ran out of
+    /// time); a pipeline the cache did not take is named once, as the next boot builds it again.
+    /// </summary>
+    private PipelineResult BuildNow(DesktopStream stream, Guid iid, string what)
     {
         nint pipeline = 0;
         int hr = stream.Create(_device2, &iid, &pipeline);
 
-        if (!HResult.Failed(hr) && pipeline != 0)
+        if (!HResult.Failed(hr) && pipeline != 0 && Cache is not null && !Cache.Store(stream.Key, pipeline))
         {
-            Cache?.Store(stream.Key, pipeline);
+            _warnings.Warn($"unstored-{what}", $"[d3d12_xs] pipeline cache: {what} was built but not stored; the next boot builds it again");
         }
 
         return new PipelineResult(hr, pipeline);

@@ -37,6 +37,9 @@ internal sealed unsafe class PipelineLibraryCache : IDisposable
     private const string Format = "fivestar pipeline cache 2";
     private const string IdFormat = "yyyyMMdd-HHmmss-fff";
 
+    /// <summary>Refused loads named in the log; the rest are counted only.</summary>
+    private const int RefusalsNamed = 20;
+
     /// <summary>The most a stored pipeline waits for its segment file to be written.</summary>
     private static readonly TimeSpan FlushDelay = TimeSpan.FromSeconds(5);
 
@@ -187,6 +190,29 @@ internal sealed unsafe class PipelineLibraryCache : IDisposable
     }
 
     /// <summary>
+    /// <see cref="Load(DesktopStream, Guid*, nint*)"/>, and when the pipeline's segment is not open yet (E_PENDING), waits up to
+    /// <paramref name="wait"/> for the segments found at opening and loads again. A heavy pipeline asked for before its
+    /// segment was open was compiled anew, minutes of driver time, while the segment opened seconds later: the next boots
+    /// compiled the same 3 MB light-chain programs again although each boot had stored them.
+    /// </summary>
+    public int LoadOrWait(DesktopStream stream, Guid* iid, nint* result, TimeSpan wait)
+    {
+        int hr = Load(stream, iid, result);
+
+        if (hr != HResult.Pending || wait <= TimeSpan.Zero)
+        {
+            return hr;
+        }
+
+        var clock = Stopwatch.StartNew();
+        string state = WaitForSegments(wait) ? "all segments open" : "still opening";
+        hr = Load(stream, iid, result);
+        _log.Info($"  [d3d12_xs] pipeline cache: waited {clock.Elapsed.TotalSeconds:F1} s for the segment of {stream.Key} ({state}) -> {HResult.Format(hr)}");
+
+        return hr;
+    }
+
+    /// <summary>
     /// The cached pipeline of <paramref name="stream"/> (S_OK), or a failure when it is not cached. A key the driver
     /// refused once is not offered to it again in this process.
     /// </summary>
@@ -236,12 +262,29 @@ internal sealed unsafe class PipelineLibraryCache : IDisposable
             Interlocked.Increment(ref _hits);
             stream.NoteShaders(*result);
         }
-        else if (known && hr != HResult.Pending && _refusedKeys.TryAdd(key, 0) && Interlocked.Increment(ref _refused) == 1)
+        else if (known && hr != HResult.Pending)
         {
-            _log.Warn($"[d3d12_xs] pipeline cache: the driver refused a cached pipeline ({HResult.Format(hr)}); refusals are built anew and counted");
+            Refused(key, hr);
         }
 
         return hr;
+    }
+
+    /// <summary>
+    /// A cached pipeline the driver would not load: built anew and counted, each named in the log. One refused out of
+    /// memory is offered again at its next creation (the memory may be there then); other refusals are final here.
+    /// </summary>
+    private void Refused(string key, int hr)
+    {
+        if (hr != HResult.OutOfMemory && !_refusedKeys.TryAdd(key, 0))
+        {
+            return;
+        }
+
+        if (Interlocked.Increment(ref _refused) <= RefusalsNamed)
+        {
+            _log.Warn($"[d3d12_xs] pipeline cache: the driver refused the cached pipeline {key} ({HResult.Format(hr)}); it is built anew, refusals are counted");
+        }
     }
 
     /// <summary>
@@ -287,21 +330,27 @@ internal sealed unsafe class PipelineLibraryCache : IDisposable
     /// </summary>
     public static bool ReadOnly { get; set; }
 
-    /// <summary>Adds a pipeline built for the stream named <paramref name="key"/> to the active library.</summary>
-    public void Store(string key, nint pipeline)
+    /// <summary>
+    /// Adds a pipeline built for the stream named <paramref name="key"/> to the active library; false when the next
+    /// boot will not find it (the driver refused the store, or no library could be made), which is counted.
+    /// </summary>
+    public bool Store(string key, nint pipeline)
     {
-        int hr;
+        int hr = HResult.Fail;
 
         lock (_active)
         {
-            // A library the last save could not replace (out of memory then) is made at the next store: stores were
-            // dropped unseen until the process ended.
-            if (ReadOnly || _activeSet.Contains(key) || (_library == 0 && !NewActive()))
+            if (ReadOnly || _activeSet.Contains(key))
             {
-                return;
+                return true;
             }
 
-            hr = DesktopPipelineLibrary.Store(_library, key, pipeline);
+            // A library the last save could not replace (out of memory then) is made at the next store: stores were
+            // dropped unseen until the process ended.
+            if (_library != 0 || NewActive())
+            {
+                hr = DesktopPipelineLibrary.Store(_library, key, pipeline);
+            }
 
             if (!HResult.Failed(hr))
             {
@@ -313,10 +362,12 @@ internal sealed unsafe class PipelineLibraryCache : IDisposable
         {
             NotStored(hr);
 
-            return;
+            return false;
         }
 
         Interlocked.Increment(ref _stored);
+
+        return true;
     }
 
     /// <summary>A build the driver would not store: counted in the summary, the first logged, as it is built again next boot.</summary>

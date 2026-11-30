@@ -57,6 +57,12 @@ internal sealed unsafe class PipelineHost
         _executable = executable;
     }
 
+    /// <summary>
+    /// When set, no process is started: this gives each build's result from the stream and the memory limit (tests: a
+    /// driver's refusal on an adapter whose driver refuses nothing).
+    /// </summary>
+    public Func<DesktopStream, long, PipelineHostResult>? Answer { get; init; }
+
     /// <summary>The host heavy pipelines are built in first (<c>--host-pipelines</c>); null builds them in the loader only.</summary>
     public static PipelineHost? Current { get; set; }
 
@@ -94,7 +100,7 @@ internal sealed unsafe class PipelineHost
     /// </summary>
     public PipelineHostResult Build(PipelineHostRequest request, DesktopStream stream, long memoryLimit, TimeSpan timeLimit)
     {
-        var result = Run(request, stream, memoryLimit, timeLimit);
+        var result = Answer?.Invoke(stream, memoryLimit) ?? Run(request, stream, memoryLimit, timeLimit);
 
         if (result.Outcome == PipelineHostOutcome.Built)
         {

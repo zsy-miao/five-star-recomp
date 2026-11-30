@@ -89,6 +89,7 @@ flowchart LR
 | Set while unbuilt | the list sets nothing and drops its draws, dispatches and ExecuteIndirect calls until the next SetPipelineState |
 | Derive (slot 55) from a stand-in | uses the description kept under the stand-in's address |
 | A build that fails with E_OUTOFMEMORY | is queued again 2 minutes later, twice at most (`OutOfMemoryRetries`); other failures are final |
+| A heavy build whose key is cached but whose segment is still opening | waits up to 2 minutes for the segments instead of compiling (`LoadOrWait`) |
 | Pipelines that must not be stand-ins | are waited for at their first use ([programs-on-demand.md](programs-on-demand.md#pipelines-made-at-first-use)) |
 
 **Waiting by name.** `--wait-pipelines <part,...>` waits, instead of skipping, for a stand-in whose name holds one of
