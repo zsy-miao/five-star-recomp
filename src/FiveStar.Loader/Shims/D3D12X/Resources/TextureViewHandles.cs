@@ -71,7 +71,8 @@ internal sealed unsafe class TextureViewHandles
     [HotPath]
     public void Forget(nint handle)
     {
-        if (!_any || !_byHandle.TryRemove(handle, out var held))
+        // A lookup reads without a lock; TryRemove takes its bucket's lock even for a handle it does not hold.
+        if (!_any || !_byHandle.ContainsKey(handle) || !_byHandle.TryRemove(handle, out var held))
         {
             return;
         }

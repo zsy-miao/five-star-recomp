@@ -162,9 +162,10 @@ internal static unsafe class DepthTwins
             return;
         }
 
+        // A lookup reads without a lock; TryRemove takes its bucket's lock even for an index it does not hold.
         for (uint index = first; index < first + count; index++)
         {
-            if (Indices.TryRemove(index, out var twin) && twin.ViewIndex == index)
+            if (Indices.ContainsKey(index) && Indices.TryRemove(index, out var twin) && twin.ViewIndex == index)
             {
                 twin.ViewHandle = 0;
             }
