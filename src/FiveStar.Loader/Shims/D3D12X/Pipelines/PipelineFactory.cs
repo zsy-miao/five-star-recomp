@@ -814,8 +814,8 @@ internal sealed unsafe class PipelineFactory
 
     /// <summary>
     /// A heavy pipeline (<see cref="CompileBudget.IsHeavy"/>) built first in a pipeline host (<c>--host-pipelines</c>):
-    /// one the host's limits ended is recorded unbuildable and stays a stand-in (the failure returned); otherwise null,
-    /// and the loader creates it, from the driver's cache when the host built it.
+    /// null when the loader creates it next (from the driver's cache when the host built it), else the failure, which
+    /// is E_OUTOFMEMORY for one built again later (<see cref="PipelineHost.FollowUp"/>).
     /// </summary>
     private PipelineResult? BuildInHost(DesktopStream stream, string what)
     {
@@ -840,31 +840,43 @@ internal sealed unsafe class PipelineFactory
         var result = host.Build(request, stream, limit, PipelineHost.DefaultTimeLimit);
         string line = $"[d3d12_xs] pipeline host: {what} ({stream.ShaderBytes >> MegabyteShift} MB of DXIL) {result.Outcome} (0x{result.HResult:x8}) after {result.Seconds:F0} s, peak {result.PeakBytes >> GigabyteShift} GB of {limit >> GigabyteShift} GB";
 
-        if (result.Reason is not null)
+        switch (PipelineHost.FollowUp(result, limit, CompileBudget.VendorId))
         {
-            ShimContext.Log?.Warn($"{line}: {result.Reason}; the loader builds it itself");
+            case PipelineHostFollowUp.LoaderBuilds when result.Outcome == PipelineHostOutcome.Built:
+                ShimContext.Log?.Info("  " + line);
 
-            return null;
+                return null;
+            case PipelineHostFollowUp.LoaderBuilds:
+                ShimContext.Log?.Warn($"{line}: {result.Reason ?? HostNote(result.Outcome)}; the loader builds it itself");
+
+                return null;
+            case PipelineHostFollowUp.RetryLater:
+                // E_OUTOFMEMORY: the stand-in's build is queued again later (StandInPipelines.OutOfMemoryRetries).
+                ShimContext.Log?.Warn(line + "; built again later, a stand-in meanwhile");
+
+                return new PipelineResult(HResult.OutOfMemory, 0);
+            case PipelineHostFollowUp.StaysStandIn when result.Outcome == PipelineHostOutcome.Crashed:
+                ShimContext.Log?.Warn(line + ": the driver crashed in the host, so the loader does not build it; it stays a stand-in");
+
+                return new PipelineResult(HResult.Fail, 0);
+            default:
+                // Past the most any host may take: never buildable here, so not retried either.
+                ShimContext.Log?.Warn(line + ": past the most a host may take; it stays a stand-in");
+                _ = UnbuildablePipelines.Add(stream.Key);
+
+                return new PipelineResult(HResult.Fail, 0);
         }
+    }
 
-        if (result.Outcome == PipelineHostOutcome.Crashed)
+    /// <summary>Why the loader builds a pipeline its host did not.</summary>
+    private static string HostNote(PipelineHostOutcome outcome)
+    {
+        return outcome switch
         {
-            ShimContext.Log?.Warn(line + ": the driver crashed in the host, so the loader does not build it; it stays a stand-in");
-
-            return new PipelineResult(HResult.Fail, 0);
-        }
-
-        if (!result.Killed)
-        {
-            ShimContext.Log?.Info("  " + line);
-
-            return null;
-        }
-
-        ShimContext.Log?.Warn(line + "; it stays a stand-in");
-        _ = UnbuildablePipelines.Add(stream.Key);
-
-        return new PipelineResult(HResult.OutOfMemory, 0);
+            PipelineHostOutcome.DriverOutOfMemory => "the driver ran out of memory far below the host's limit",
+            PipelineHostOutcome.KilledTime => "past the host's time limit within its memory",
+            _ => "the driver refused it in the host",
+        };
     }
 
     /// <summary>The adapter and root signature a pipeline host builds against; null when either is unknown.</summary>

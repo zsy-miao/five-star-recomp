@@ -130,7 +130,14 @@ never wait.
 | An urgent compile (a pipeline a command list has set, or one made on a game thread) | needs only the 4 GB floor and its own estimate; while it waits no other starts, and only half the build threads take creations nobody waits for |
 | Several urgent ones | the stand-in the game misses most goes first: skipped in the most frames, then the most skipped draws (`StandInUse`) |
 | An estimate past the machine's physical memory | never admitted: the pipeline stays a stand-in, logged once and recorded with vendor and driver version in `unbuildable.txt` in the pipeline cache folder |
-| `--host-pipelines` and more than 2 MB of DXIL | compiled first in a child process (`fivestar-loader --pipeline-host`, `PipelineHost`) that a job object holds to the free memory less the floor (at most 24 GB, 48 GB on AMD) for at most 10 minutes; past a limit it is recorded like an unbuildable one, else the loader's own create reads the pipeline from the driver's disk cache |
+| `--host-pipelines` and more than 2 MB of DXIL | compiled first in a child process (`fivestar-loader --pipeline-host`, `PipelineHost`) that a job object holds to the free memory less the floor (at most 24 GB, 48 GB on AMD) for at most 10 minutes; then the loader's own create reads the pipeline from the driver's disk cache (below) |
+
+| Host ended (`PipelineHost.FollowUp`) | Then |
+|---|---|
+| built, refused, or E_OUTOFMEMORY far below its limit (the driver's own answer: an RTX 5090 at a peak under 1 GB of 24) | the loader creates it itself |
+| past 10 minutes within its memory | the loader compiles it itself, with no time limit |
+| at its memory limit, below the vendor's cap | a stand-in, built again later (E_OUTOFMEMORY retries) |
+| at the cap, or the driver crashed | a stand-in for the boot; past the cap it is recorded like an unbuildable one |
 | No compile runs | one always may start |
 
 Private bytes count the compile host's and leave out the loader's write-combined memory. Program work waits for the

@@ -70,7 +70,7 @@ internal static class HostUsage
           --loop-caps <caps>     loop caps of programs made on demand: victory (4096 compute, 256 vertex/mesh, 128 pixel),
                                  default, or compute,geometry,pixel; part of the program cache identity
           --host-pipelines       pipelines of more than 2 MB of DXIL are built first in a child process held to the
-                                 free memory and 10 minutes; one past a limit stays a stand-in (off by default)
+                                 free memory and 10 minutes; one past the memory cap stays a stand-in (off by default)
           --prebuild-jobs <n>    threads that build, from device creation on, the pipelines earlier boots used that the
                                  disk cache lacks, giving way to the game's compiles (default 0: off)
           --wait-pipelines <name,...>

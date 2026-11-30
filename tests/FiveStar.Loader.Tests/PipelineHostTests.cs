@@ -74,11 +74,39 @@ public sealed class PipelineHostTests
         Assert.Equal(PipelineHostOutcome.Failed, PipelineHost.Classify(unchecked((int)0x80070057), Gigabyte, 24 * Gigabyte, timedOut: false));
         Assert.Equal(PipelineHostOutcome.Crashed, PipelineHost.Classify(null, Gigabyte, 24 * Gigabyte, timedOut: false));
 
+        // E_OUTOFMEMORY far below the limit is the driver's own answer, not a kill (an RTX 5090: peak under 1 GB of 24).
+        Assert.Equal(PipelineHostOutcome.DriverOutOfMemory, PipelineHost.Classify(unchecked((int)0x8007000E), Gigabyte / 2, 24 * Gigabyte, timedOut: false));
+
         // Free memory less the 4 GB floor, within 4 GB and the vendor's cap.
         Assert.Equal(24 * Gigabyte, PipelineHost.MemoryLimit(60UL * Gigabyte, 0x10DE));
         Assert.Equal(48 * Gigabyte, PipelineHost.MemoryLimit(60UL * Gigabyte, CompileBudget.AmdVendorId));
         Assert.Equal(10 * Gigabyte, PipelineHost.MemoryLimit(14UL * Gigabyte, 0x10DE));
         Assert.Equal(4 * Gigabyte, PipelineHost.MemoryLimit(5UL * Gigabyte, 0x10DE));
+    }
+
+    [Fact]
+    public void A_build_is_given_up_only_past_the_most_a_host_may_take()
+    {
+        const uint Nvidia = 0x10DE;
+        var cap = 24 * Gigabyte;
+
+        // The tester's light-chain compiles: the driver's out-of-memory answer at a low peak, and a compile past the time
+        // limit within its memory, are built by the loader instead of staying stand-ins for the boot.
+        Assert.Equal(PipelineHostFollowUp.LoaderBuilds, FollowUp(PipelineHostOutcome.DriverOutOfMemory, 0, cap));
+        Assert.Equal(PipelineHostFollowUp.LoaderBuilds, FollowUp(PipelineHostOutcome.KilledTime, 7 * Gigabyte, cap));
+        Assert.Equal(PipelineHostFollowUp.LoaderBuilds, FollowUp(PipelineHostOutcome.Built, 5 * Gigabyte, cap));
+        Assert.Equal(PipelineHostFollowUp.LoaderBuilds, FollowUp(PipelineHostOutcome.Failed, Gigabyte, cap));
+
+        // A kill at a limit the busy machine cut short is tried again later; at the vendor's cap it is final.
+        Assert.Equal(PipelineHostFollowUp.RetryLater, FollowUp(PipelineHostOutcome.KilledMemory, 9 * Gigabyte, 10 * Gigabyte));
+        Assert.Equal(PipelineHostFollowUp.RetryLater, FollowUp(PipelineHostOutcome.KilledTime, 9 * Gigabyte, 10 * Gigabyte));
+        Assert.Equal(PipelineHostFollowUp.StaysStandIn, FollowUp(PipelineHostOutcome.KilledMemory, cap, cap));
+        Assert.Equal(PipelineHostFollowUp.StaysStandIn, FollowUp(PipelineHostOutcome.Crashed, Gigabyte, cap));
+
+        PipelineHostFollowUp FollowUp(PipelineHostOutcome outcome, long peak, long limit)
+        {
+            return PipelineHost.FollowUp(new PipelineHostResult(outcome, 0, 1, peak), limit, Nvidia);
+        }
     }
 
     /// <summary>A stream that, like a pipe, cannot seek or tell its length.</summary>

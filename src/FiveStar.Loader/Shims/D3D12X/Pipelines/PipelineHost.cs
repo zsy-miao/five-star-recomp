@@ -66,16 +66,20 @@ internal sealed unsafe class PipelineHost
     /// </summary>
     public static long MemoryLimit(ulong availablePhysical, uint vendorId)
     {
-        long cap = NvidiaMemoryCap;
-
-        if (vendorId == CompileBudget.AmdVendorId)
-        {
-            cap = AmdMemoryCap;
-        }
-
         long free = (long)Math.Min(availablePhysical, long.MaxValue) - CompileBudget.MinimumPhysicalReserve;
 
-        return Math.Clamp(free, MinimumMemoryLimit, cap);
+        return Math.Clamp(free, MinimumMemoryLimit, MemoryCap(vendorId));
+    }
+
+    /// <summary>The most a host of the vendor's driver is ever given: a compile past it cannot be built on any machine here.</summary>
+    public static long MemoryCap(uint vendorId)
+    {
+        if (vendorId == CompileBudget.AmdVendorId)
+        {
+            return AmdMemoryCap;
+        }
+
+        return NvidiaMemoryCap;
     }
 
     /// <summary>Hosts that built their pipeline, that were ended at a limit, and that failed otherwise, and the running one's memory.</summary>
@@ -138,9 +142,16 @@ internal sealed unsafe class PipelineHost
             return PipelineHostOutcome.Built;
         }
 
-        if (hresult == HResult.OutOfMemory || peak >= memoryLimit * NearLimit)
+        if (peak >= memoryLimit * NearLimit)
         {
             return PipelineHostOutcome.KilledMemory;
+        }
+
+        // Far below the limit the job refused nothing: the driver's own out-of-memory answer (it was counted as a kill,
+        // and the pipeline stayed a stand-in for the boot while the machine had the memory).
+        if (hresult == HResult.OutOfMemory)
+        {
+            return PipelineHostOutcome.DriverOutOfMemory;
         }
 
         if (hresult is null)
@@ -149,6 +160,35 @@ internal sealed unsafe class PipelineHost
         }
 
         return PipelineHostOutcome.Failed;
+    }
+
+    /// <summary>
+    /// What follows a host's <paramref name="result"/> under <paramref name="memoryLimit"/>. A build is not given up while
+    /// memory is there for it: past the time limit within its memory the loader compiles it itself (no time limit there),
+    /// and one killed at a limit below the vendor's cap is built again later, when more may be free.
+    /// </summary>
+    public static PipelineHostFollowUp FollowUp(PipelineHostResult result, long memoryLimit, uint vendorId)
+    {
+        if (result.Reason is not null)
+        {
+            return PipelineHostFollowUp.LoaderBuilds;
+        }
+
+        switch (result.Outcome)
+        {
+            case PipelineHostOutcome.Crashed:
+                return PipelineHostFollowUp.StaysStandIn;
+            case PipelineHostOutcome.KilledTime when result.PeakBytes >= memoryLimit * NearLimit:
+            case PipelineHostOutcome.KilledMemory:
+                if (memoryLimit < MemoryCap(vendorId))
+                {
+                    return PipelineHostFollowUp.RetryLater;
+                }
+
+                return PipelineHostFollowUp.StaysStandIn;
+            default:
+                return PipelineHostFollowUp.LoaderBuilds;
+        }
     }
 
     private PipelineHostResult Run(PipelineHostRequest request, DesktopStream stream, long memoryLimit, TimeSpan timeLimit)
