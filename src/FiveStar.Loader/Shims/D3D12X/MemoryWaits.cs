@@ -101,6 +101,8 @@ internal static unsafe class MemoryWaits
     private static long _lastActivity;
     private static int _lastSubmitter;
     private static long _byFence;
+    private static long _watchedTickets;
+    private static long _watchedMilliseconds;
     private static long _ownWriteUnknown;
     private static long _unmetReports;
     private static int _throttling;
@@ -145,6 +147,9 @@ internal static unsafe class MemoryWaits
 
     /// <summary>Waits ordered on the GPU after their writer's submission, with no watcher.</summary>
     public static long OrderedByFence => Interlocked.Read(ref _byFence);
+
+    /// <summary>Tickets the watcher signalled, and the milliseconds from their submission to the Signal summed (what a queue can stand behind them at most).</summary>
+    public static (long Tickets, long Milliseconds) Watched => (Interlocked.Read(ref _watchedTickets), Interlocked.Read(ref _watchedMilliseconds));
 
     /// <summary>Waits recorded, met at submission, waited for on the GPU, released by the timeout, released for a CPU wait, and not kept.</summary>
     public static (long Recorded, long Held, long Deferred, long TimedOut, long ReleasedForCpu, long Dropped) Counts =>
@@ -884,6 +889,8 @@ internal static unsafe class MemoryWaits
             if (!state.Pending.TryPeek(out var next) || next.Ticket != front.Ticket)
             {
                 _ = ((delegate* unmanaged<nint, ulong, int>)ComObject.Slot(state.Fence, FenceSignalSlot))(state.Fence, front.Ticket);
+                Interlocked.Increment(ref _watchedTickets);
+                Interlocked.Add(ref _watchedMilliseconds, Environment.TickCount64 - (front.Deadline - TimeoutMilliseconds));
             }
         }
 
