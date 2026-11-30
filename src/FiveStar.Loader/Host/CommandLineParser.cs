@@ -162,7 +162,7 @@ internal sealed class CommandLineParser
     {
         switch (option)
         {
-            case "--watch-transient" or "--watch-hang" or "--skip-compute-chains" or "--empty-indirect-after-skip" or "--retire-waits-all-queues" or "--serialize-queues" or "--keep-waits-at-present" or "--keep-all-waits" or "--no-split-at-waits" or "--user-data-constants" or "--typed-buffer-views" or "--check-null-addresses" or "--no-window-guard" or "--trace-pool-stores":
+            case "--watch-transient" or "--watch-hang" or "--empty-indirect-after-skip" or "--retire-waits-all-queues" or "--serialize-queues" or "--keep-waits-at-present" or "--keep-all-waits" or "--no-split-at-waits" or "--user-data-constants" or "--typed-buffer-views" or "--check-null-addresses" or "--no-window-guard" or "--trace-pool-stores":
                 return SetWatch(option);
             case "--present-wait-idle" or "--log-file-reads" or "--watch-decorations" or "--release-waits" or "--watch-all-waits":
                 return SetWaitIdleOrFileReads(option);
@@ -1224,7 +1224,7 @@ internal sealed class CommandLineParser
         return true;
     }
 
-    /// <summary><c>--watch-transient</c>, <c>--watch-hang</c> or <c>--skip-compute-chains</c>.</summary>
+    /// <summary><c>--watch-transient</c>, <c>--watch-hang</c> and the other switches without an argument.</summary>
     private bool SetWatch(string option)
     {
         if (option == "--watch-hang")
@@ -1261,10 +1261,6 @@ internal sealed class CommandLineParser
         else if (option == "--no-window-guard")
         {
             _options.NoWindowGuard = true;
-        }
-        else if (option == "--skip-compute-chains")
-        {
-            _options.SkipComputeChains = true;
         }
         else if (option == "--empty-indirect-after-skip")
         {

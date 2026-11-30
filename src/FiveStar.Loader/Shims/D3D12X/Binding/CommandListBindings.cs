@@ -40,9 +40,6 @@ internal unsafe struct CommandListBindings
     /// <summary>1 while the pipeline last set is a stand-in the driver has not built: draws and dispatches are skipped.</summary>
     public int PipelinePending;
 
-    /// <summary>1 once a dispatch or ExecuteIndirect of this recording was skipped: every later one is skipped too.</summary>
-    public int ComputeSkipped;
-
     /// <summary>1 once a compute dispatch of this recording was skipped: with <c>--empty-indirect-after-skip</c> later ExecuteIndirects run nothing.</summary>
     public int ProducerSkipped;
 
