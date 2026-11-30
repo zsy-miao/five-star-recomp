@@ -74,6 +74,7 @@ internal sealed unsafe class BarHeapMemory : IDisposable
     private long _namedWrites;
     private long _resolves;
     private BarHeapProbe? _probe;
+    private int _ruleLogged;
 
     /// <summary><paramref name="device"/> gives the desktop device, making it when the game has not yet; 0 when there is none.</summary>
     public BarHeapMemory(Func<nint> device, LoaderLog log)
@@ -108,6 +109,9 @@ internal sealed unsafe class BarHeapMemory : IDisposable
 
     /// <summary>Whether the device makes GPU upload heaps (D3D12 options 16). Replaced in tests.</summary>
     public Func<nint, bool> Supports { get; set; } = GpuUploadHeaps.Supported;
+
+    /// <summary>Whether the device's adapter has unified memory (<see cref="AdapterMemory"/>): no video-memory home applies there. Replaced in tests.</summary>
+    public Func<nint, bool> Unified { get; set; } = AdapterMemory.Unified;
 
     /// <summary>Makes this the active one when the option is on.</summary>
     public void Activate()
@@ -433,8 +437,9 @@ internal sealed unsafe class BarHeapMemory : IDisposable
 
     /// <summary>
     /// The device for a heap of <paramref name="bytes"/>; 0, with a log line saying why the memory stays system memory,
-    /// when there is no device, it has no GPU upload heaps (D3D12 options 16: no resizable BAR, or an older driver or
-    /// Windows) or its local budget lacks the bytes and <see cref="LocalHeadroom"/>.
+    /// when there is no device, its adapter has unified memory, it has no GPU upload heaps (D3D12 options 16: no
+    /// resizable BAR, or an older driver or Windows) or its local budget lacks the bytes and <see cref="LocalHeadroom"/>.
+    /// The first answer for a device also logs which rule chose the home.
     /// </summary>
     private nint Usable(ulong bytes)
     {
@@ -443,6 +448,13 @@ internal sealed unsafe class BarHeapMemory : IDisposable
         if (device == 0)
         {
             _log.Warn($"[d3d12_xs] video-memory heap of {bytes >> MebibyteShift} MiB: no device: system memory instead");
+
+            return 0;
+        }
+
+        if (Unified(device))
+        {
+            Rule("the adapter has unified memory, which the GPU reads as its own: game memory stays system memory in place");
 
             return 0;
         }
@@ -461,7 +473,18 @@ internal sealed unsafe class BarHeapMemory : IDisposable
             return 0;
         }
 
+        Rule("a discrete adapter with GPU upload heaps: write-combined graphics memory the game commits lives in video memory the CPU writes through the BAR");
+
         return device;
+    }
+
+    /// <summary>Logs, once, the rule that chose the homes of game memory on this device.</summary>
+    private void Rule(string text)
+    {
+        if (Interlocked.Exchange(ref _ruleLogged, 1) == 0)
+        {
+            _log.Info($"  [d3d12_xs] memory homes: {text}");
+        }
     }
 
     /// <summary>Whether the GPU's local budget has <paramref name="bytes"/> and <see cref="LocalHeadroom"/> left; true when it cannot be read.</summary>

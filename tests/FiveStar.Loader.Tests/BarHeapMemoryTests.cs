@@ -96,16 +96,37 @@ public sealed unsafe class BarHeapMemoryTests
     }
 
     [Theory]
-    [InlineData(0, true, true, "no device")]
-    [InlineData(1, false, true, "the device has no GPU upload heaps")]
-    [InlineData(1, true, false, "does not fit the GPU's local budget")]
-    public void Without_a_device_gpu_upload_heaps_or_room_the_graphics_heap_stays_system_memory_and_says_why(int device, bool supports, bool room, string why)
+    [InlineData(0, false, true, true, "no device")]
+    [InlineData(1, true, true, true, "memory homes: the adapter has unified memory")]
+    [InlineData(1, false, false, true, "the device has no GPU upload heaps")]
+    [InlineData(1, false, true, false, "does not fit the GPU's local budget")]
+    public void Without_a_device_on_unified_memory_or_without_gpu_upload_heaps_or_room_the_graphics_heap_stays_system_memory_and_says_why(int device, bool unified, bool supports, bool room, string why)
     {
         var text = new StringWriter();
-        var heaps = new BarHeapMemory(() => device, new LoaderLog(text, null, false)) { Supports = _ => supports, Room = _ => room };
+        var heaps = new BarHeapMemory(() => device, new LoaderLog(text, null, false)) { Unified = _ => unified, Supports = _ => supports, Room = _ => room };
 
         Assert.Equal(0, heaps.Allocate(GameHeapBytes));
         Assert.Contains(why, text.ToString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>The architecture query answers on WARP; with FIVESTAR_BAR_HARDWARE=1 the machine's discrete adapter is not unified memory.</summary>
+    [WarpFact]
+    public void The_architecture_query_answers_and_a_discrete_adapter_is_not_unified_memory()
+    {
+        using var gpu = GpuDevice.CreateWarp(debugLayer: false);
+        _ = AdapterMemory.Unified(gpu.Device.NativePointer);
+
+        if (Environment.GetEnvironmentVariable("FIVESTAR_BAR_HARDWARE") != "1")
+        {
+            return;
+        }
+
+        Vortice.Direct3D12.D3D12.D3D12CreateDevice((Vortice.DXGI.IDXGIAdapter?)null, Vortice.Direct3D.FeatureLevel.Level_12_1, out Vortice.Direct3D12.ID3D12Device? hardware).CheckError();
+
+        using (hardware)
+        {
+            Assert.False(AdapterMemory.Unified(hardware!.NativePointer));
+        }
     }
 
     [WarpFact]
@@ -138,7 +159,7 @@ public sealed unsafe class BarHeapMemoryTests
         var text = new StringWriter();
         ulong bytes = BarHeapMemory.MinimumBytes;
         nint held = Native.Kernel32.VirtualAlloc(0, (nuint)bytes, Native.Win32Constants.MemReserve, Native.Win32Constants.PageNoAccess);
-        var heaps = new BarHeapMemory(() => device, new LoaderLog(text, null, false)) { Room = _ => true, Place = _ => held };
+        var heaps = new BarHeapMemory(() => device, new LoaderLog(text, null, false)) { Unified = _ => false, Room = _ => true, Place = _ => held };
 
         try
         {
@@ -160,7 +181,7 @@ public sealed unsafe class BarHeapMemoryTests
     private static void Probe(nint device, nuint bytes)
     {
         var text = new StringWriter();
-        var heaps = new BarHeapMemory(() => device, new LoaderLog(text, null, false));
+        var heaps = new BarHeapMemory(() => device, new LoaderLog(text, null, false)) { Unified = _ => false };
 
         try
         {
