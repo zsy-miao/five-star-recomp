@@ -16,7 +16,7 @@ game's pages ([d3d12x-shim.md](d3d12x-shim.md)). Code: `src/FiveStar.Loader/Shim
 | Memory the game committed (XMemVirtualAlloc with MEM_COMMIT) | the same address | the same address |
 
 Translated programs reach buffer memory at these addresses (root descriptors, V#s and pointers the game builds)
-through the address map of the buffers the shim placed there ([d3d12x-shim.md](d3d12x-shim.md#binding)).
+through the address map of the buffers the shim placed there ([binding](d3d12x-binding.md#address-map)).
 
 The game reserves its 6 GiB streaming range twice: a CPU range (xmemFlags 0x21, PAGE_READWRITE, 0x141E6C1A6) and a
 GPU-only range of the same size (0x3, PAGE_NOACCESS | PAGE_GRAPHICS_NOACCESS, 0x141E6C1CB). Pages are mapped only
@@ -119,7 +119,7 @@ flowchart LR
   cost a fifth of a frame after the story load. The upload buffer is system memory, the GPU's non-local segment, whose
   budget is half the machine's physical memory (16.3 GB on a 32 GB machine), and the heaps over the game's XMem
   sections take from the same budget: the address map opens one over every mapped page's section
-  ([d3d12x-shim.md](d3d12x-shim.md)), about 6.2 GiB for the game's largest. On a 16 GB machine that left no room for
+  ([binding](d3d12x-binding.md#game-memory-on-the-gpu)), about 6.2 GiB for the game's largest. On a 16 GB machine that left no room for
   the upload buffer, whose creation then threw on the game's thread and ended the process (0xE0434352, issue #13). A
   fill the desktop refuses, or whose slot does not come free, now fails without an exception: the texture keeps what
   it held (zeros when new) until its next refresh point, the counters count `UploadFailed` and the first eight are
@@ -307,7 +307,7 @@ The flags are the word at +0xA of the game's state.
 ## Barriers
 
 Slots 127 and 133 take a D3D12_BARRIER_LAYOUT (3 UNORDERED_ACCESS and 6 SHADER_RESOURCE in the boot). The game's
-barriers are enhanced barriers, flushed through list slot 146 ([d3d12x-shim.md](d3d12x-shim.md#command-list)); it
+barriers are enhanced barriers, flushed through list slot 146 ([vtables](d3d12x-vtables.md#command-list-slots)); it
 writes no barrier packet inline. It clears render targets it created in UNORDERED_ACCESS and draws to one created in
 SHADER_RESOURCE. Code: `src/FiveStar.Loader/Shims/D3D12X/States`.
 

@@ -35,7 +35,7 @@ pipelines started during loading) was the idea behind building pipelines on firs
 (docs/d3d12x-pipelines.md). The design and code are our own.
 
 Its crash in the transient-pool walk (0x144e9b54a, from stale copy-backs of shader-written memory) and its command-list
-object layout (state written up to +0x564) were leads for docs/d3d12x-shim.md, checked against our shim and the
+object layout (state written up to +0x564) were leads for docs/d3d12x-vtables.md, checked against our shim and the
 executable. Its CopyPageMappingsBatchX (`crates/victory-gpu/src/queue.rs`) gave the name and argument layouts of
 queue slot 31 (docs/physical-memory.md); the implementation is our own. No code was copied.
 
@@ -43,7 +43,7 @@ Revision `13f91caee25f2fdf2c062be5f7a27f058e51cbca`: the export patch table of a
 32_ABGR slot (`crates/victory-shader/src/native.rs`, `NativeProgram::patched_code` and `ps_io`) are ported in
 `src/FiveStar.Shaders/Hardware/ExportPatches.cs`, which names the source in its header.
 
-Its command-list table named the console copy slots (CopyMemoryToMemoryX, CopyTextureRegionX, CopyResourceX; docs/d3d12x-shim.md),
+Its command-list table named the console copy slots (CopyMemoryToMemoryX, CopyTextureRegionX, CopyResourceX; docs/d3d12x-vtables.md),
 and its rule that a texture the host GPU copied into keeps the host's contents was the lead for `GpuTexture.CopiedInto`
 (docs/gpu-resources.md). Its report that dead-code removal and constant folding cut its host instruction count by
 about 43% led to the DXIL backend's folding and value numbering (docs/dxil-backend.md). The code is our own.
@@ -79,7 +79,7 @@ were checked against dxc's containers (`fivestar shader dxil --compare`); the co
 https://github.com/fxceless/victory-gta6, GPL-3.0-or-later, a fork of VIctory that reaches the prologue's gameplay. Its
 changes were a source of mechanisms, each written anew in our design:
 
-- Queue synchronisation (docs/d3d12x-shim.md, Memory waits): command lists cut at the Wait32/Wait64 slots and the
+- Queue synchronisation (docs/d3d12x-submission.md, Memory waits): command lists cut at the Wait32/Wait64 slots and the
   parts run in order once the value is in memory (list.rs::cut, queue.rs::submit_cut / release_held), held waits
   released at a present, indirect arguments copied and clamped on the GPU before they run (indirect.rs, its
   bounds), and memory values read without VirtualQuery (its measurement of about 8 ms per query in the
@@ -100,7 +100,7 @@ lit HDR by a transmittance input another pass writes, so a missing writer erases
 
 https://github.com/fxceless/victory-fork, revision `a26859fc5f512e0db0d7522d3da821c038378ab7`, GPL-3.0, a fork of VIctory
 (its README credits upstream VIctory and its contributors). Facts from it, each written anew in our design
-(docs/d3d12x-shim.md, Descriptor window; docs/shader-translation.md): the view and the sampler heap are separate
+(docs/d3d12x-binding.md, Descriptor window; docs/shader-translation.md): the view and the sampler heap are separate
 spaces each based at 0, a table's value is its handle minus the start of its own heap, and which heap a descriptor
 load reads depends on the instruction's use (a sampler slot or a resource slot), not on the address; descriptor
 indices clamped to the heaps (a view past the end to a null one, a sampler to the last), without which NVIDIA hung

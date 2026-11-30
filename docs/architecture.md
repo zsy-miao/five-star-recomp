@@ -47,10 +47,10 @@ Inside the loader:
 | Runtime shims | `Shims/Gdk`, `Storage`, `Apu`, `Input`, `Network`, `Xg`, `Ffx`, `Bvh` | the console libraries the game imports, as C# | [platform](platform.md), [directstorage](directstorage.md), [audio runtime](audio-runtime.md), [xg](xg.md), [middleware](middleware.md) |
 | Title memory | `Shims/XMem*`, `Memory` | physical pages mapped at several addresses, write guards, the memory census | [physical memory](physical-memory.md) |
 | D3D12.X layer | `Shims/D3D12X` | the device, queues and lists the game calls, on desktop D3D12 | [D3D12.X shim](d3d12x-shim.md) |
-| Binding | `Shims/D3D12X/Binding` | descriptor records, user data, the address map programs read memory through | [D3D12.X shim](d3d12x-shim.md) |
+| Binding | `Shims/D3D12X/Binding` | descriptor records, user data, the address map programs read memory through | [binding](d3d12x-binding.md) |
 | Resources | `Shims/D3D12X/Resources` | textures converted from console layout, buffers over game memory | [GPU resources](gpu-resources.md) |
 | Pipelines | `Shims/D3D12X/Pipelines` | programs made on first use, stand-ins while building, the disk cache | [pipelines](d3d12x-pipelines.md), [pipeline cache](pipeline-cache.md) |
-| Present | `Shims/D3D12X/Present` | swap chain, frame pacing, captures | [D3D12.X shim](d3d12x-shim.md) |
+| Present | `Shims/D3D12X/Present` | swap chain, frame pacing, captures | [present](d3d12x-present.md) |
 | Diagnostics | `Diagnostics`, `Shims/D3D12X/DebugLayer` | fault reporter, samplers, draw trace, frame dumps, GPU crash dumps | [debugging](debugging.md) |
 
 ## One frame
@@ -125,7 +125,7 @@ where the desktop cannot read the console's layout or address directly.
 | Write-combined graphics heap | CPU | GPU | system memory; video memory behind an option | being reworked |
 
 Details: [physical memory](physical-memory.md) for pages and homes, [GPU resources](gpu-resources.md) for textures and
-buffers, [D3D12.X shim](d3d12x-shim.md) for records, waits and submission.
+buffers, [binding](d3d12x-binding.md) for records and [submission](d3d12x-submission.md) for waits.
 
 ## Where to look
 
@@ -135,7 +135,7 @@ buffers, [D3D12.X shim](d3d12x-shim.md) for records, waits and submission.
 | What does the executable import and need? | [exe intake](exe-intake.md), [platform](platform.md) |
 | Which loader option does what? | [loader](loader.md#running-it) |
 | Keyboard, gamepad, input scripts | [input](input.md) |
-| A D3D12.X slot, a record layout, a wait | [D3D12.X shim](d3d12x-shim.md) |
+| A D3D12.X slot, a record layout, a wait | [vtables](d3d12x-vtables.md), [binding](d3d12x-binding.md), [submission](d3d12x-submission.md), [indirect](d3d12x-indirect.md) |
 | A program translates or renders wrongly | [shader translation](shader-translation.md), [wave size](shader-waves.md), [shader commands](shader-commands.md), [shader containers](shader-containers.md), [DXIL backend](dxil-backend.md) |
 | A pipeline is slow to build or missing | [pipelines](d3d12x-pipelines.md), [programs on demand](programs-on-demand.md), [disk cache and warm-up](pipeline-disk-cache.md), [the console's cache file](pipeline-cache.md) |
 | A texture is wrong or stale | [GPU resources](gpu-resources.md), [textures](textures.md) |

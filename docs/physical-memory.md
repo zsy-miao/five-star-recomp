@@ -91,7 +91,7 @@ mapped first, so its frames bind in address order. The game then maps pool pages
 (`XMemMapPhysicalPages`, about 57,000 calls in the ten seconds after the pad pairs), into a second 3.5 GiB reservation
 where its resources live. There a resource's pages are whichever pool pages the game picked: consecutive frames on
 the console are not needed, since its GPU translates every 64 KiB page. A slot-133 buffer there whose pages are not
-consecutive in the section is several desktop buffers ([d3d12x-shim.md](d3d12x-shim.md#game-memory-on-the-gpu)); no
+consecutive in the section is several desktop buffers ([binding](d3d12x-binding.md#game-memory-on-the-gpu)); no
 binding of frames to section pages can make both reservations contiguous, and the desktop refuses tile mappings onto
 these heaps.
 

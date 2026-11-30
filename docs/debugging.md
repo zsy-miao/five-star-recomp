@@ -6,7 +6,7 @@ Four tools find faults. Each one sees a different set of them.
 |---|---|---|
 | The loader's fault reporter (`fivestar-loader --run`, [below](#running-the-executable)) | hardware exceptions whose first 12 frames include a mapped image, from inside the process: image RVA, `.pdata` function, code bytes, registers, the last traced shim calls | faults in game code. It is the first thing to read. |
 | `fivestar-dbg` (`src/FiveStar.Debugger`) | every exception in the process, from outside it, at first and second chance: module loads, debug output, symbolised stacks, minidumps, the page heap | faults inside coreclr, ntdll's heap manager, a driver or the fault reporter itself, heap corruption, and crashes that leave no log |
-| `--d3d12-debug`, `--d3d12-gpu-validation` ([d3d12x-shim.md](d3d12x-shim.md#debug-layer)) | D3D12 API misuse and GPU faults: debug-layer messages and the DRED report after a device removal | `DXGI_ERROR_DEVICE_REMOVED`, hangs on the GPU, wrong descriptors or barriers |
+| `--d3d12-debug`, `--d3d12-gpu-validation` ([diagnostics](d3d12x-diagnostics.md#debug-layer)) | D3D12 API misuse and GPU faults: debug-layer messages and the DRED report after a device removal | `DXGI_ERROR_DEVICE_REMOVED`, hangs on the GPU, wrong descriptors or barriers |
 | `--aftermath [dir]` ([below](#aftermath)) | GPU faults on NVIDIA as the driver saw them: faulting GPU address and resource, the shaders running, event markers | a removal DRED and the debug layer say nothing about |
 
 ## Running the executable
@@ -127,7 +127,7 @@ story-load faults at 0x144e9b4b2 read such a list with garbage nodes (0x2, 0x200
 
 Every 5 ms a thread walks every list; a next pointer outside the pool or an object pointer outside user space, seen
 on three polls in a row, is logged once with the block, the node and the 0x60 bytes around it, followed by every
-queue as last seen ([queue progress](d3d12x-shim.md#queue-progress)). Root CBV, SRV and UAV addresses (list slots 41
+queue as last seen ([queue progress](d3d12x-diagnostics.md#queue-progress)). Root CBV, SRV and UAV addresses (list slots 41
 to 46) that fall in the pool are kept in a ring of 4,096 with the list's pipeline; the report lists the newest 24 in
 the corrupted block, which names the GPU work that used it. The game's code is read, never changed.
 
@@ -364,7 +364,7 @@ Loader options that add diagnostics; all are off by default. "Cost" says what th
 | Which game or loader code is hot? | `--cpu-sample <ms>[:<s>]` | every s seconds a table of where up to 8 game threads were: `game` (`fn 0xRVA`), `ours` (shim and method), system DLLs, blocked waits | a suspend per sample |
 | Which managed code is hot? | `--profile-managed <start>[:<s>]` | `<log>.managed.nettrace` (an EventPipe session on itself) and a `.threads.tsv`; `fivestar profile summary <trace>` prints methods per thread class and allocation ticks | small |
 | What do the threads do now and then? | `--sample-threads <s>`, `--profile-threads` | calls per shim, the counters of every subsystem, memory, every thread's stack; with `--profile-threads` the busiest functions | the profile burst slows the game for seconds |
-| Which operation does a stalled queue hang in? | `--d3d12-breadcrumbs` | a marker before every draw and dispatch; a stall names the kind, counts, pipeline and root-table offsets ([d3d12x-shim.md](d3d12x-shim.md#queue-progress)) | a marker per operation |
+| Which operation does a stalled queue hang in? | `--d3d12-breadcrumbs` | a marker before every draw and dispatch; a stall names the kind, counts, pipeline and root-table offsets ([diagnostics](d3d12x-diagnostics.md#queue-progress)) | a marker per operation |
 | Who removed the device? | `--d3dkmt-watch`, `--d3d12-dred`, `--aftermath` | `[d3dkmt]` failing graphics kernel calls and device states; DRED's breadcrumbs and page fault; Aftermath dumps ([below](#aftermath)) | a jump per kernel call; Aftermath as chosen |
 | What did one frame's passes draw? | `--dump-frame <n\|world[+n]\|Ns>` | every target and UAV texture at least 480 wide as a PNG where a pass stops writing it, named by order and pass (HDR exposed, normals and depth mapped) | readback memory for one frame |
 | Which pass breaks one target? | `--d3d12-watch-target WxH:format` | the targets of that shape read back after every pass that renders into them, in the frame after a captured present | 16 readbacks a frame |

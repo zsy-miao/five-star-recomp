@@ -193,7 +193,7 @@ fivestar shader rect-gs <out> [--jobs N]
 ```
 
 Compiles the rectangle-list geometry shader of every compiled vertex program of `<out>` into `<out>/rect-gs/`, one
-file per distinct output signature ([d3d12x-shim.md](d3d12x-shim.md#rectangle-lists)).
+file per distinct output signature ([vtables](d3d12x-vtables.md#rectangle-lists)).
 
 ## Dispatch replay
 
