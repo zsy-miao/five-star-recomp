@@ -24,6 +24,7 @@ validation) together with DRED auto-breadcrumbs and page-fault reporting. Withou
 | Messages | ID3D12InfoQueue1 callback on the calling thread: errors and corruption with the mapped frames that made the call, warnings as warnings, the rest as details; without the callback the stored messages are drained after a failed creation |
 | Denied | #245 CREATEINPUTLAYOUT_TYPE_MISMATCH: translated vertex shaders declare every attribute float4 and read bits with `asuint` |
 | Removal | a private fence waiting for UINT64_MAX notices it; the reason, stored messages, DRED breadcrumbs and page-fault allocations are logged once |
+| Cross-queue hazards | #1047 (a buffer still referenced by writes in flight on another queue) joined by `QueueHazards` with the buffer's range of title memory (`[buffer range]` lines), the two queues, the submitted list's pipeline and whether it waits on a cell written from the other queue; the 40 most frequent kinds every 2,000 messages and at the end (`[queue hazards]`). A lead, not a finding: the buffers are large. The callback holds the layer's lock, so nothing it calls takes the memory waits' lock |
 | `--d3d12-skip list:20,queue:35` | the named slots do nothing and return 0, whatever handler is bound: bisection |
 | `--d3d12-trace-queues` | the first 4000 submissions (with frame object and flags), queue Signal and Wait, CPU fence signals, numbered as they appear. Without `--shader-dir` a boot reaches the first frames in about 15 s, so a bisection step is cheap |
 
