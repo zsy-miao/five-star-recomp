@@ -184,42 +184,49 @@ epilogue's, is kept.
 
 ## Resources
 
-The D3D12.X layer creates the views and samplers, so it decides what descriptor memory holds:
+The D3D12.X layer creates the views and samplers, so it decides what descriptor memory holds. A translated program
+reads the console's descriptors and turns them into heap indices or addresses:
 
 | Descriptor | Meaning in translated code |
 |---|---|
-| T# dword0 | `ResourceDescriptorHeap` index |
-| S# dword0 | `SamplerDescriptorHeap` index (`sampler_slot`: at most the heap's last); an S# built from literal constants gets the slot its words and use give (`StaticSampler`, from `STATIC_SAMPLER_BASE`) and is listed at the top of the program; one with FORCE_UNNORMALIZED or FORCE_DEGAMMA set (applied in the shader; none in the corpus) refuses the program. An S# loaded through a 32-bit pointer (the s_load dword an image instruction samples with, `SamplerLoads`) reads the sampler heap's records (`SamplerPtrLoad`): pointers are relative to their own heap, each based at 0, and Scaleform's FTexTG programs read their S# at a root constant + index × 16 |
-| T# / V# dword0 heap index | `view_slot` / `uav_slot`: an index past the desktop view heap names the null SRV or UAV of unmapped pages. A texture goes through `tex_slot` (`NullTextureSlots`): an index below `FIVESTAR_FIRST_GAME_VIEW` (the loader's 21: the reserved buffers 0 to 9, then a null SRV per dimension and a null UAV per writable one at 10 to 20) or past the heap reads the null texture of its own dimension, never a buffer as a texture (a zero T# named the raw window at slot 0; XCL reports a zero T# indexing slot 0 hung NVIDIA). Without the define (offline) only the heap's end applies |
-| V# base (dword0, dword1 bits 0-15) | a console GPU address, found in the address map (`buf_view`): the D3D12.X shim's records of read-only buffer views of game memory hold the view's address as the console's do, so a program can build pointers from it; base_hi 0: dword0 is a heap index (records of buffers the desktop placed) |
-| V# dword1 bits 16-29 / dword3 | stride (idxen) / hardware format word: gfx10 unified format (bits 12-18, decoded by `buf_code`) and destination swizzle (bits 0-11, `fmt_swizzle`, loads only) |
-| 64-bit pointers (`s_load`, `global_*`) | high dword 0: byte address in the window `ResourceDescriptorHeap[GPU_MEM_HEAP]` (writable view at `+ 1`); otherwise a console GPU address in the address map (`PtrLoad`, `PtrStore`, `gpu_rw`). Scalar loads (`s_load`, `s_buffer_load`) read their views through `NonUniformResourceIndex`, each dword through the map (`SPtrLoad`, `SBufLoad`; `SPtrLoadAt` reads as `SPtrLoad`), although their address is in SGPRs: on an RX 7800 XT the uniform form ended every boot of a retail game in a device hang with a page fault 1,200 to 2,000 presents in, and a non-uniform index through `SPtrLoadAt`'s select of two views crashed the AMD compiler (see the prelude), and an `s_load` of several dwords walks the map once per load (`sptr_views`: its first byte's page and the next one, as 64 bytes span two pages at most; `SPtrLoadAt` picks each dword's page with selects, no branch per dword): the G-buffer pixel programs read 84-1,064 scalar dwords per pixel against 3-55 samples. Offsets are added in 64 bits as the hardware does (`ptr_add`: the unsigned VGPR offset and the signed instruction offset carry into or borrow from the high dword); before, a carry out of the low dword was dropped and the access landed 4 GiB lower |
-| `s_getpc_b64` pointers | high dword `CODE_TAG`; loads read the program's own code, emitted as `g_code[]`; a per-lane (vector) load indexes only the code words from the earliest table the program's s_getpc pointers are moved to (each s_getpc followed by `s_add_u32`/`s_sub_u32` of its low half; `g_data[]`, `CodeData`): indexed per lane, the whole code array cost the AMD driver 26 s and 1.9 GB for one tiled-lighting pixel program, its 53 table words 14 s and 0.5 GB. Lanes read at or after the table they point to (an address before it reads its first word). When one s_getpc is used otherwise, or there is no table, the loads keep `CodeLoad` and the program is unchanged |
-| BVH T# | dword0 = BVH base address >> 8 in the memory window (see [ray-intersection.md](ray-intersection.md)) |
+| T# dword0 | `ResourceDescriptorHeap` index, through `tex_slot` (`NullTextureSlots`): an index below `FIVESTAR_FIRST_GAME_VIEW` (21) or past the heap reads the null texture of its own dimension, never a buffer as a texture |
+| T# dword3 bits 0-1 | the view's component class with typed image views: 0 float, 1 uint, 2 sint, 3 shared-exponent light (`ImageViewClasses`) |
+| S# dword0 | `SamplerDescriptorHeap` index (`sampler_slot`, at most the heap's last) |
+| S# built from literal constants | the static slot its words give (`StaticSampler`), listed at the top of the program; FORCE_UNNORMALIZED or FORCE_DEGAMMA refuses the program (none in the corpus) |
+| S# loaded through a 32-bit pointer | read from the sampler heap's records (`SamplerPtrLoad`): pointers are relative to their own heap, each based at 0 |
+| V# base (dword0, dword1 bits 0-15) | a console GPU address, looked up in the address map (`buf_view`); with base_hi 0, dword0 is a heap index (`view_slot` / `uav_slot`; past the heap: the null view) |
+| V# dword1 bits 16-29, dword2, dword3 | stride; num_records; the hardware format word (gfx10 unified format in bits 12-18, destination swizzle in bits 0-11) and OOB_SELECT in bits 28-29 |
+| 64-bit pointers (`s_load`, `global_*`) | high dword 0: a byte address in the window `ResourceDescriptorHeap[GPU_MEM_HEAP]` (writable view at + 1); otherwise a console GPU address in the address map (`PtrLoad`, `PtrStore`) |
+| `s_getpc_b64` pointers | high dword `CODE_TAG`: loads read the program's own code, emitted as `g_code[]`; per-lane loads index only the table the pointers are moved to (`g_data[]`, `CodeData`) |
+| BVH T# | dword0 = BVH base address >> 8 in the memory window ([ray-intersection.md](ray-intersection.md)) |
 
-**Wide stores.** A compute program's store of 2 to 4 dwords a lane (`buffer_store_dwordxN`, `global_store_dwordxN`) goes through `BufStoreN` / `PtrStoreN`: when the whole hardware wave stores into one view and each lane's record follows the one before, the wave writes the block a dword a lane (store k writes dword k * lanes + lane, read from the lane holding it), else each lane its own dwords. Game memory is system memory, where the GPU stores whole sectors fast only a dword a lane: on an RTX 4090, 4 MB of 16-byte lane records took 25-40 ms, 0.6 ms written this way, 0.16 ms a dword a lane. Off with the store and span traces.
+Every V# is read as a `ByteAddressBuffer`, whether its record came from a fixed table slot or from an index the
+program computed; the shim writes raw views to match ([d3d12x-shim.md](d3d12x-shim.md#binding)).
 
-The **address map** (`ResourceDescriptorHeap[GPU_MAP_HEAP]`, slot 7; `AddressMap` writes it) holds a dword per 4 GiB
-span of the address space (the address's high dword) naming the span's page table, and per 64 KiB page the heap index
-of a raw SRV over the page (its UAV follows) and the page's byte offset in that view. Every access is looked up at its
-own address, added in 64 bits: base + offset for a V# (`buf_view`), the pointer plus its offsets for `global_*` and
-`s_load`. The hardware translates each page, so the pages after a V#'s base need not continue its view (a neighbouring
-buffer, or frames the game remapped); an access's later dwords continue in the view of its first byte's page. Lanes
-of one wave can reach different views, so the heap index of each such access is `NonUniformResourceIndex`. The
-D3D12.X shim fills the map from its address table ([d3d12x-shim.md](d3d12x-shim.md#binding)) and from the XMem page
-tables: a mapped XMem page names a view over the section that holds its frame, rewritten on every remap
-([physical-memory.md](physical-memory.md#the-streaming-pool)); an address it does not know names a null view and
-reads 0.
+### Address map
 
-**Range checking.** Buffer accesses keep the RDNA rule: out of range, a load reads 0 and a store or atomic is dropped
-(an atomic returns 0). Console programs rely on it: an argument or append writer runs past its allocation, and a loop
-reads zeros past an end. Without it, those stores landed through the address map in the game memory next to the
-buffer. One of the places they landed was the transient pool's block-end nodes, which caused the story-load faults at
-0x144e9b4b2 ([debugging.md](debugging.md#transient-pool-watch)). The hardware adds index * stride to the base without wrapping, so an index of -1 (a counter at 0) lands 4 GiB away and is dropped; the translated address is a 32-bit offset into a view, where the same product wraps to one record below the base, inside the game's whole-pool raw view (OOB_SELECT 3 does not check the index). An access whose index * stride reaches 4 GiB is out of range in every mode (`buf_limit`); before, 20-byte records of index -1 overwrote the transient pool's block-end nodes.
+```mermaid
+flowchart LR
+  addr["64-bit console<br/>address"] --> hi["high dword:<br/>4 GiB span"]
+  hi --> table["span's page table"]
+  table --> page["64 KiB page:<br/>heap index + offset"]
+  page --> view["raw SRV over the page<br/>(its UAV follows)"]
+  page -->|"unknown address"| null["null view: reads 0"]
+```
 
-The rules follow OOB_SELECT (V# dword3 bits 28-29) as measured on RDNA1 (gfx1011) and RDNA2 (gfx1036) hardware
-(Leonida's docs/buffer_bounds.md, Mesa's GFX11 column). num_records is dword2; the offset is the VGPR offset plus the
-instruction offset. Every access below is one dword:
+The map is `ResourceDescriptorHeap[GPU_MAP_HEAP]` (slot 7; `AddressMap` writes it). Every access is looked up at its
+own address, added in 64 bits, so the pages after a V#'s base need not continue its view; lanes of one wave can reach
+different views, so each access's heap index is `NonUniformResourceIndex` (scalar loads too: the uniform form hung an
+RX 7800 XT). The shim fills the map from its address table and from the XMem page tables, rewritten on every remap
+([physical-memory.md](physical-memory.md#the-streaming-pool)).
+
+### Range checking
+
+Buffer accesses keep the RDNA rule: out of range, a load reads 0 and a store or atomic is dropped. Console programs
+rely on it (an append writer runs past its allocation, a loop reads zeros past an end); without it those stores land
+in the game memory next to the buffer. The rule follows OOB_SELECT as measured on RDNA1 and RDNA2 hardware (Leonida's
+docs/buffer_bounds.md, Mesa's GFX11 column); every access is one dword and the offset is the VGPR offset plus the
+instruction offset:
 
 | OOB_SELECT | Out of range when |
 |---|---|
@@ -227,84 +234,35 @@ instruction offset. Every access below is one dword:
 | 1, structured | index ≥ num_records |
 | 2 | num_records = 0 |
 | 3, raw | offset + soffset + 4 > num_records; index × stride moves the address but is not checked |
+| any | index × stride reaches 4 GiB (`buf_limit`): the hardware does not wrap, a 32-bit view offset would |
 
-A format access (`buffer_load_format`, `tbuffer_*`) checks its element instead of a dword: 4 above becomes the format's
-size, 1 to 16 bytes (`fmt_limit`). With the dword check an R16 structured buffer of stride 2 failed every access and
-read 0; the mesh probe of `MS_VS_Transform_PositionOnly` found one format load out of range in 2,876 of 2,895 groups.
+| Access | Rule |
+|---|---|
+| Dword loads and stores (`buffer_load/store_dword*`) | each dword checked on its own (`buf_fits`); a `dwordx2-x4` wholly in range makes one compare and one `Load2-4` / `Store2-4` (`buf_fits_all`) |
+| Format accesses (`buffer_load_format`, `tbuffer_*`) | check the format's element, 1 to 16 bytes (`fmt_limit`), not a dword |
+| d16 format forms | carry halves, two per VGPR: an integer format's low 16 bits, any other format as f16 |
+| Atomics | one dword each; `_x2` forms and byte or short buffer accesses are refused |
+| `s_buffer_load` | each dword's start against `sbuf_limit` (num_records in bytes for stride 0, else num_records × stride); OOB_SELECT ignored; a select per dword, no branch |
+| soffset | counts for raw V#s only (the meshlet culling kernels address their argument slots through it) |
+| Swizzled V#s (ADD_TID_ENABLE) | not modelled: the game's V#s do not set them as far as traced |
 
-Per access, `buf_limit` gives the end the dwords must fit under and `buf_offset` the checked offset (soffset counts
-for raw V#s). Each dword then costs one compare (`buf_fits`); formatted accesses check the element's first dword.
-A `buffer_load/store_dwordx2-x4` makes one compare when all its dwords are in range (`buf_fits_all`: the last fits and
-its offset does not wrap) and then one `Load2-4` / `Store2-4` through one descriptor (`BufLoadV`, `BufLoadRWV`,
-`BufStoreV`, and `BufStoreN` in compute); partly in range, a rolled loop checks and moves each dword as before
-(`BufStoreEach` for stores). On `CS_PedStandardSkinning` that took the DXIL backend's output from 281,224 to 267,040
-bytes (1,395 to 1,135 raw loads, 481 to 283 raw stores, 793 to 333 heap handles) with the same replay outputs. `s_buffer_load` keeps a select
-per dword: those loads are uniform and branch-free, and a range branch per site grew the constant-heavy programs.
 The shim's records carry the OOB_SELECT of their view's kind (raw 3, structured 0, typed and constant buffers 1).
+`ComputeBufferRuleCases` has a WARP case per rule.
 
-Audit against the GFX10 rules, per access kind (the corpus's 25,885 programs as a census; `ComputeBufferRuleCases` has
-a WARP case per rule):
+### Other access rules
 
-- Dword loads and stores (`buffer_load/store_dword*`, most of the corpus's vector buffer accesses): each dword is
-  checked on its own, so a dwordx2 whose second dword passes the stride keeps its first. The hardware measurements
-  behind the table were of single dwords; whether OOB_SELECT 0 checks a multi-dword access whole is not measured.
-- soffset counts for raw V#s only; a structured access checks its VGPR and instruction offset against the stride.
-- Format accesses check the format's element (above); their d16 forms (`buffer_load_format_d16_x`, `_d16_xyzw`,
-  `buffer_store_format_d16_xyzw`: 1,156 instructions) carry halves, two per VGPR: an integer format's low 16 bits,
-  any other format as f16 (`fmt_half`, `fmt_unhalf`); `_d16_x` and `_d16_xyz` keep the other half of their last VGPR.
-  Before, they were read and written as one component per VGPR, clobbering the VGPRs after them.
-- Atomics are one dword each (no `_x2` forms in the corpus: they and byte or short buffer accesses are refused).
-- `s_buffer_load` checks each dword's start against `sbuf_limit` and ignores OOB_SELECT.
-- Swizzled V#s (ADD_TID_ENABLE, the index stride) are not modelled: the driver's rings use them, the game's V#s do
-  not set them as far as traced.
-`s_buffer_load` compares its whole offset with `sbuf_limit`: num_records in bytes for stride 0, else num_records ×
-stride.
-
-The other memory paths, the same way (opcodes counted in the corpus):
-
-- Image atomics with dmask 0x3 (0xf for cmpswap) are 64-bit: `image_atomic_umax v[0:1], ... dmask:0x3` on an
-  R32G32_UINT texel (974 instructions) is a max of the 64-bit value v1:v0. They were translated as 32-bit atomics on
-  the low dword; they are `uint64_t` typed atomics now (SM 6.6, the device's AtomicInt64OnTypedResource), on the
-  R32G32_UINT view. The DXIL backend lowers them as an i64 `atomicBinOp` on a uint64_t texture, with the shader flags for 64-bit atomics on typed and descriptor-heap resources, as dxc does (`cs_image_atomic_64`; 679 alpha-prepass programs of the corpus); other 64-bit texel access it refuses.
-- Image loads, plain gathers and stores declare their texture `float4`, which leaves an integer view's bits undefined
-  (D3D12 matches the declaration to the view format). With typed image views (the loader's default, `--no-typed-image-views` turns them off; `TranslationOptions.TypedImageViews`,
-  part of the program cache identity) the loader writes each texture view's component class in dword 3 of its record
-  (0 float, 1 uint, 2 sint: `ImageViewClasses`; the main depth's stencil plane, X32_TYPELESS_G8X24_UINT, by which the
-  lighting classifies pixels, is uint), and the read or write branches on it to a `uint4` or `int4` declaration of the
-  same descriptor, the registers' bits passed through `asfloat`/`asuint`. A d16 load of an integer view keeps each
-  value's low 16 bits instead of an f16. Class 3 is shared-exponent light: the game writes R9G9B9E5 bits into R32_UINT
-  targets and reads them through R9G9B9E5 views, which no desktop view of an R32_UINT texture can be, so the view stays
-  R32_UINT and a load decodes the bits (9-bit mantissas at 0, 9, 18, the exponent at 27: m * 2^(e - 24)), alpha 1. By default the loader instead points such a view at an R9G9B9E5 shadow of the texture, copied from it when it leaves a write state (`SharedExponentAliases`, after victory-fork), so the hardware decodes and filters it. Samples filter and stay `float4`; a compare gather and a gather at a level
-  too. A record without a class (no desc, a view copied in from a desktop heap) reads as float, as before.
-- LDS byte and short accesses and their d16 forms (`ds_read_u16`, `ds_read_u16_d16_hi`, `ds_write_b16`,
-  `ds_write_b16_d16_hi`: 110 instructions) read and write the right half (`cs_lds_d16_hi`); `global_load_ushort` (6) too.
-- Image loads and samples read every texture as `float4`, and their d16 forms pack `f32tof16` of it. An integer
-  texture read with d16 (1,500 `image_load ... d16`, format unknown statically: the T# records hold only the heap
-  index) would need the integer's low 16 bits instead; not changed.
-- `s_load` and `global_load` look every dword up at its own address, so a load across a page reaches each page.
-
-soffset matters: the meshlet culling kernels (`CS_BatchCullBatchCSMeshlets` and its siblings) take argument slots with
-`buffer_atomic_add v4, off, s[44:47], s11 glc`, addressing only through soffset (ThatRecompDev/five-star-recomp#3).
-Loads use `select`, not `?:`. HLSL 2021 short-circuits `?:`, and the branches around each load raised dxc time by
-50 to 300 % on the heaviest programs. With `select` the overhead is about 0 to 40 % (three sample programs).
-A buffer the program also stores to is loaded through its RW view (`BufLoadRW`). Which V# a store writes through is
-told by where its registers were loaded from, not by the registers: compiled code reuses `s[0:3]` for a read-only V#
-and later for the V# a store writes, and keyed by registers the load read the read-only buffer through the RW view of
-its slot, which holds an SRV (WARP reads 0; `cs_reused_descriptor_registers`). `DescriptorSources` follows the paths
-from the entry and names each access's V# by the s_loads that may have filled its registers (the V#'s byte offset in
-what they read) or the program's input registers; a load takes the RW view when a store may write through the same
-source. An access whose registers some other instruction may have written, or a program with an indirect jump, keeps
-the per-register rule. Cube sampling rebuilds a direction
-from (s, t, face) with `cube_dir`.
-
-Every V# is read as a `ByteAddressBuffer`, whether its record came from a fixed table slot or from an index the program
-computed: the shim writes a raw SRV for a CBV in a game heap. victory-gta6's culling read a heap-picked buffer SRV as a
-CBV and every meshlet draw ran empty; the same mix-up cannot arise here.
-
-`image_gather4_l` (and `_o`) on a 2D texture or array: HLSL `Gather` has no level operand and reads level 0, so the
-four texels are `Load`s at the rounded LOD (clamped to the view's levels), in gather order, each coordinate clamped to
-the level's edge (the clamp address mode; the sampler's own mode is not known). Gathering level 0 culled most of the
-world against the wrong depths in victory-gta6's meshlet culling. Other dimensions still gather level 0.
+| Case | What the translation does |
+|---|---|
+| A buffer the program also stores to | is loaded through its RW view (`BufLoadRW`). Which V# an access uses is told by where its registers were loaded from (`DescriptorSources`), not by the registers: compiled code reuses `s[0:3]` for several V#s |
+| Wide stores in compute (`buffer_store_dwordxN`, `global_store_dwordxN`) | when the whole wave stores consecutive records into one view, the wave writes the block a dword a lane (`BufStoreN` / `PtrStoreN`): stores into system memory are fast only that way |
+| Loads | use `select`, not `?:` (HLSL 2021 short-circuits `?:`, and the branches around each load cost dxc 50 to 300 %) |
+| Image atomics with dmask 0x3 (0xf for cmpswap) | 64-bit `uint64_t` typed atomics on the R32G32_UINT view |
+| Image loads, gathers and stores of integer views | go through a `uint4` or `int4` declaration chosen by the view's class (typed image views, the loader's default; part of the program cache identity); a d16 load of an integer view keeps the low 16 bits |
+| Shared-exponent light (R9G9B9E5 bits in an R32_UINT target) | the loader points such a view at an R9G9B9E5 shadow of the texture (`SharedExponentAliases`), so the hardware decodes and filters it; class 3 decodes in the program where no shadow exists |
+| `image_gather4_l` on a 2D texture or array | four `Load`s at the rounded level in gather order, coordinates clamped to the level's edge: HLSL `Gather` reads level 0 only |
+| LDS byte and short accesses, `global_load_ushort` | read and write the right half |
+| `s_load`, `global_load` | look every dword up at its own address, so a load across a page reaches each page |
+| Cube sampling | rebuilds a direction from (s, t, face) with `cube_dir` |
 
 ## Stages
 
