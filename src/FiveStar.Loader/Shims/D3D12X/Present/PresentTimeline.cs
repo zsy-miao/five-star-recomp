@@ -45,6 +45,12 @@ internal sealed class PresentTimeline
     private readonly int[] _previousCollections = new int[Generations];
     private int _lines;
 
+    /// <summary>When the last copy was submitted (the end of <see cref="Submit"/>), as a performance-counter value.</summary>
+    public long Queued { get; private set; }
+
+    /// <summary>When the last IDXGISwapChain::Present returned (the end of <see cref="Present"/>).</summary>
+    public long Flipped { get; private set; }
+
     public PresentTimeline(LoaderLog log)
     {
         _log = log;
@@ -65,6 +71,15 @@ internal sealed class PresentTimeline
         long now = Stopwatch.GetTimestamp();
         _marks[phase] = now - _phaseStart;
         _phaseStart = now;
+
+        if (phase == Submit)
+        {
+            Queued = now;
+        }
+        else if (phase == Present)
+        {
+            Flipped = now;
+        }
     }
 
     /// <summary>The present returned; logs it when the frame was slow.</summary>

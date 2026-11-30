@@ -83,6 +83,12 @@ internal sealed unsafe class Presenter : IDisposable
     /// <summary>Frames shown so far.</summary>
     public long Presents => Volatile.Read(ref _presents);
 
+    /// <summary>When the last present's copy was submitted to the presenting queue; 0 when it showed nothing.</summary>
+    public long QueuedAt { get; private set; }
+
+    /// <summary>When the last present's IDXGISwapChain::Present returned; 0 when it showed nothing.</summary>
+    public long FlippedAt { get; private set; }
+
     /// <summary>The window presents go to; found among this process's windows unless set first.</summary>
     public nint Window
     {
@@ -94,6 +100,9 @@ internal sealed unsafe class Presenter : IDisposable
     [HotPath]
     public int Present(nint queue, uint count, PresentPlane* planes, uint* parameters)
     {
+        QueuedAt = 0;
+        FlippedAt = 0;
+
         if (count == 0 || planes == null)
         {
             return HResult.Ok;
@@ -118,7 +127,14 @@ internal sealed unsafe class Presenter : IDisposable
             return HResult.Ok;
         }
 
+        long shown = Presents;
         Show(source);
+
+        if (Presents != shown)
+        {
+            QueuedAt = _timeline.Queued;
+            FlippedAt = _timeline.Flipped;
+        }
 
         return HResult.Ok;
     }

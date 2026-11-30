@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Five Star Recomp contributors.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using FiveStar.Loader.Diagnostics;
 using FiveStar.Loader.Native;
@@ -8,8 +9,8 @@ using FiveStar.Loader.Native;
 namespace FiveStar.Loader.Shims.D3D12X.Present;
 
 /// <summary>
-/// The present and frame-pacing slots: queue slot 32 (PresentX) and device slots 78 to 80 (SetFrameIntervalX,
-/// ScheduleFrameEventX, WaitFrameEventX; names *inferred* from the arguments, docs/d3d12x-present.md).
+/// The present and frame-pacing slots: queue slot 32 (PresentX) and device slots 78 to 81 (SetFrameIntervalX,
+/// ScheduleFrameEventX, WaitFrameEventX, GetFrameStatisticsX; docs/d3d12x-present.md).
 /// </summary>
 internal static unsafe class PresentSlots
 {
@@ -18,18 +19,20 @@ internal static unsafe class PresentSlots
     public const int ScheduleFrameEventSlot = 79;
     public const int WaitFrameEventSlot = 80;
 
-    /// <summary>Binds the four slots on the device and queue vtables.</summary>
+    /// <summary>Binds the five slots on the device and queue vtables.</summary>
     public static void Bind(XboxObjects objects)
     {
         delegate* unmanaged<XboxObject*, uint, PresentPlane*, uint*, int> present = &PresentX;
         delegate* unmanaged<XboxObject*, nint, uint, uint, uint, int> interval = &SetFrameInterval;
         delegate* unmanaged<XboxObject*, uint, uint, nint, uint, int> schedule = &ScheduleFrameEvent;
         delegate* unmanaged<XboxObject*, uint, uint, nint, uint, ulong*, int> wait = &WaitFrameEvent;
+        delegate* unmanaged<XboxObject*, ulong, uint, uint*, FrameStatisticsEntry*, int> statistics = &GetFrameStatistics;
 
         objects.SetHandler(XboxInterfaceKind.CommandQueue, PresentSlot, (nint)present);
         objects.SetHandler(XboxInterfaceKind.Device, SetFrameIntervalSlot, (nint)interval);
         objects.SetHandler(XboxInterfaceKind.Device, ScheduleFrameEventSlot, (nint)schedule);
         objects.SetHandler(XboxInterfaceKind.Device, WaitFrameEventSlot, (nint)wait);
+        objects.SetHandler(XboxInterfaceKind.Device, FrameStatistics.Slot, (nint)statistics);
     }
 
     /// <summary>Queue slot 32: (plane count, planes, parameters).</summary>
@@ -58,7 +61,16 @@ internal static unsafe class PresentSlots
 
             d3d12x.FrameThrottle.Presented();
 
-            return d3d12x.Presenter.Present(self->Inner, count, planes, parameters);
+            long called = Stopwatch.GetTimestamp();
+            var presenter = d3d12x.Presenter;
+            int hr = presenter.Present(self->Inner, count, planes, parameters);
+
+            if (count > 0 && planes != null)
+            {
+                d3d12x.FrameStatistics.Record(planes->Token, count, called, presenter.QueuedAt, presenter.FlippedAt, Stopwatch.GetTimestamp());
+            }
+
+            return hr;
         }
         catch (Exception exception)
         {
@@ -124,5 +136,46 @@ internal static unsafe class PresentSlots
 
             return HResult.Fail;
         }
+    }
+
+    /// <summary>
+    /// Device slot 81: (token, statistics types, UINT* count in/out, entries); see <see cref="FrameStatistics"/>.
+    /// </summary>
+    [UnmanagedCallersOnly]
+    public static int GetFrameStatistics(XboxObject* self, ulong token, uint types, uint* count, FrameStatisticsEntry* entries)
+    {
+        try
+        {
+            var statistics = ShimContext.Runtime.D3D12X.FrameStatistics;
+            long answered = statistics.Answered;
+            int hr = statistics.Read(token, types, count, entries);
+
+            if (statistics.Asked == 1 || (answered == 0 && statistics.Answered == 1))
+            {
+                LogCall(token, types, count, hr);
+            }
+
+            return hr;
+        }
+        catch (Exception exception)
+        {
+            UnmanagedGuard.Caught(exception, "PresentSlots.GetFrameStatistics");
+
+            return HResult.Fail;
+        }
+    }
+
+    /// <summary>The first call of slot 81, and the first that found its token's present.</summary>
+    private static void LogCall(ulong token, uint types, uint* count, int hr)
+    {
+        var statistics = ShimContext.Runtime.D3D12X.FrameStatistics;
+        uint entries = 0;
+
+        if (count != null)
+        {
+            entries = *count;
+        }
+
+        ShimContext.Runtime.Log.Info($"  [d3d12_xs] ID3D12Device.X::Slot81 GetFrameStatistics(token {token}, types 0x{types:x}) -> {HResult.Format(hr)}, {entries} entries (call {statistics.Asked}, {statistics.Answered} answered)");
     }
 }

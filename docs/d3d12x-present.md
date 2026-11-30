@@ -1,6 +1,7 @@
 # D3D12.X present and frame pacing
 
-How the game's frame events (device slots 78 to 80) and PresentX (queue slot 32) run on a flip-model swap chain.
+How the game's frame events (device slots 78 to 80), its frame statistics (device slot 81) and PresentX (queue slot 32)
+run on a flip-model swap chain.
 Code: `src/FiveStar.Loader/Shims/D3D12X/Present`. Overview: [D3D12.X shim](d3d12x-shim.md).
 
 ```mermaid
@@ -47,6 +48,23 @@ at origin + its slot-79 offset.
 
 A present uses up its plane's token: the current token is at least the last presented one + 1, so the render
 thread's wait for event 2 of the frame two presents back sleeps and the game runs at its interval.
+
+## Frame statistics
+
+Slot 81 is GetFrameStatisticsX: (token, types, UINT* count in/out, entries of 56 bytes). Once a frame 0x1424826a0
+asks for the token it presented four frames earlier, with types 0x11100 (render, present, display) and room for 6.
+Of a present entry of plane 0 it keeps the queue time (+0x18), of a display entry of plane 0 the flip time (+0x18),
+as performance-counter values next to its own frame timings (0x140a1c290, kinds 9 and 10); a failing call or no
+entry leaves them out.
+
+`FrameStatistics` keeps the last 16 presents by token:
+
+| Entry | Times (performance counter) |
+|---|---|
+| present | call: PresentX entered; queue: the copy submitted to the presenting queue; return: PresentX returned |
+| display | vsync and flip: IDXGISwapChain::Present returned (no entry when the frame was not shown) |
+
+Render statistics are not measured and not returned. A token not held returns S_OK with no entry.
 
 ## PresentX
 
