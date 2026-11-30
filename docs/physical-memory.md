@@ -1,9 +1,29 @@
 # Physical memory
 
-The console lets a title own physical pages and map them into address space it reserved: `xmem.dll`
-`XMemVirtualAlloc`, `XMemAllocatePhysicalPages`, `XMemMapPhysicalPages`, `XMemMapPhysicalPagesScatter` and
-`XMemFreePhysicalPages`. The loader reproduces this with Windows placeholders and pagefile-backed sections, so a page
-mapped at two addresses is one page and a remapped page keeps its contents. Code: `src/FiveStar.Loader/Shims/XMem*.cs`.
+The console lets a title own 64 KiB physical pages and map them into address space it reserved (`xmem.dll`). The
+loader reproduces this with Windows placeholders and pagefile-backed sections, so a page mapped at two addresses is
+one page and a remapped page keeps its contents; the GPU reaches the same pages through heaps opened over those
+sections. Code: `src/FiveStar.Loader/Shims/XMem*.cs`, `src/FiveStar.Loader/Memory`.
+
+```mermaid
+flowchart LR
+  alloc["XMemAllocatePhysicalPages"] --> sec[("64 MiB pagefile sections<br/>XMemPageStore")]
+  res["XMemVirtualAlloc<br/>MEM_64K_PAGES"] --> ph["placeholder range"]
+  map["XMemMapPhysicalPages"] --> ph
+  ph -->|"split 64 KiB, MapViewOfFile3"| view["view of the page's section<br/>at the game's address"]
+  sec --> view
+  sec -->|"OpenExistingHeapFromAddress"| heap["section heaps<br/>1 GiB windows"]
+  heap --> buf["placed buffers,<br/>address map views"] --> gpu["desktop GPU"]
+```
+
+| Section | Covers |
+|---|---|
+| [Signatures](#signatures), [flags](#flags-seen-in-the-executable) | what the game calls and passes |
+| [Mapping](#mapping) | how pages, reservations and aliases are made |
+| [The streaming pool](#the-streaming-pool) | the 6.1 GiB pool, DirectStorage page lists, queue remaps |
+| [GPU visibility](#gpu-visibility) | section heaps, the budget, what system memory costs the GPU |
+| [Memory census](#memory-census) | who reads and writes each 64 KiB block |
+| [Homes by attribute](#homes-by-attribute) | where each class of memory should live |
 
 ## Signatures
 
@@ -18,14 +38,20 @@ Source: **GDK** is the public GDK reference, **winnt.h** the Windows SDK header,
 | `XMemMapPhysicalPagesScatter` | `BOOL (PVOID* addresses, ULONG_PTR count, PULONG_PTR frames)`; a NULL array unmaps all, a 0 entry unmaps one | GDK; the game breaks into the debugger on FALSE |
 | `XMemGetWorkingSetStatistics` | `BOOL (DWORD workingSetFlags, XMEM_WORKING_SET_STATISTICS* statistics)` | GDK |
 
-A physical page is 64 KiB (GDK). Entries of a frame array count 4 KiB frames: the game turns one into a page index
-with bits 4..35 and stores indices in 21-bit fields, so the loader hands out multiples of 16, never 0, below 2^25.
+Frame array entries count 4 KiB frames: the game turns one into a page index with bits 4..35 and stores indices in
+21-bit fields, so the loader hands out multiples of 16, never 0, below 2^25.
+
+**Working set statistics.** The structure is 0x78 bytes. One caller (flags 0x20000001) compares qword 0 minus qword
+1 with 100 MiB: total and used. The loader writes total = resident set + free physical memory, used = resident set,
+the rest zero. The other caller (flags 0x2000000A, only when `XMemIsToolsMemAvailable` returns non-zero) reads
+qwords 2 and 3 and dwords +0x48 and +0x4C.
 
 ## Flags seen in the executable
 
 `allocationType` and `protect` bits are named in winnt.h: MEM_64K_PAGES is MEM_LARGE_PAGES | MEM_PHYSICAL
-(0x20400000); PAGE_GRAPHICS_NOACCESS 0x800, _READONLY 0x1000, _READWRITE 0x2000, _EXECUTE_READ 0x8000, _COHERENT 0x20000 and
-_NOCACHE 0x40000 are the GPU's view; PAGE_WRITECOMBINE is 0x400. `xmemFlags` and the page-allocation `flags` are not public.
+(0x20400000); PAGE_GRAPHICS_NOACCESS 0x800, _READONLY 0x1000, _READWRITE 0x2000, _EXECUTE_READ 0x8000, _COHERENT
+0x20000 and _NOCACHE 0x40000 are the GPU's view; PAGE_WRITECOMBINE is 0x400. `xmemFlags` and the page-allocation
+`flags` are not public.
 
 | Site | allocationType | xmemFlags | protect | Then |
 |---|---|---|---|---|
@@ -39,70 +65,37 @@ _NOCACHE 0x40000 are the GPU's view; PAGE_WRITECOMBINE is 0x400. `xmemFlags` and
 
 ## Mapping
 
-```mermaid
-flowchart LR
-    A[XMemAllocatePhysicalPages] --> S[(64 MiB pagefile sections)]
-    R[XMemVirtualAlloc MEM_64K_PAGES] --> P[placeholder range]
-    M[map frame at VA] --> P
-    P -->|split 64 KiB, MapViewOfFile3 MEM_REPLACE_PLACEHOLDER| V[view of the page's section]
-    V -->|UnmapViewOfFile2 MEM_PRESERVE_PLACEHOLDER| P
-```
-
-- **Pages** (`XMemPageStore`): sections of 1024 pages (or a multiple, for a larger request) made with
-  `CreateFileMapping2(SEC_COMMIT)` as pages are first needed. A request for one page takes a freed page first; a
-  request for several takes fresh consecutive pages of one section (a group, `XMemPageGroup`), and which page backs
-  which of its frames is decided at the frame's first mapping: the page at the mapped address's offset from the
-  origin of the group's first mapping, the start of the game placeholder the reservation was split from. So the GPU
-  pool the game maps from one allocation, later piece first (0x141E86400), lies in address order in one section,
-  and the D3D12 shim places one buffer over it. The store keeps a read-write view of each whole section; freed pages
-  are zeroed through it.
-- **Reservations** (`XMemReservation`): MEM_64K_PAGES without MEM_COMMIT is a placeholder from
-  `VirtualAlloc2(MEM_RESERVE_PLACEHOLDER)`, or the game's own placeholder piece when MEM_REPLACE_PLACEHOLDER is set.
-  Mapping splits the 64 KiB slot off (`VirtualFree(MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER)`) and replaces it with a
-  view; a remap unmaps the old view first. Unmapping a whole reservation through `XMemMapPhysicalPages` merges it back
-  into one placeholder (`MEM_COALESCE_PLACEHOLDERS`).
-- **GPU aliases**: a GPU-only reservation (PAGE_NOACCESS plus PAGE_GRAPHICS_* bits) of the same size as the
-  CPU-accessible mappable reservation made just before it is that range's GPU alias: the game maps pages only into
-  the CPU range and addresses the GPU at the same offset in the alias ([gpu-resources.md](gpu-resources.md)).
-  `TryLocate` and `CpuAddress` resolve alias addresses to the CPU range.
-- **Other types**: MEM_RESERVE_PLACEHOLDER makes a placeholder for the game to split; everything else goes to
-  `VirtualAlloc` (or `VirtualAlloc2` with MEM_REPLACE_PLACEHOLDER) with MEM_RESERVE/MEM_COMMIT and the low protection
-  byte.
-- **4 GiB lines**: a reservation or allocation whose address the game leaves to the system starts on a 4 GiB line
-  (`AlignedReservations`: VirtualAlloc2 with MEM_ADDRESS_REQUIREMENTS), as on the console. The game rebuilds addresses in
-  that memory as the base's high dword with a 32-bit offset: with a base off the line (0x1ce1f4c0000) the address of base +
-  0xc000 became 0x1ce0000c000, another allocation, and three world loads faulted reading or writing there.
-- **XMemAlloc alignment**: the alignment code of XALLOC_ATTRIBUTES (bits 24..28, 1 << (code - 1), up to 1 GiB) is
-  honoured; a block aligned past 64 KiB is a VirtualAlloc2 range of its own on that alignment.
-- **Protection**: a view is read-only when the reservation's CPU protection is PAGE_READONLY and read-write
-  otherwise, including GPU-only ranges (0x801), which the D3D12 shim reaches through the CPU. Cache attributes cannot
-  differ between views of a section and are dropped; the console also refuses aliases with differing cache attributes.
-- **Threads**: allocating and freeing pages lock; mapping does not lock or allocate. Reservation lookup reads a sorted
-  array that is replaced on each new reservation.
+| Part | Rule |
+|---|---|
+| Pages (`XMemPageStore`) | sections of 1024 pages (or a multiple) made with `CreateFileMapping2(SEC_COMMIT)` as needed. One page takes a freed page first; several take fresh consecutive pages of one section (`XMemPageGroup`), and which page backs which frame is decided at its first mapping, by its offset from the group's first mapping. So the GPU pool the game maps later piece first (0x141E86400) lies in address order in one section, under one buffer. Freed pages are zeroed through the store's whole-section view |
+| Reservations (`XMemReservation`) | MEM_64K_PAGES without MEM_COMMIT is a `VirtualAlloc2` placeholder (or the game's own piece with MEM_REPLACE_PLACEHOLDER). Mapping splits the 64 KiB slot off and replaces it with a view; a remap unmaps first; unmapping a whole reservation merges it back (`MEM_COALESCE_PLACEHOLDERS`) |
+| GPU aliases | a GPU-only reservation (PAGE_NOACCESS plus PAGE_GRAPHICS_* bits) the size of the mappable reservation made just before it is that range's GPU alias: pages are mapped only into the CPU range. `TryLocate` and `CpuAddress` resolve alias addresses |
+| Other types | MEM_RESERVE_PLACEHOLDER makes a placeholder for the game to split; everything else goes to `VirtualAlloc(2)` with the low protection byte |
+| 4 GiB lines | a reservation whose address the game leaves to the system starts on a 4 GiB line (`AlignedReservations`), as on the console: the game rebuilds addresses there as the base's high dword plus a 32-bit offset |
+| XMemAlloc alignment | the alignment code of XALLOC_ATTRIBUTES (bits 24..28, 1 << (code - 1), up to 1 GiB) is honoured; past 64 KiB a block is a `VirtualAlloc2` range of its own |
+| Protection | a view is read-only when the reservation's CPU protection is PAGE_READONLY, else read-write (GPU-only ranges included); cache attributes cannot differ between views and are dropped |
+| Threads | allocating and freeing lock; mapping does not lock or allocate; reservation lookup reads a sorted array replaced on each new reservation |
 
 The game frees reservations with its own `VirtualFree` import, which the loader does not see; a new reservation drops
 every table entry it overlaps.
 
 ## The streaming pool
 
-A boot allocates pages three times: 11,360 and 2,960 pages with flags 0x280 (the GPU pool of 0x141E86400) and 99,776
-pages with flags 0x380 (6.1 GiB) right before a reservation of exactly that size (flags 0x23), into which the pool is
-mapped first, so its frames bind in address order. The game then maps pool pages again, one call per page
-(`XMemMapPhysicalPages`, about 57,000 calls in the ten seconds after the pad pairs), into a second 3.5 GiB reservation
-where its resources live. There a resource's pages are whichever pool pages the game picked: consecutive frames on
-the console are not needed, since its GPU translates every 64 KiB page. A slot-133 buffer there whose pages are not
-consecutive in the section is several desktop buffers ([binding](d3d12x-binding.md#game-memory-on-the-gpu)); no
-binding of frames to section pages can make both reservations contiguous, and the desktop refuses tile mappings onto
-these heaps.
+| Allocation | Pages | Then |
+|---|---|---|
+| GPU pool (0x141E86400) | 11,360 and 2,960, flags 0x280 | mapped into the five placeholder pieces |
+| Streaming pool | 99,776 (6.1 GiB), flags 0x380 | mapped in address order into a reservation of exactly that size (flags 0x23), then page by page into a second 3.5 GiB reservation where resources live (about 57,000 calls in ten seconds) |
 
-DirectStorage writes into the streaming heap by page list: a request with option bit 0x200000 (0x144ffd6bc) has as
-destination a pointer into the game's page table, one frame number per 64 KiB page (0x144ffd8c0), and the byte
-offset into the first page in the 16-bit field at request offset 0x10. `PhysicalPageSink` copies the data into those
-frames through the store (`XMemPhysicalMemory.WriteFrames`).
+In the second reservation a resource's pages are whichever pool pages the game picked; the console GPU translates
+every 64 KiB page. A slot-133 buffer there whose pages are not consecutive in one section is several desktop buffers
+([binding](d3d12x-binding.md#game-memory-on-the-gpu)); the desktop refuses tile mappings onto these heaps.
 
-**CopyPageMappingsBatchX (queue slot 31).** The game also remaps pages through the queue:
-(count, batches, pool, pool pages, flags), call at 0x140f2cc7f. VIctory named the method and the layouts. A batch is
-(destination, range count, ranges), and a range is (kind, start page, count) in 64 KiB pages:
+**DirectStorage page lists.** A request with option bit 0x200000 (0x144ffd6bc) has as destination a pointer into
+the game's page table, one frame a page (0x144ffd8c0), and the byte offset into the first page at request +0x10.
+`PhysicalPageSink` copies into those frames (`XMemPhysicalMemory.WriteFrames`).
+
+**CopyPageMappingsBatchX (queue slot 31).** (count, batches, pool, pool pages, flags), call at 0x140f2cc7f; method
+and layouts named by VIctory. A batch is (destination, range count, ranges), a range (kind, start page, count):
 
 | Kind | Mapping |
 |---|---|
@@ -111,84 +104,42 @@ frames through the store (`XMemPhysicalMemory.WriteFrames`).
 | 2 | unmapped |
 | 3 | unchanged |
 
-On the console the remap is queue work, after the queue's earlier work. `QueuePageMappings` waits until the desktop
-queue has finished everything submitted so far (its shim fence), then remaps on the CPU
-(`XMemPhysicalMemory.CopyPageMappings`) before the call returns. Until then the slot was a stub, and the destinations
-kept their old pages.
+On the console the remap is queue work. `QueuePageMappings` waits until the queue finished everything submitted so
+far (its shim fence), then remaps on the CPU (`XMemPhysicalMemory.CopyPageMappings`) before returning.
 
-The address map that translated programs reach game memory through follows the page tables, as the console GPU's
-do: every map, remap and unmap (this one, `XMemMapPhysicalPages` and the scatter form) points the page, where the GPU
-addresses it (its GPU-only alias when it has one, else its CPU address), into views over the section that holds its
-frame now, or at the null views ([shader-translation.md](shader-translation.md#resources)). Programs therefore read
-and write the frame the CPU sees. That includes pages under a slot-133 buffer that had no mapped page when it was made
-(a committed buffer of its own): once the game maps pages there, programs reach them while desktop views and copies
-on the resource keep its committed memory.
+**The address map follows the page tables.** Every map, remap and unmap points the page, where the GPU addresses it
+(its alias, else its CPU address), at views over the section that holds its frame now, or at the null views
+([shader translation](shader-translation.md#resources)), so programs read and write the frame the CPU sees.
 
-GPU limit: desktop buffers placed over the pages when a slot-133 resource was created keep the pages of that moment,
-and so do the desktop views, copies and indirect arguments made on them. A later remap is seen by the CPU, by the
-address map and by resources created after it, not by those. Once the old frame is mapped again at another address,
-GPU writes through such a buffer change the memory there: a copy into the buffer reaches the other address and not
-the buffer's own (RTX 5070 and the loader tests). The loader reports both (`StaleGpuPages`, always on): a remap or
-unmap under a buffer of the address table as `[gpu pages]` with the GPU and CPU addresses and both frames, and the old
-frame mapped again with the address the buffer's writes now land at; the first 16 of each in full, then totals at
-every power of two. Such writes corrupt the new owner of the frame but cannot fault: the section heap stays open, so
-the frame is still valid memory.
-
-A slot-133 buffer placed over pages another one covers replaces that range in the address table (33 times).
-The old range leaves the address map first: its views become null views and each of its pages follows its frame
-again (`GameMemoryViews.Remove`). Its desktop buffer retires (`RetiredAddressBuffers`) and is released once
-`RetirePresents` (8) presents have passed and every queue has completed what it had submitted by then. Before this
-it was released at once, while lists in flight could still write through it or through its views (a GPU page fault,
-device removed). Logged as `[d3d12_xs] address map: N replaced ranges left the map ...` and `[d3d12_xs] address
-table: N replaced buffers released once the queues were past them`, at the first and then every power of two.
-
-## Working set statistics
-
-The structure is 0x78 bytes (callers zero that much). One caller (flags 0x20000001) takes qword 0 minus qword 1 and
-compares it with 100 MiB, so the pair is total and used. The loader writes total = resident set + free physical
-memory and used = resident set; everything else is zero. The other caller (flags 0x2000000A, reached only when
-`XMemIsToolsMemAvailable` returns non-zero) reads qwords 2 and 3 and dwords +0x48 and +0x4C.
+| Case | Behaviour |
+|---|---|
+| Buffers placed when a slot-133 resource was made | keep that moment's pages, as do views, copies and indirect arguments on them; once the old frame is mapped elsewhere, writes through them land there. Reported as `[gpu pages]` (`StaleGpuPages`, always on; the first 16 in full, then totals at powers of two). They cannot fault: the section heap stays open |
+| A slot-133 buffer over pages another covers (33 times a boot) | replaces the range: the old one leaves the map first (`GameMemoryViews.Remove`), its buffer retires (`RetiredAddressBuffers`) and is released after 8 presents once every queue is past it |
 
 ## GPU visibility
 
-On the console a mapped page has the same address for the GPU and the CPU. The D3D12.X shim cannot keep that on PC
-but can give the GPU the same memory:
+On the console a mapped page has one address for GPU and CPU. On PC the GPU gets the same memory, not the same
+address:
 
-- Open the store's whole view of each page section as a heap with `ID3D12Device3::OpenExistingHeapFromAddress`
-  (`OpenExistingHeapFromFileMapping` rejects the pagefile sections). The view of a section over 1 GiB is refused
-  (E_INVALIDARG for the 6 GiB pool), so such a section takes a heap per 1 GiB window, each through its own view
-  (`SectionHeaps`, shared by slot-133 buffers and the address map); a buffer or view stays inside one window.
-- Budget: these heaps live in the GPU's system-memory segment (DXGI non-local), whose budget is about half the
-  machine's RAM whatever the card has: about 8 GB on a 16 GB machine, which the 2.2 GiB game heap and the 6.1 GiB
-  pool exceed (E_OUTOFMEMORY, issue #13). A window opens only while it fits the budget less the process's use and
-  768 MiB of headroom (and `--section-heap-budget <GB>`); the address map's requests leave 1 GiB of that to slot-133
-  buffers. A section that does not fit whole is backed lazily in 64 MiB windows, opened by the first map or buffer
-  request there. Pages without a heap read as zeros and wait: when a window opens (a buffer placed there), the address
-  map points them at it. A buffer without a heap gets a committed buffer that is not shared with the game. Heaps are
-  never released: GPU work in flight and descriptors may still reach them.
-- `--evict-windows` (prototype, off by default; programs made on demand): on a 16 GB machine the budget is 6.7 GiB,
-  less than the 6.1 GiB pool plus the 2.2 GiB game heap, so the pool's windows become a cache. The CPU cannot know
-  which windows a frame reads (programs follow V#s and pointers through the address map), so the GPU says: a waiting
-  page's map entry holds the null views and `0x80000000 | window id`, and `gpu_page` (FIVESTAR_WINDOW_FEEDBACK) sets
-  that window's flag in the descriptor window. At the first submission of each present `WindowResidency` reads the
-  flags, opens up to 8 asked-for windows that fit, and otherwise releases the open windows asked for least recently
-  (not within 30 presents; never one a slot-133 buffer pins): their pages wait again at once, and their views and
-  heap go 8 presents later, when the frame throttle has the GPU past them. A window opens one frame after it was
-  first read, so that frame reads zeros. The game's own allocations open by the 64 MiB window around the first
-  address the GPU is given (`OpenExistingHeapFromAddress1`, ID3D12Device13; whole without it); those windows hold
-  addresses recorded into command lists, so they are not released.
-- Translate a game address with `XMemPhysicalMemory.TryLocate` to (section, offset), then to the GPU address of a
-  buffer placed over that heap (`CreatePlacedResource`) plus the offset. Contiguity ends at each 64 KiB page unless
-  the frames are consecutive in one section.
-- A reserved resource with `UpdateTileMappings` onto these heaps is refused (the runtime: no tile mappings on
-  cross-adapter heaps), so scattered pages cannot be stitched into one GPU range this way.
-- Limits: heaps opened from a file mapping are system-memory (CPU-visible) heaps read over PCIe; textures in them
-  are restricted to row-major layouts, so tiled console textures need a copy into a default heap.
+| Part | Rule |
+|---|---|
+| Section heaps (`SectionHeaps`) | the store's view of each section opened with `ID3D12Device3::OpenExistingHeapFromAddress`; a view over 1 GiB is refused, so such a section takes a heap per 1 GiB window, each through its own view. A buffer or view stays in one window |
+| Budget | these heaps live in the GPU's system-memory segment (DXGI non-local), about half the machine's RAM: about 8 GB on a 16 GB machine, which the 2.2 GiB heap and the 6.1 GiB pool exceed (issue #13). A window opens only while it fits the budget less the process's use and 768 MiB headroom (and `--section-heap-budget`); the address map leaves 1 GiB to slot-133 buffers |
+| Lazy windows | a section that does not fit whole is backed in 64 MiB windows opened by the first map or buffer request; pages without a heap read zeros until it opens. Heaps are never released |
+| Translation | `XMemPhysicalMemory.TryLocate` gives (section, offset), then a buffer placed over that heap (`CreatePlacedResource`); contiguity ends at each page unless frames are consecutive in one section |
+| Limits | no `UpdateTileMappings` onto cross-adapter heaps; these heaps are read over PCIe and take row-major textures only, so tiled console textures need a copy |
+
+**`--evict-windows`** (prototype, programs made on demand). The pool's windows become a cache: a waiting page's map
+entry holds the null views and `0x80000000 | window id`, and `gpu_page` (FIVESTAR_WINDOW_FEEDBACK) sets that
+window's flag. At the first submission of each present `WindowResidency` opens up to 8 asked-for windows that fit and
+releases the least recently asked (not within 30 presents, never one a slot-133 buffer pins); views and heap go 8
+presents later. A window opens one frame after its first read. The game's own allocations open by 64 MiB window
+(`OpenExistingHeapFromAddress1`, ID3D12Device13) and are never released.
 
 ### What the GPU pays for system memory
 
-One compute dispatch of 67 million 4-byte accesses to a 256 MiB buffer on an RTX 4090 (driver 32.0.16.2124), GPU ms
-by timestamp queries, nothing else on the GPU (a scratch program, not in the repository):
+One dispatch of 67 million 4-byte accesses to a 256 MiB buffer, RTX 4090 (driver 32.0.16.2124), GPU ms by
+timestamp, nothing else running (a scratch program):
 
 | Buffer in | load, in order | load, random | load, random in 1 MiB | store, random | atomic add, random |
 |---|---|---|---|---|---|
@@ -196,65 +147,23 @@ by timestamp queries, nothing else on the GPU (a scratch program, not in the rep
 | driver heap in system memory (CUSTOM, L0) | 17 | 222 | 1.1 | 241 | 274 |
 | video memory, DEFAULT or GPU_UPLOAD (through the BAR) | 0.3 | 8 | 0.8 | 9 | 18 |
 
-Video memory is 25 to 280 times faster at first reads, stores and atomics. Memory the driver owns is cached by the
-GPU once read, imported memory is not; so the loader's own tables (the descriptor window, the address map, the
-user-data ring: driver heaps) gain little from video memory: `--gpu-upload-heaps` gave 204 against 212 ms of GPU
-work a frame in the same cutscene (samples vary by 3 %). The CPU writes a GPU_UPLOAD mapping at
-21 GB/s and reads it at 14 MB/s. lane-drvheap holds the full table and a prototype that allocates the game's
-graphics heaps as driver heaps (not booting yet).
-
-What is left is the game's memory the GPU reads for the first time each frame: geometry and streamed data in the
-6.1 GiB pool and constants in the GPU pool, all imported. The frame's GPU work (240 ms of queue #1 in the world) is
-led by the G-buffer and shadow mesh-shader draws, which read them through the address map.
+Video memory is 25 to 280 times faster at first reads, stores and atomics. The GPU caches memory the driver owns once
+read, imported memory not, so the loader's own tables (driver heaps) gain little from video memory. What is left is
+the game's memory read for the first time each frame: geometry and streamed data in the pool, constants in the GPU
+pool. Measured results: [Measured](#measured).
 
 ### The ceiling: twins that are never synced
 
-`--vram-twin-ceiling <presents>[,pool][,<MiB>]` (a measurement, not for play) gives buffers over game memory a
-twin in video memory that programs read (their SRVs), copied from game memory when made and every so many presents,
-otherwise never synced; stores still go to game memory. Twins stop at 5120 MiB (or the MiB given) and where the
-device's local budget would keep less than 1 GiB free: the world uses 16.1 of an RTX 4090's 22.8 GiB without them.
-`,pool` twins only the streaming pool's 1 GiB section windows; without it, the GPU pool's window and every buffer of
-1 MiB or more get one too.
-
-Same build, input and command line, RTX 4090, scenes matched by their top passes (queue #1 GPU ms per frame):
-
-| Scene | No twins | Pool twins, 5 of 6.1 GiB |
-|---|---|---|
-| spotlight cutscene, two samples | 149.7 | 161.6 |
-| yard, hair and position-only passes leading | 303.9 | 291.8 |
-
-The pool's reads cost the frame nothing measurable: each pass is within the spread between boots (the same
-command line a build earlier ran the cutscene at 165.1). The full form (5.6 GiB, the GPU pool's window, a
-174 MiB, a 15 MiB and two 1 MiB buffers) lost the device (DXGI_ERROR_DEVICE_HUNG) 30 s after its first world frame:
-programs read counts and arguments the GPU wrote as they were up to 60 presents earlier. What the GPU pool and the
-game's buffers cost to read can only be measured once GPU writes reach the twins, which is the write-mark step below.
-
-The programs that lead the frame's pass list do not pay for system memory either. Captured in one boot
-(`--capture-dispatch`) and replayed alone on the same RTX 4090 with their game memory in video memory and in imported
-system memory (`fivestar shader replay --game-memory video|system`, median of 10 runs):
-
-| Program | In the frame (same scene) | Replay, video memory | Replay, system memory |
-|---|---|---|---|
-| hair_resolve CS_HairTileClassify (1 dispatch, 160 x 90 groups) | 33 to 38 ms | 0.011 ms | 0.011 ms |
-| ped_skinning_cs CS_PedStandardSkinning_8 (268 dispatches) | 15 to 17 ms, 0.06 a dispatch | 0.005 ms | 0.005 ms |
-| compute_graph_ops CS_MatMulAlignedOperation (45 dispatches) | 12 to 20 ms, 0.3 a dispatch | 0.004 ms | 0.005 ms |
-| CS_ScreenProbes_GenerateShaderBins | 7.5 to 9 ms | 0.011 ms | 0.012 ms |
-| CS_ProjDecalClassify | 5 to 17 ms | 0.010 ms | 0.012 ms |
-
-A pass's time in `--gpu-timings` runs from its timestamp to the next, so it holds whatever the queue waited for
-there (the drain of earlier work at a barrier), not what the program costs: the frame is bound by how its work is
-serialized. `--indirect-batch`, which replaces about 5 million argument clamps (each with three transitions) by
-340 thousand batch passes over a boot, took the same two scenes from 303.9 to 241.7 and from 149.7 to 119.9 ms of
-queue #1 a frame, with every program's pass time unchanged. Both screen captures of that boot show
-a grid of half-tiles over the whole frame that no capture without it shows: rectangle-list draws drawn as triangles, fixed since (loader.md, `--indirect-batch`).
-So the next speed-up is in the barriers around indirect work, not a video-memory image; the write marks below wait
-until a frame shows reads of the GPU pool to cost something.
+`--vram-twin-ceiling <presents>[,pool][,<MiB>]` (a measurement, not for play) gives buffers over game memory a twin
+in video memory that programs read, copied when made and every so many presents, never synced otherwise; stores
+still go to game memory. Twins stop at 5120 MiB (or the MiB given) and where less than 1 GiB of local budget would
+stay free. `,pool` twins only the streaming pool's windows; without it the GPU pool's window and every buffer of 1 MiB
+or more get one too.
 
 ### Video memory images of game memory
 
-A copy of game memory in video memory pays only once the GPU's writes can be found. The game's flags call nearly
-all of it GPU-writable (of the GPU pool only the first 38 MiB are GPU read-only), so without knowing which pages a
-program stored to, every CPU access to such a page has to bring it back first.
+A video-memory copy pays only once the GPU's writes can be found: the game calls nearly all of its memory
+GPU-writable (of the GPU pool only the first 38 MiB are read-only).
 
 | Project | How it finds GPU writes |
 |---|---|
@@ -262,33 +171,28 @@ program stored to, every CPU access to such a page has to bring it back first.
 | XCL's coherent-window shadow | it does not: GPU writes are read back only at Map and after the lists' memory writes |
 | This loader | not yet: write marks are a translator change. Without it, the write-combined pieces of the GPU pool can live in video memory at the game's address ([Homes by attribute](#homes-by-attribute)) |
 
-Write watch does not apply to the pools (they are views of sections); page guards do, at every address a frame is
-mapped at. The game calls the device right after mapping (vtable +0x250 with the address and page count at
-0x141E6C2BB, +0x428 after the five pieces at 0x141E8684C): the hooks for registering the memory with the GPU.
+Write watch does not apply to the pools (views of sections); page guards do. The game calls the device right after
+mapping (+0x250 with address and page count at 0x141E6C2BB, +0x428 after the five pieces at 0x141E8684C): the hooks
+for registering memory with the GPU.
 
 ## Memory census
 
-`--memory-census <file>` (`MemoryCensus`, code in `src/FiveStar.Loader/Memory`) counts, per 64 KiB block, what can be
-seen of who uses it; `fivestar memory census <file>` prints the bytes per use (CPU to GPU, GPU only, read by the
-CPU, reads unknown) by the rule in `CensusUses`, the allocations and the leading blocks. What each source can see,
-measured on an RTX 4090 with a scratch program:
+`--memory-census <file>` (`MemoryCensus`) counts, per 64 KiB block, what can be seen of who uses it; `fivestar memory
+census <file>` prints bytes per use (CPU to GPU, GPU only, read by the CPU, reads unknown; rule in `CensusUses`), the
+allocations and the leading blocks. What each source can see (RTX 4090, a scratch program):
 
 | Memory | VirtualProtect | Write watch | So the census sees |
 |---|---|---|---|
 | The game's own commits, imported in place | refused (error 87) once imported | exact, with MEM_WRITE_WATCH | CPU writes; not reads |
 | XMem pages at the game's address (a second view of a section whose store view is imported) | works, the GPU unaffected | none (a view) | CPU reads and writes, sampled by guards |
 
-GPU accesses are counted where the shim records them; addresses programs compute are not seen. The GPU-only alias of
-a page counts at its CPU page. A page is guarded by its address: once in every `--memory-census-guards <n>` scans (2 s
-each), whatever else is mapped, so n = 16 guards every mapped page once in 32 s. XMemAlloc blocks of 1 MiB or more
-are ranges of the census too (`xmemalloc`), classed by the memory type in their attributes (`XMemMemoryTypes`, which
-also counts every XMemAlloc by type for the census's log line).
-
-The report also gives the bytes by the class the game declared at allocation (where the pages come from, the CPU
-cache mode, the GPU access) against the uses counted, with what the GPU wrote of each; the home each block would get
-(`CensusHomes`: write-combined memory behind the BAR whatever was counted, texture bytes in a desktop texture, memory
-only the GPU touched in video memory alone, the rest in system memory); and the blocks whose reads are unknown by
-cause.
+- GPU accesses count where the shim records them; addresses programs compute are not seen. An alias page counts at
+  its CPU page.
+- A page is guarded by its address once in every `--memory-census-guards <n>` scans (2 s each): n = 16 guards every
+  mapped page once in 32 s.
+- XMemAlloc blocks of 1 MiB or more are census ranges (`xmemalloc`), classed by memory type (`XMemMemoryTypes`).
+- The report also gives bytes by declared class against uses, with what the GPU wrote; the home each block would get
+  (`CensusHomes`); and the blocks whose reads are unknown, by cause.
 
 ### What the census found
 
@@ -302,9 +206,8 @@ Load and about 60 s of the world on an RTX 4090 (`fivestar memory census`, block
 | Reads unknown | 7,751 | streaming blocks never guarded; the 1.17 GiB coherent heap (0x22004), written by the CPU every scan |
 | Idle | 10,046 | the pool's first mapping, the GPU-only alias, idle commits |
 
-Texture memory: of 32,465 guarded blocks holding textures, the game's CPU wrote 133. 4,265 blocks changed under
-textures with no reported write; all but one had been written by DirectStorage (a frame mapped at several addresses was
-reported at its last one only, since fixed for `--texture-convert-once`).
+Of 32,465 guarded blocks holding textures, the CPU wrote 133; 4,265 changed with no reported write, all but one
+written by DirectStorage.
 
 ### Classes and homes
 
@@ -329,18 +232,19 @@ declared through XMemVirtualAlloc's protection:
 | System memory in place | 2,448 | 36 | 282 | 2,145 |
 | Texture bytes (a desktop texture holds the copy the GPU reads) | 8,518 | 6 | 442 | 6,347 |
 
-What the unknown reads are (8,492 MiB): 6,678 MiB of streaming pages no guard reached, 6,306 of them under textures
-and 2,868 written by DirectStorage and nothing else; the game maps and unmaps these pages faster than a guard comes
-round (614,114 remaps over 160,786 blocks), and their home does not depend on the answer, since a texture's bytes
-are copied. 1,526 MiB are the coherent heaps, which take no guard once imported and which the game declared
-CPU-cached. 243 MiB lie outside every followed range and 46 MiB in small commits. Where guards did reach, the game's
-CPU reads streaming pages (703 MiB, 139,513 hits) and even the write-combined GPU read-only piece (15 of its 27 MiB),
-so neither can go to video memory alone. 754 of the 3,826 MiB that would live behind the BAR are written by the GPU
-(copies, bottom-of-pipe writes, unordered-access views named at record time).
+| Unknown reads (8,492 MiB) | MiB | Why |
+|---|---|---|
+| Streaming pages no guard reached | 6,678 | 6,306 under textures, 2,868 written only by DirectStorage; remapped faster than a guard comes round (614,114 remaps over 160,786 blocks); their home does not depend on it, since texture bytes are copied |
+| Coherent heaps | 1,526 | no guard once imported; declared CPU-cached |
+| Outside every followed range; small commits | 243; 46 | |
+
+Where guards reached, the CPU reads streaming pages (703 MiB) and even the write-combined GPU read-only piece (15 of
+27 MiB), so neither can live in video memory alone. 754 of the 3,826 MiB bound for the BAR are GPU-written (copies,
+bottom-of-pipe writes, UAVs).
 
 ## Homes by attribute
 
-Every block has one home, its only copy, so a wrong home costs speed and never correctness. Homes are chosen when the
+Every block has one home, its only copy, so a wrong home costs speed, never correctness. Homes are chosen when the
 game reserves or commits memory, from the attributes it asks for:
 
 | The game asks for | Home | Why |
@@ -348,37 +252,37 @@ game reserves or commits memory, from the attributes it asks for:
 | CPU write-combined, GPU access (0x2404, 0x1404, 0x8404) | video memory the CPU writes through the BAR, mapped at the game's address (`--bar-graphics-memory`) | the CPU writes it combined and does not read it back (a CPU read of write-combined memory is slow on any machine); the GPU reads it 25 to 280 times faster there |
 | CPU cached (0x4, 0x2004, 0x22004, 0x1004) | system memory, in place (today's path) | the CPU reads it at full speed; the census saw the CPU read the 0x1004 piece |
 
-Measured for the BAR home (RTX 4090, a scratch program): a GPU upload heap's CPU mapping is made at CreateHeap, and
-holding the rest of the address space around that call puts it at the address the game would get, for every size from
-32 MiB to 3 GiB (150 ms for 2.2 GiB); smaller heaps come from a mapping the driver already has and cannot be steered.
-CPU writes there reach the GPU at the next ExecuteCommandLists with no other sync (no mismatch in 1M samples per round),
-GPU writes are seen after the fence. The CPU writes the mapping at 5.9 GB/s with memcpy and reads it at 50 MB/s (1.2 GB/s
-with streaming loads, which our texture fills use). Windows refuses VirtualProtect, decommit and release on the mapping,
-as on memory imported in place, so the game's own VirtualFree cannot pull it from under the GPU (a CUSTOM heap's
-mapping can be decommitted: the lane-drvheap prototype's GPU page fault fits that). Adjacent ranges of one address range
-can have different homes (64 MiB pieces of BAR, CUSTOM, section view and VirtualAlloc, each read and written by both).
+**BAR home (`BarHeapMemory`).** A GPU upload heap's CPU mapping is made at CreateHeap; holding the rest of the
+address space around that call puts it at the game's address, for 32 MiB to 3 GiB (smaller heaps come from an
+existing driver mapping). CPU writes reach the GPU at the next ExecuteCommandLists, GPU writes are seen after the
+fence. Windows refuses VirtualProtect, decommit and release on the mapping, so the game's own VirtualFree cannot pull
+it from under the GPU. Adjacent 64 MiB pieces of one range can have different homes.
 
-Made but not working yet: the game's committed write-combined memory (the 2.2 GiB heap, `--bar-graphics-memory`). The
-heap lands at the game's address on the game's own device (133 holds, 11 ms), and the device hangs about 25 s into the
-boot (DXGI_ERROR_DEVICE_HUNG in two boots; DRED: no page fault, the texture uploader's next list not begun, every
-list of the game's queue done but one with no draw or dispatch). lane-drvheap's driver heap at the same GPU address
-died the same way 20 s in. In one boot the one buffer copy into the heap (68 bytes from a buffer over XMem pages) was
-recorded right before the removal, but the same copy (sizes, offsets, a 2.2 GiB upload heap, a buffer over an imported
-section view) completes standalone, as do copies within one such buffer, copies to and from imported memory and marker
-writes the CPU reads back through the BAR. Aftermath names the fault: a write by the GPU's front end
-(Graphics engine, client Front End) that failed to translate the virtual address, at the same page as before
-(heap offset 0x4565f000), right after the game's 0x44-byte copy into a record there. With only the first 1 GiB in the
-heap (`--bar-graphics-memory-mib 1024`) the game laid that record inside the heap (offset 0x1250b290) and the
-device was lost again right after the same 0x44-byte copy, about 60 s in. Standalone, a 2.2 GiB upload heap (steered
-or not, write-watched or not) takes that copy on direct and compute queues, and WriteBufferImmediate at offsets from
-0x100 to 0x89600000, without a fault; so does a CUSTOM heap. With Aftermath on the 1 GiB split the fault
-is the destination of the first copy into the heap (0xf00 bytes at offset 0x10460000, front-end write, not
-translated), not the 0x44-byte record: in every boot the device is lost at the first GPU copy into the heap. The heap's
-buffer is not over-released (thousands of references and the same GPU address at that copy). The GPU writes this
-memory (copies, bottom-of-pipe cells, the command processor's own writes on the console), so a home it cannot write
-through the front end does not fit it; GPU-written ranges would have to stay out of the heap. Parked. Not yet: write-combined XMem frames (the 1.6 GiB
-range, the GPU pool's pieces), which need the page store to give such a reservation's frames from a GPU upload heap
-mapped at the reservation (in the census each of its frames was mapped once).
+**State: parked.** The game's 2.2 GiB write-combined heap lands at its address on the game's device, and the device
+is lost at the first GPU copy into the heap: Aftermath names a front-end write that failed to translate its address.
+The same copies run standalone. The GPU writes this memory (copies, bottom-of-pipe cells, the command processor's
+own writes), so GPU-written ranges would have to stay out of such a heap. Not started: write-combined XMem frames
+(the 1.6 GiB range, the GPU pool's pieces), which need the page store to give frames from an upload heap mapped at
+the reservation.
+
+## Measured
+
+RTX 4090 unless named; queue #1 GPU ms a frame where a scene is named.
+
+| What | Result |
+|---|---|
+| `--gpu-upload-heaps` (loader tables in video memory) | 204 against 212 ms of GPU work a frame in one cutscene; samples vary by 3% |
+| CPU access to a GPU_UPLOAD mapping (benchmark) | writes 21 GB/s, reads 14 MB/s |
+| CPU access to the steered BAR heap | memcpy writes 5.9 GB/s; reads 50 MB/s, 1.2 GB/s with streaming loads (the texture fills' path) |
+| Steering a 2.2 GiB upload heap | 150 ms; on the game's device 11 ms |
+| Pool twins, 5 of 6.1 GiB (`--vram-twin-ceiling ...,pool`) | spotlight cutscene 149.7 without, 161.6 with; yard 303.9 without, 291.8 with: within the spread between boots (165.1 a build earlier) |
+| Full twins (5.6 GiB: GPU pool window and buffers of 1 MiB or more) | device lost 30 s after the first world frame: programs read GPU-written counts up to 60 presents old |
+| Leading programs replayed alone (`fivestar shader replay --game-memory video\|system`, median of 10) | CS_HairTileClassify 33 to 38 ms in the frame, 0.011 ms replayed in either memory; CS_PedStandardSkinning_8 15 to 17 ms (268 dispatches), 0.005; CS_MatMulAlignedOperation 12 to 20 ms, 0.004 to 0.005; CS_ScreenProbes_GenerateShaderBins 7.5 to 9 ms, 0.011 to 0.012; CS_ProjDecalClassify 5 to 17 ms, 0.010 to 0.012 |
+| `--indirect-batch` over a boot | 5 million clamps to 340 thousand passes; 303.9 to 241.7 and 149.7 to 119.9 ms, every program's pass time unchanged |
+| `--bar-graphics-memory` | device lost about 25 s into boot (two boots); with `--bar-graphics-memory-mib 1024` about 60 s; a driver CUSTOM heap at the same address the same way |
+
+So a frame is bound by how its work is serialized (a pass's `--gpu-timings` time includes what its queue waited
+for), not by where game memory lives; the next speed-up is in the barriers around indirect work.
 
 ## Unknown
 
@@ -386,20 +290,18 @@ mapped at the reservation (in the census each of its frames was mapped once).
   contiguous; mapping into 2 MiB (MEM_LARGE_PAGES) reservations, which take one frame per 32-page cluster and are
   not supported here.
 - The working-set structure beyond its first two qwords, and the 0x20000000 flag bit.
-- Alignments the console may give that the loader does not: frame runs aligned to a large page for those page
-  flags (their meaning is not known, so runs are only consecutive when possible), and 4 MiB alignment for an XMemAlloc
-  block with XALLOC_PAGESIZE_4MB (only its alignment code is honoured; a block on 4 MB pages need not start on one).
-  Neither has shown up in a fault; both stay as they are until one does.
+- Alignments the console may give that the loader does not: frame runs aligned to a large page for those page flags,
+  and 4 MiB alignment for an XMemAlloc block with XALLOC_PAGESIZE_4MB. Neither has shown up in a fault.
 
-## Option details
-
-What the loader options of this page do in full; [loader.md](loader.md#running-it) lists every option in one line.
+## Options
 
 | Option | Meaning |
 |---|---|
-| `--gpu-upload-heaps` | the descriptor window, the address map and the user-data ring in GPU upload heaps (video memory the CPU writes through a resizable BAR) instead of write-combined system memory, where the device reports them (D3D12 options 16); an A/B, off by default: 204 against 212 ms of GPU work a frame in one cutscene on an RTX 4090, within the spread ([physical-memory.md](#what-the-gpu-pays-for-system-memory); `GpuUploadHeaps`, after Kelvaroq's patches 0022 and 0039) |
-| `--vram-twin-ceiling <presents>[,pool][,<MiB>]` | a measurement, not for play: programs read game memory from twins in video memory copied every `<presents>` presents and never synced otherwise, up to `<MiB>` (5120) and the device's local budget; `pool` twins only the streaming pool's windows. The picture is stale; the full form loses the device (GPU-written data read stale). Results in [physical-memory.md](#the-ceiling-twins-that-are-never-synced) (`VramTwins`) |
-| `--bar-graphics-memory` | off by default, an A/B: graphics memory the game commits as CPU write-combined with GPU access (its 2.2 GiB graphics heap; at least 32 MiB, address left to the system) is a GPU upload heap, video memory the CPU writes through the resizable BAR, whose CPU mapping is steered onto the address the game gets (the address space held around CreateHeap, where the driver maps it). One copy: the GPU reads and writes it at video-memory speed, the game's CPU writes land there, and the game does not read write-combined memory back. Our texture fills read it with streaming loads (`WriteCombinedReads`). The desktop device is made at that allocation if the game has not made it yet ([physical-memory.md](#homes-by-attribute), `BarHeapMemory`) |
-| `--evict-windows` | prototype, off by default: section windows are a cache over the GPU's system-memory budget. Programs made on demand report the windows they read without a heap, those open at the next present, and the least recently wanted are released for them; the game's own allocations open by 64 MiB window (ID3D12Device13) ([physical-memory.md](#gpu-visibility)) |
-| `--in-place-window <MB>` | the largest heap opened in place over game memory (OpenExistingHeapFromAddress; 64 to 1024 MB, a power of two, default 1024): page sections and, with ID3D12Device13, the game's own allocations larger than it open in windows of it as they are used. XCL users on NVIDIA lost the device at the world load with the game's memory open in place, less often with a 512 MB window |
-| `--reserve-gpu-system-memory <GB>` | debugging: upload buffers of this size held from device creation, so the GPU's system-memory budget is as tight as on a machine with less RAM (every system-memory allocation meets it, unlike `--section-heap-budget`); they are resident, so they take that much RAM |
+| `--section-heap-budget <GB>` | at most this much of the page sections backed on the GPU (default: what the budget leaves); the rest opens as used or reads zeros ([GPU visibility](#gpu-visibility)) |
+| `--in-place-window <MB>` | the largest heap opened in place over game memory (64 to 1024 MB, a power of two, default 1024): sections and, with ID3D12Device13, the game's own allocations open in windows of it as used. XCL users on NVIDIA lost the device at the world load less often with 512 |
+| `--evict-windows` | prototype, off: section windows as a cache over the budget ([GPU visibility](#gpu-visibility)) |
+| `--reserve-gpu-system-memory <GB>` | debugging: upload buffers of this size held from device creation, so the budget is as tight as on a machine with less RAM; they take that much RAM |
+| `--bar-graphics-memory`, `--bar-graphics-memory-mib <n>` | off, an A/B: the game's committed write-combined graphics memory (at least 32 MiB, address left to the system) is a GPU upload heap at the game's address; the second puts only the first n MiB of each such allocation there (a bisect by range). Parked ([Homes by attribute](#homes-by-attribute)) |
+| `--gpu-upload-heaps` | an A/B, off: the descriptor window, address map and user-data ring in GPU upload heaps where the device has them (D3D12 options 16; `GpuUploadHeaps`, after Kelvaroq's patches 0022 and 0039) |
+| `--vram-twin-ceiling <presents>[,pool][,<MiB>]` | a measurement, not for play: twins in video memory ([the ceiling](#the-ceiling-twins-that-are-never-synced), `VramTwins`) |
+| `--memory-census <file>`, `--memory-census-guards <n>` | the census ([Memory census](#memory-census)) |
