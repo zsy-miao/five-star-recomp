@@ -74,6 +74,7 @@ internal sealed unsafe class PipelineLibraryCache : IDisposable
     private int _unsaved;
     private int _hits;
     private int _stored;
+    private int _notStored;
     private int _refused;
     private int _joined;
 
@@ -86,7 +87,13 @@ internal sealed unsafe class PipelineLibraryCache : IDisposable
     }
 
     /// <summary>Pipelines loaded from the cache, stored in it, and loads the driver refused.</summary>
-    public string Summary => $"pipeline cache: {Volatile.Read(ref _hits)} loaded (cache hits), {Volatile.Read(ref _stored)} stored (built by the driver), {Volatile.Read(ref _refused)} refused, {_index.Count + _activeSet.Count} pipelines in {_folder}";
+    public string Summary => $"pipeline cache: {Volatile.Read(ref _hits)} loaded (cache hits), {Volatile.Read(ref _stored)} stored (built by the driver){NotStoredNote}, {Volatile.Read(ref _refused)} refused, {_index.Count + _activeSet.Count} pipelines in {_folder}";
+
+    private string NotStoredNote => Volatile.Read(ref _notStored) switch
+    {
+        0 => string.Empty,
+        var count => $", {count} built but not stored",
+    };
 
     /// <summary>
     /// The cache in <paramref name="folder"/> for the device (an ID3D12Device1 or later), or null when the device has
@@ -283,24 +290,55 @@ internal sealed unsafe class PipelineLibraryCache : IDisposable
     /// <summary>Adds a pipeline built for the stream named <paramref name="key"/> to the active library.</summary>
     public void Store(string key, nint pipeline)
     {
+        int hr;
+
         lock (_active)
         {
-            if (ReadOnly || _library == 0 || _activeSet.Contains(key) || HResult.Failed(DesktopPipelineLibrary.Store(_library, key, pipeline)))
+            // A library the last save could not replace (out of memory then) is made at the next store: stores were
+            // dropped unseen until the process ended.
+            if (ReadOnly || _activeSet.Contains(key) || (_library == 0 && !NewActive()))
             {
                 return;
             }
 
-            _activeKeys.Add(key);
-            _activeSet.Add(key);
-            _dirty = true;
+            hr = DesktopPipelineLibrary.Store(_library, key, pipeline);
 
-            if (++_unsaved >= SaveBatch)
+            if (!HResult.Failed(hr))
             {
-                _wake.Set();
+                Kept(key);
             }
         }
 
+        if (HResult.Failed(hr))
+        {
+            NotStored(hr);
+
+            return;
+        }
+
         Interlocked.Increment(ref _stored);
+    }
+
+    /// <summary>A build the driver would not store: counted in the summary, the first logged, as it is built again next boot.</summary>
+    private void NotStored(int hr)
+    {
+        if (Interlocked.Increment(ref _notStored) == 1)
+        {
+            _log.Warn($"[d3d12_xs] pipeline cache: the driver did not store a built pipeline ({HResult.Format(hr)}); the next boot builds it again. Such stores are counted");
+        }
+    }
+
+    /// <summary>Notes a pipeline the active library now holds; under the active lock.</summary>
+    private void Kept(string key)
+    {
+        _activeKeys.Add(key);
+        _activeSet.Add(key);
+        _dirty = true;
+
+        if (++_unsaved >= SaveBatch)
+        {
+            _wake.Set();
+        }
     }
 
     /// <summary>
