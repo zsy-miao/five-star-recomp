@@ -88,6 +88,19 @@ public sealed class D3D12XPipelineJournalTests
             Assert.Equal(2, targets.Count);
             Assert.NotNull(targets[0].Graphics);
             Assert.NotNull(targets[1].Compute);
+
+            // The damaged records left the file when it was opened again.
+            Assert.Equal(2, FiveStar.Shaders.Cache.PipelineJournalFile.Records(path)!.Count);
+
+            // A file that is not a journal at all starts over.
+            File.WriteAllBytes(path, [0xde, 0xad, 0xbe, 0xef, 1, 2, 3, 4, 5]);
+
+            using (var boot = PipelineJournal.Open(folder.FullName))
+            {
+                Assert.Equal(0, boot.Count);
+            }
+
+            Assert.Empty(PipelineJournal.Read(folder.FullName));
         }
         finally
         {

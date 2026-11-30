@@ -58,6 +58,7 @@ A boot appends every description whose pipeline a command list first sets (all f
 |---|---|
 | A record holds each shader as its 24-byte code-block prefix, not its translation | it still names the pipeline after a new translation, which makes every cached pipeline stale |
 | Each record is flushed at once; a cut-off record is dropped at the next open | a boot that crashes keeps what it asked for |
+| At open, records that name nothing are dropped from the file and a file that is not a journal starts over, with a warning | damage never stops a boot; the pipelines are journalled again at their next use |
 | A pipeline the disk cache answered is not seen at use | it enters the journal on the first boot that has to build it |
 
 Slot 86 streams and slot 55 derives are not in the console cache; only the journal brings them to the warm-up. The
