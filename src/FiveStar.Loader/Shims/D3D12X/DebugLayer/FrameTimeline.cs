@@ -20,6 +20,9 @@ internal static class FrameTimeline
     /// <summary>Presents after the window before the file is written: the GPU passes are read about 50 ms after they ran.</summary>
     public const int WriteAfter = 30;
 
+    /// <summary>Presents between the screen match and the window: the scene settles (about a second at 30 frames a second).</summary>
+    public const int Settle = 30;
+
     private const int Capacity = 1 << 20;
 
     /// <summary>The shortest CPU span kept: a hundred-thousandth of a second (10 µs).</summary>
@@ -35,6 +38,8 @@ internal static class FrameTimeline
     private static readonly Lock Gate = new();
 
     private static string? _path;
+    private static string? _screen;
+    private static bool _screenSeen;
     private static long _start;
     private static int _frames;
     private static long _opened;
@@ -45,12 +50,25 @@ internal static class FrameTimeline
     /// <summary>Whether CPU events are taken now (the window is open).</summary>
     public static bool Open { get; private set; }
 
-    /// <summary>The file, the first present of the window and its length in presents.</summary>
-    public static void Enable(string path, long present, int frames)
+    /// <summary>
+    /// The file, the first present of the window and its length in presents; with <paramref name="screen"/> the window
+    /// starts <see cref="Settle"/> presents after the input script matched that screen instead.
+    /// </summary>
+    public static void Enable(string path, long present, int frames, string? screen = null)
     {
         _path = path;
         _start = present;
         _frames = Math.Max(1, frames);
+        _screen = screen;
+    }
+
+    /// <summary>The input script matched screen <paramref name="name"/>: a window waiting for it starts soon.</summary>
+    public static void ScreenSeen(string name)
+    {
+        if (_screen == name)
+        {
+            _screenSeen = true;
+        }
     }
 
     /// <summary>At every PresentX with the presents so far: opens and closes the window and writes the file after it.</summary>
@@ -59,6 +77,16 @@ internal static class FrameTimeline
         if (_path is null)
         {
             return;
+        }
+
+        if (_screen is not null && _start == 0)
+        {
+            if (!_screenSeen)
+            {
+                return;
+            }
+
+            _start = presents + Settle;
         }
 
         if (presents == _start && !Open && _opened == 0)

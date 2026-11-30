@@ -141,7 +141,9 @@ internal static class HostUsage
           --gpu-timings          GPU time per pass and queue (timestamp queries), logged with the sample line
           --gpu-timings-pipelines  the same with a timestamp at every pipeline change too, and the top pipelines
                                  across queues
-          --frame-timeline <file>[@<present>[:<frames>]]  a trace-event file (Perfetto) of the frames from the present
+          --gpu-timings-each <text>  each dispatch of the pipelines named with the text timed alone, and the
+                                 "(between)" time after it up to the next work
+          --frame-timeline <file>[@<present>|@screen:<name>[:<frames>]]  a trace-event file (Perfetto) of the frames from the present or screen match
                                  (1500, 10 frames): queue passes, waits and signals, our CPU blocks
           --frame-log <n>        every n-th frame and every slow one: the CPU side of the frame (our submit path,
                                  texture refresh, descriptor mirroring, GC pauses and collections, the present)

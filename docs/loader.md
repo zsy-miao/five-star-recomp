@@ -312,7 +312,7 @@ One line per option; the page in the last column has the mechanism. `fivestar-lo
 |---|---|---|---|
 | `--sample-threads <s>`, `--profile-threads`, `--cpu-sample <ms>[:<s>]`, `--profile-managed <start>[:<s>]` | off | call counts and stacks; where CPU time goes | [debugging](debugging.md#which-option-for-which-question) |
 | `--trace-system`, `--trace-module <dll>` | off | the call trace also records System32 or a mapped image | [debugging](debugging.md) |
-| `--frame-log <n>`, `--gpu-timings`, `--gpu-timings-pipelines`, `--frame-timeline <file>[@<present>[:<frames>]]` | off | the CPU and GPU side of frames; the timeline as a trace-event file | [debugging](debugging.md#which-option-for-which-question) |
+| `--frame-log <n>`, `--gpu-timings`, `--gpu-timings-pipelines`, `--frame-timeline <file>[@<present>|@screen:<name>[:<frames>]]` | off | the CPU and GPU side of frames; the timeline as a trace-event file | [debugging](debugging.md#which-option-for-which-question) |
 | `--stability-gate` | off | exit code 4 when the boot ends with a hard row of the stability report above 0 | [debugging](debugging.md#stability-report) |
 | `--d3d12-debug`, `--d3d12-gpu-validation`, `--d3d12-dred` | off | the D3D12 debug layer, GPU validation, DRED | [debugging](debugging.md) |
 | `--aftermath [dir]` with `-dll`, `-markers`, `-resources`, `-shader-info`, `-selftest` | off | Nsight Aftermath GPU crash dumps | [debugging](debugging.md#aftermath) |

@@ -15,6 +15,7 @@ internal sealed class CommandLineParser
     private const long DefaultTimelinePresent = 1500;
     private const int DefaultTimelineFrames = 10;
     private const int TimelineParts = 2;
+    private const string ScreenPrefix = "screen";
 
     private readonly string[] _args;
     private readonly HostOptions _options = new();
@@ -951,6 +952,11 @@ internal sealed class CommandLineParser
                 _options.FrameLog = Math.Max(1, int.Parse(Next(), CultureInfo.InvariantCulture));
 
                 return true;
+            case "--gpu-timings-each":
+                _options.GpuTimingsEach = Next();
+                _options.GpuTimings = true;
+
+                return true;
             case "--frame-timeline":
                 _options.FrameTimeline = Timeline(Next());
 
@@ -1003,26 +1009,44 @@ internal sealed class CommandLineParser
         }
     }
 
-    /// <summary><c>&lt;file&gt;[@&lt;present&gt;[:&lt;frames&gt;]]</c> of <c>--frame-timeline</c>: present 1,500 and 10 frames by default.</summary>
-    private static (string Path, long Present, int Frames) Timeline(string text)
+    /// <summary>
+    /// <c>&lt;file&gt;[@&lt;present&gt;|@screen:&lt;name&gt;[:&lt;frames&gt;]]</c> of <c>--frame-timeline</c>: from present 1,500,
+    /// or from the input script's match of screen name (and a second to settle), 10 frames by default.
+    /// </summary>
+    private static (string Path, long Present, int Frames, string? Screen) Timeline(string text)
     {
         int at = text.LastIndexOf('@');
 
         if (at <= 0)
         {
-            return (Path.GetFullPath(text), DefaultTimelinePresent, DefaultTimelineFrames);
+            return (Path.GetFullPath(text), DefaultTimelinePresent, DefaultTimelineFrames, null);
         }
 
-        string[] parts = text[(at + 1)..].Split(':');
+        string path = Path.GetFullPath(text[..at]);
+        var parts = text[(at + 1)..].Split(':').ToList();
+        string? screen = null;
+
+        if (parts[0] == ScreenPrefix && parts.Count > 1)
+        {
+            screen = parts[1];
+            parts.RemoveAt(0);
+            parts[0] = "0";
+        }
+
         int frames = DefaultTimelineFrames;
 
         if (!long.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out long present)
-            || (parts.Length > 1 && !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out frames)) || parts.Length > TimelineParts)
+            || (parts.Count > 1 && !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out frames)) || parts.Count > TimelineParts)
         {
-            throw new CommandLineException("--frame-timeline takes <file>[@<present>[:<frames>]]");
+            throw new CommandLineException("--frame-timeline takes <file>[@<present>|@screen:<name>[:<frames>]]");
         }
 
-        return (Path.GetFullPath(text[..at]), present, Math.Max(1, frames));
+        if (screen is null)
+        {
+            return (path, present, Math.Max(1, frames), null);
+        }
+
+        return (path, 0, Math.Max(1, frames), screen);
     }
 
     /// <summary><c>&lt;file&gt;@&lt;present&gt;</c> of <c>--texture-state-dump</c>.</summary>

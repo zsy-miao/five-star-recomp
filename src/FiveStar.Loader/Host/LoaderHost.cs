@@ -581,12 +581,13 @@ internal sealed class LoaderHost
         GpuBreadcrumbs.Enable(_options.D3D12Breadcrumbs);
         Shims.D3D12X.DebugLayer.GpuTimings.Enable(_options.GpuTimings, _options.GpuTimingPipelines);
         Shims.D3D12X.Present.FrameLog.Every = _options.FrameLog;
+        Shims.D3D12X.DebugLayer.GpuTimings.Each = _options.GpuTimingsEach;
 
         var timeline = _options.FrameTimeline;
 
         if (timeline.HasValue)
         {
-            Shims.D3D12X.DebugLayer.FrameTimeline.Enable(timeline.Value.Path, timeline.Value.Present, timeline.Value.Frames);
+            Shims.D3D12X.DebugLayer.FrameTimeline.Enable(timeline.Value.Path, timeline.Value.Present, timeline.Value.Frames, timeline.Value.Screen);
             Shims.D3D12X.DebugLayer.GpuTimings.Enable(true, _options.GpuTimingPipelines);
         }
 
