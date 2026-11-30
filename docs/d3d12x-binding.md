@@ -174,7 +174,6 @@ Programs read a root view's address, and any pointer or V# the game builds in me
 | `--mirror-whole-heap` | a test: every submission also mirrors the next part of the whole view heap |
 | `--ring-pinning` | accepted and ignored: ring pinning is always on |
 | `--user-data-constants` | user data as root constants (above) |
-| `--typed-buffer-views` | kept-index views stay typed (no raw views) |
 | `--no-window-guard` | no guard on window stores |
 
 ## Unknown
