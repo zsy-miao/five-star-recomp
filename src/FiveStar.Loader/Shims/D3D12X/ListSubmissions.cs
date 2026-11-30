@@ -16,17 +16,15 @@ namespace FiveStar.Loader.Shims.D3D12X;
 /// A list reset since that submission runs a new recording, which the desktop allows while the last one still runs
 /// (the recording lives in its allocator, which the game recycles only once the GPU is done). The game recycles its
 /// lists that way, and the CPU wait was most of the world frame's submit path (w98: 90-570 ms a frame, the GPU idle
-/// 544-812 ms of 874-1457). Only the loader's own per-list buffers must not be shared by the two runs (the argument
-/// scratch, <see cref="ListIndirectScratch"/>, which Reset starts over): on the same queue the queue's order keeps the
-/// runs apart, and another queue waits for the last run on the GPU.
+/// 544-812 ms of 874-1457). The loader's own per-list buffers belong to the recording that read them (the indirect
+/// buffers are pooled by its fence), so the new recording waits for nothing, on any queue.
 /// </para>
 /// </summary>
 internal static unsafe class ListSubmissions
 {
-    /// <summary>ID3D12Fence::GetCompletedValue; ID3D12CommandQueue::Signal and ::Wait (d3d12.h).</summary>
+    /// <summary>ID3D12Fence::GetCompletedValue; ID3D12CommandQueue::Signal (d3d12.h).</summary>
     private const int GetCompletedValueSlot = 8;
     private const int QueueSignalSlot = 14;
-    private const int QueueWaitSlot = 15;
 
     /// <summary>ID3D12Device::CreateFence.</summary>
     private const int CreateFenceSlot = 36;
@@ -38,8 +36,7 @@ internal static unsafe class ListSubmissions
 
     private static long _waits;
     private static long _leftOut;
-    private static long _queueWaits;
-    private static long _inOrder;
+    private static long _newRecordings;
     private static long _longWaits;
 
     /// <summary>
@@ -76,11 +73,11 @@ internal static unsafe class ListSubmissions
 
     /// <summary>The waits for lists' previous runs, for the sample line and the device's summary.</summary>
     public static string Summary =>
-        $"{Interlocked.Read(ref _waits)} submissions waited on the CPU for the list's previous run ({Interlocked.Read(ref _leftOut)} more left out: lists of cache flushes only); new recordings while it ran: {Interlocked.Read(ref _queueWaits)} waited for it on the GPU (another queue), {Interlocked.Read(ref _inOrder)} ran after it in their queue's order";
+        $"{Interlocked.Read(ref _waits)} submissions waited on the CPU for the list's previous run ({Interlocked.Read(ref _leftOut)} more left out: lists of cache flushes only); {Interlocked.Read(ref _newRecordings)} new recordings submitted while the last one ran";
 
     /// <summary>
     /// Before a submission to <paramref name="queue"/>: when the previous run of <paramref name="list"/> (a wrapper) has
-    /// not finished, a new recording runs after it (<see cref="After"/>), and the same recording blocks until it has.
+    /// not finished, a new recording runs without waiting for it, and the same recording blocks until it has.
     /// </summary>
     [HotPath]
     public static void WaitIfRunning(nint list, XboxQueueObject* queue)
@@ -93,9 +90,11 @@ internal static unsafe class ListSubmissions
             return;
         }
 
+        // A new recording runs while the last one is still queued: what the loader keeps per list belongs to the
+        // recording that read it (the indirect buffers are pooled by its fence), so no queue waits for the other.
         if (submission->ResetSince != 0)
         {
-            After(queue, fence, submission->Value);
+            Interlocked.Increment(ref _newRecordings);
 
             return;
         }
@@ -121,29 +120,6 @@ internal static unsafe class ListSubmissions
         {
             WarnLongWait(list, waited);
         }
-    }
-
-    /// <summary>
-    /// A new recording of a list whose last run, ending at <paramref name="value"/> of <paramref name="fence"/>, goes
-    /// on: nothing on the queue that runs it (its order), else that queue waits on the GPU. The waits of the last run's
-    /// queue are released first, as before a CPU wait: the writer one of them needs may be queued behind this one.
-    /// </summary>
-    [HotPath]
-    private static void After(XboxQueueObject* queue, nint fence, ulong value)
-    {
-        if (queue->Fence == fence)
-        {
-            Interlocked.Increment(ref _inOrder);
-
-            return;
-        }
-
-        Interlocked.Increment(ref _queueWaits);
-        MemoryWaits.ReleaseBehind(fence);
-        MemoryWaits.QueueWaitsFor(queue, fence, value);
-        nint inner = queue->Header.Inner;
-        _ = ((delegate* unmanaged<nint, nint, ulong, int>)ComObject.Slot(inner, QueueWaitSlot))(inner, fence, value);
-        DebugLayer.FrameTimeline.QueueEvent(queue->Number, "wait: the list's last run on another queue", (long)value);
     }
 
     private static void WarnLongWait(nint list, long waited)
