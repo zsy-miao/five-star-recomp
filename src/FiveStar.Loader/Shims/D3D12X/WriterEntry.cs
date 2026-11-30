@@ -17,8 +17,16 @@ internal struct WriterEntry
     /// <summary>4 or 8.</summary>
     public int Bytes;
 
-    /// <summary>Known to have been submitted: the list recorded again after a submission that followed this write.</summary>
+    /// <summary>
+    /// The list was submitted with this write in its recording (<see cref="MemoryWaitWriters.Submitted(nint, XboxQueueObject*)"/>).
+    /// Everything about the writer is kept here: the game frees its lists, and a list's wrapper must not be read
+    /// through <see cref="List"/> later (a boot ended in an access violation that way, about one in two).
+    /// </summary>
     public bool Submitted;
+
+    /// <summary>The number of the queue it was submitted to and the managed id of the thread that submitted it.</summary>
+    public int Queue;
+    public int Thread;
 
     /// <summary>Which recording of the list wrote it (<see cref="ListMemoryWaits.Recording"/>).</summary>
     public int Recording;

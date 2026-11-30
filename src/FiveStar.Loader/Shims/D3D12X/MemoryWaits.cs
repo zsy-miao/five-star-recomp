@@ -370,7 +370,7 @@ internal static unsafe class MemoryWaits
             return false;
         }
 
-        int writerQueue = ListMemoryWaits.Of((XboxObject*)run.List)->Queue;
+        int writerQueue = run.Queue;
 
         if (run.QueueFence != queue->Fence)
         {
@@ -942,11 +942,10 @@ internal static unsafe class MemoryWaits
         var outcome = WaitOutcome.ReleasedUnmet;
         int writerQueue = NoQueue;
 
-        if (MemoryWaitWriters.Submitted(wait.Address, wait.Comparison, wait.Value, wait.Mask, out nint writer))
+        if (MemoryWaitWriters.Submitted(wait.Address, wait.Comparison, wait.Value, wait.Mask, out var writer))
         {
-            var written = ListMemoryWaits.Of((XboxObject*)writer);
-            writerQueue = written->Queue;
-            outcome = Outcome(met, wait.WriterBefore, written->Thread == wait.Thread);
+            writerQueue = writer.Queue;
+            outcome = Outcome(met, wait.WriterBefore, writer.Thread == wait.Thread);
         }
         else if (met)
         {
@@ -1071,10 +1070,9 @@ internal static unsafe class MemoryWaits
             return;
         }
 
-        if (MemoryWaitWriters.Submitted(front.Address, front.Comparison, front.Value, front.Mask, out nint writer))
+        if (MemoryWaitWriters.Submitted(front.Address, front.Comparison, front.Value, front.Mask, out var writer))
         {
-            var submission = ListSubmission.Of(writer);
-            HoldersBehind(submission->Fence, submission->Value, starved, depth + 1);
+            HoldersBehind(writer.QueueFence, writer.QueueValue, starved, depth + 1);
         }
         else if (!starved.Contains(state))
         {

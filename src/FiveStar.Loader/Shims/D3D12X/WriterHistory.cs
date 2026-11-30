@@ -18,11 +18,10 @@ internal sealed class WriterHistory
 
     /// <summary>
     /// <paramref name="list"/> recorded a write at <paramref name="at"/> (a Stopwatch timestamp) in its
-    /// <paramref name="recording"/>; it was last submitted at <paramref name="listSubmittedAt"/>. A write of an earlier
-    /// recording of the same list was submitted if the list was submitted since, else that recording was replaced
-    /// before it ran, and the write is forgotten.
+    /// <paramref name="recording"/>. A write of an earlier recording of the same list that was never submitted
+    /// belongs to a recording replaced before it ran, and is forgotten.
     /// </summary>
-    public void Add(nint list, long at, ulong value, int bytes, long listSubmittedAt, int recording, int segment = 0)
+    public void Add(nint list, long at, ulong value, int bytes, int recording, int segment = 0)
     {
         lock (_entries)
         {
@@ -30,16 +29,7 @@ internal sealed class WriterHistory
             {
                 ref var entry = ref _entries[i];
 
-                if (entry.List != list || entry.Submitted || entry.Recording == recording)
-                {
-                    continue;
-                }
-
-                if (listSubmittedAt >= entry.At)
-                {
-                    entry.Submitted = true;
-                }
-                else
+                if (entry.List == list && !entry.Submitted && entry.Recording != recording)
                 {
                     entry = default;
                 }
@@ -51,11 +41,10 @@ internal sealed class WriterHistory
     }
 
     /// <summary>
-    /// <paramref name="list"/>, last submitted at <paramref name="listSubmittedAt"/>, ran: the writes it recorded
-    /// before that, in <paramref name="segment"/> (any when negative), and not stamped yet take <paramref name="run"/>'s
-    /// fences.
+    /// <paramref name="list"/> is being submitted to queue <paramref name="queue"/> by <paramref name="thread"/>:
+    /// the writes of its <paramref name="recording"/> are on their way.
     /// </summary>
-    public void Ran(nint list, long listSubmittedAt, int segment, in WriterEntry run)
+    public void Submitted(nint list, int recording, int queue, int thread)
     {
         lock (_entries)
         {
@@ -63,12 +52,33 @@ internal sealed class WriterHistory
             {
                 ref var entry = ref _entries[i];
 
-                if (entry.List != list || entry.Fence != 0 || entry.At > listSubmittedAt || (segment >= 0 && entry.Segment != segment))
+                if (entry.List == list && entry.Recording == recording && !entry.Submitted)
+                {
+                    entry.Submitted = true;
+                    entry.Queue = queue;
+                    entry.Thread = thread;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="list"/> ran: its submitted writes in <paramref name="segment"/> (any when negative) that are
+    /// not stamped yet take <paramref name="run"/>'s fences.
+    /// </summary>
+    public void Ran(nint list, int segment, in WriterEntry run)
+    {
+        lock (_entries)
+        {
+            for (int i = 0; i < Capacity; i++)
+            {
+                ref var entry = ref _entries[i];
+
+                if (entry.List != list || !entry.Submitted || entry.Fence != 0 || (segment >= 0 && entry.Segment != segment))
                 {
                     continue;
                 }
 
-                entry.Submitted = true;
                 entry.Fence = run.Fence;
                 entry.FenceValue = run.FenceValue;
                 entry.QueueFence = run.QueueFence;
