@@ -331,22 +331,7 @@ internal sealed class CompileHost : IBackendRunner
         /// <summary>Whether the host answered a request.</summary>
         public bool Answered => _answered;
 
-        public long PrivateBytes
-        {
-            get
-            {
-                try
-                {
-                    _process.Refresh();
-
-                    return _process.PrivateMemorySize64;
-                }
-                catch (InvalidOperationException)
-                {
-                    return 0;
-                }
-            }
-        }
+        public long PrivateBytes => _host.PrivateBytes;
 
         public static Connection? Start(string executable, string? validator)
         {

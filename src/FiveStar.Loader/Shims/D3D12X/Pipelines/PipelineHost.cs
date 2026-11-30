@@ -86,24 +86,7 @@ internal sealed unsafe class PipelineHost
     public string Summary => $"pipeline host: {Volatile.Read(ref _built)} built, {Volatile.Read(ref _killed)} past a limit, {Volatile.Read(ref _failed)} failed, {PrivateBytes / BytesPerGigabyte:F1} GB private";
 
     /// <summary>The private bytes of the host compiling now; 0 without one.</summary>
-    public long PrivateBytes
-    {
-        get
-        {
-            var host = Volatile.Read(ref _running);
-
-            try
-            {
-                host?.Process.Refresh();
-
-                return host?.Process.PrivateMemorySize64 ?? 0;
-            }
-            catch (InvalidOperationException)
-            {
-                return 0;
-            }
-        }
-    }
+    public long PrivateBytes => Volatile.Read(ref _running)?.PrivateBytes ?? 0;
 
     /// <summary>
     /// Builds <paramref name="stream"/> in a host held to <paramref name="memoryLimit"/> bytes and

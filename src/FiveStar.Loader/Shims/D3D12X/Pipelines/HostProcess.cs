@@ -21,6 +21,8 @@ internal sealed unsafe class HostProcess : IDisposable
     /// <summary>The child's standard input and output.</summary>
     private const int InheritedHandles = 2;
 
+    private readonly Lock _memory = new();
+
     private HostProcess(Process process, Stream input, Stream output)
     {
         Process = process;
@@ -35,6 +37,31 @@ internal sealed unsafe class HostProcess : IDisposable
 
     /// <summary>The helper's standard output.</summary>
     public Stream Output { get; }
+
+    /// <summary>
+    /// The helper's private bytes now; 0 once it has ended. Several threads ask (the program workers through the
+    /// compile budget, the sample line) and <see cref="Process"/> is not safe for that: a refresh by one thread between
+    /// another's refresh and its read leaves that read without process information. The two go under one lock.
+    /// </summary>
+    public long PrivateBytes
+    {
+        get
+        {
+            lock (_memory)
+            {
+                try
+                {
+                    Process.Refresh();
+
+                    return Process.PrivateMemorySize64;
+                }
+                catch (InvalidOperationException)
+                {
+                    return 0;
+                }
+            }
+        }
+    }
 
     /// <summary>
     /// Starts <paramref name="executable"/> with <paramref name="arguments"/> (and <paramref name="environment"/> added
@@ -99,7 +126,11 @@ internal sealed unsafe class HostProcess : IDisposable
     {
         Input.Dispose();
         Output.Dispose();
-        Process.Dispose();
+
+        lock (_memory)
+        {
+            Process.Dispose();
+        }
     }
 
     /// <summary>CreateProcessW, suspended, inheriting only the child's pipe ends.</summary>
