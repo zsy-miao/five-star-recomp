@@ -37,13 +37,46 @@ internal static unsafe class ListSubmissions
     private const long LongWaitsLogged = 16;
 
     private static long _waits;
+    private static long _leftOut;
     private static long _queueWaits;
     private static long _inOrder;
     private static long _longWaits;
 
+    /// <summary>
+    /// Whether the recording of <paramref name="list"/> (a wrapper) holds nothing but cache flushes: the lists the
+    /// game records at device creation hold two (0x142478440), which are barriers on no resource here and order only
+    /// what their own list records. Such a list does nothing on the desktop, so a submission of it while its last run
+    /// is still queued is left out instead of waited for (the desktop refuses to run a list again before the queue
+    /// has passed its last run, debug-layer error #553, also when the queue would keep the two runs in order).
+    /// </summary>
+    internal static bool OnlyOrders(nint list)
+    {
+        var waits = ListMemoryWaits.Of((XboxObject*)list);
+        var activity = ListActivity.Of((XboxObject*)list);
+        int work = activity->Draws + activity->Dispatches + activity->Indirect + waits->Writes + waits->Count;
+
+        return work == 0 && waits->Flushes != 0 && ListSegments.Of((XboxObject*)list)->Commands == waits->Flushes;
+    }
+
+    /// <summary>Whether this submission of <paramref name="list"/> is left out (<see cref="OnlyOrders"/>); asked once per submission.</summary>
+    [HotPath]
+    public static bool LeftOut(nint list)
+    {
+        var submission = ListSubmission.Of(list);
+
+        if (submission->LeftOut == 0)
+        {
+            return false;
+        }
+
+        submission->LeftOut = 0;
+
+        return true;
+    }
+
     /// <summary>The waits for lists' previous runs, for the sample line and the device's summary.</summary>
     public static string Summary =>
-        $"{Interlocked.Read(ref _waits)} submissions waited on the CPU for the list's previous run; new recordings while it ran: {Interlocked.Read(ref _queueWaits)} waited for it on the GPU (another queue), {Interlocked.Read(ref _inOrder)} ran after it in their queue's order";
+        $"{Interlocked.Read(ref _waits)} submissions waited on the CPU for the list's previous run ({Interlocked.Read(ref _leftOut)} more left out: lists of cache flushes only); new recordings while it ran: {Interlocked.Read(ref _queueWaits)} waited for it on the GPU (another queue), {Interlocked.Read(ref _inOrder)} ran after it in their queue's order";
 
     /// <summary>
     /// Before a submission to <paramref name="queue"/>: when the previous run of <paramref name="list"/> (a wrapper) has
@@ -63,6 +96,14 @@ internal static unsafe class ListSubmissions
         if (submission->ResetSince != 0)
         {
             After(queue, fence, submission->Value);
+
+            return;
+        }
+
+        if (OnlyOrders(list))
+        {
+            Interlocked.Increment(ref _leftOut);
+            submission->LeftOut = 1;
 
             return;
         }

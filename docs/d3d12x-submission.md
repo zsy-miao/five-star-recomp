@@ -38,6 +38,7 @@ The console runs a list again while its previous submission still executes; the 
 | Case | Handling |
 |---|---|
 | Same recording, still in flight | waited for on the CPU before it is submitted again |
+| Same recording of cache flushes only, still in flight | left out of the submission (`OnlyOrders`): the flushes are barriers on no resource here, and the list does nothing |
 | Reset since (a new recording) | not waited for; on the same queue order keeps the runs apart, another queue waits on the GPU, so per-list argument scratch is never shared |
 
 ## Bottom-of-pipe writes

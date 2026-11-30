@@ -233,9 +233,11 @@ internal static unsafe class XboxQueueMethods
 
         for (uint i = 0; i <= count; i++)
         {
-            bool waits = i < count && desktop[i] != lists[i] && (MemoryWaits.HasWaits(lists[i]) || IndirectGather.Has(lists[i]) || LostListWrites.Has(lists[i]));
+            bool wrapped = i < count && desktop[i] != lists[i];
+            bool leftOut = wrapped && ListSubmissions.LeftOut(lists[i]);
+            bool waits = wrapped && !leftOut && (MemoryWaits.HasWaits(lists[i]) || IndirectGather.Has(lists[i]) || LostListWrites.Has(lists[i]));
 
-            if (i < count && !waits)
+            if (i < count && !waits && !leftOut)
             {
                 continue;
             }

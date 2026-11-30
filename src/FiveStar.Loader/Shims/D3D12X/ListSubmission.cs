@@ -22,6 +22,9 @@ internal unsafe struct ListSubmission
     /// <summary>1 once the list was reset after this submission: its next submission runs a new recording.</summary>
     public int ResetSince;
 
+    /// <summary>1 while the submission being made leaves the list out (<see cref="ListSubmissions.LeftOut"/>).</summary>
+    public int LeftOut;
+
     public static ListSubmission* Of(nint list)
     {
         return (ListSubmission*)((byte*)list + Offset);

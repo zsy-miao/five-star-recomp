@@ -43,6 +43,9 @@ internal unsafe struct ListMemoryWaits
     /// <summary>The managed id of the thread that submitted it last.</summary>
     public int Thread;
 
+    /// <summary>Cache flushes the recording holds (<see cref="States.CacheFlushSlots"/>): barriers on no resource on the desktop.</summary>
+    public int Flushes;
+
     /// <summary>Counts the list's recordings (each Reset): two writes of one recording to a cell are both on the queue once it runs.</summary>
     public int Recording;
     public fixed ulong Address[Capacity];
@@ -76,6 +79,7 @@ internal unsafe struct ListMemoryWaits
         LastCloseFailed = 0;
         WritesLost = 0;
 
+        Flushes = 0;
         Recording++;
     }
 
