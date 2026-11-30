@@ -19,7 +19,7 @@ namespace FiveStar.Loader.Diagnostics;
 /// the stack's committed limit (a stack the game switched to on its own, a fiber's): a copy from there up to the base
 /// could reach unmapped memory and fault with the thread suspended. The routine runs on a worker thread and the caller
 /// waits <see cref="TimeoutMilliseconds"/> at most: a thread whose suspend or context read does not come back is skipped
-/// and reported (<see cref="Stuck"/>), its worker and buffers abandoned, so the sampler and the hang watch go on (w83's
+/// and reported (<see cref="Stuck"/>), its worker and buffers abandoned, so the sampler and the hang watch go on (one boot's
 /// sampler stopped for good inside a capture after its first sample).
 /// </summary>
 internal static unsafe class ThreadSnapshot

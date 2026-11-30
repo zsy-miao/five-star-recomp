@@ -12,7 +12,7 @@ namespace FiveStar.Loader.Shims.D3D12X.DebugLayer;
 /// handle leaves no texture there (the probe once read the old one, which the trace no longer showed).
 /// <para>
 /// A view names its texture by its raw desktop pointer, and the texture can go long before the view is written over:
-/// w110 released 152k textures (retired or replaced by <see cref="GpuTextures"/>, the game's own Releases), and w111's
+/// One boot released 152k textures (retired or replaced by <see cref="GpuTextures"/>, the game's own Releases), and another's
 /// probe recorded a barrier on a freed one (an access violation in DrawProbes.Record). So a texture is only handed out
 /// while it is alive: one of <see cref="GpuTextures"/> while its registry still holds it, a game resource until its last
 /// Release (<see cref="Released"/>). No view takes a reference: millions of views would keep their textures alive.

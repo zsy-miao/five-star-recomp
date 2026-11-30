@@ -293,7 +293,7 @@ internal static unsafe class ResourceBarrierSlots
     /// The desktop resource a game UAV barrier on <paramref name="gameResource"/> names: a texture's own, and none (every
     /// UAV access) for a buffer. The game's buffers are views of the desktop buffers over its memory, which every queue
     /// uses at once: a barrier naming one is a use the debug layer weighs against the other queues' work (#1047, about
-    /// 2,700 in w97). The game's own fences order its queues, and within a list a barrier on every UAV access orders as
+    /// 2,700 in one boot). The game's own fences order its queues, and within a list a barrier on every UAV access orders as
     /// much as one on the buffer over all of its memory.
     /// </summary>
     [HotPath]

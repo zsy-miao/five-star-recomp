@@ -144,7 +144,7 @@ public sealed unsafe class D3D12XGpuResourceTests
             registry.Register(Texture(test, device, 0x100800 + ((ulong)i * 0x10000)));
         }
 
-        // w128 released one texture per GPU latency, the head taking the submitted values only at the front.
+        // One boot released one texture per GPU latency, the head taking the submitted values only at the front.
         for (frame = 1; frame <= GpuTextureRegistry.GraceFrames + 4; frame++)
         {
             registry.Advance(frame);
@@ -565,7 +565,7 @@ public sealed unsafe class D3D12XGpuResourceTests
 
     /// <summary>
     /// The game's streaming: the texture and its view are made first, then DirectStorage writes the mips into the
-    /// texture's physical pages. w105's material textures stayed empty: nothing refreshed them after the view's fill.
+    /// texture's physical pages. one boot's material textures stayed empty: nothing refreshed them after the view's fill.
     /// </summary>
     [Fact]
     public void A_texture_directstorage_writes_after_its_view_is_refreshed_before_the_next_submission()
@@ -633,7 +633,7 @@ public sealed unsafe class D3D12XGpuResourceTests
 
     /// <summary>
     /// Pages the game maps at the GPU-only alias itself, not at the CPU range: the CPU range stays unmapped, so the
-    /// whole-range read refused the texture; it is read from the alias's pages (w108: UploadUnreadable on every refresh).
+    /// whole-range read refused the texture; it is read from the alias's pages (UploadUnreadable on every refresh).
     /// </summary>
     [Fact]
     public void A_texture_whose_pages_are_mapped_only_at_its_gpu_alias_is_filled_from_them()
@@ -663,7 +663,7 @@ public sealed unsafe class D3D12XGpuResourceTests
 
     /// <summary>
     /// A placed texture nothing could fill yet reads zeros: its heap range may hold an older texture's bytes, which D3D12
-    /// does not clear (w120's green and red stripes behind the credits).
+    /// does not clear (one boot's green and red stripes behind the credits).
     /// </summary>
     [Fact]
     public void A_placed_texture_its_memory_cannot_fill_yet_reads_zeros()
@@ -732,7 +732,7 @@ public sealed unsafe class D3D12XGpuResourceTests
     }
 
     /// <summary>
-    /// Textures for views over reserved memory with no page mapped stay within their budget (w110 made 226,732 and
+    /// Textures for views over reserved memory with no page mapped stay within their budget (one boot made 226,732 and
     /// passed the working-set guard): past it such a view is a null descriptor; one over a mapped page is not counted.
     /// </summary>
     [Fact]

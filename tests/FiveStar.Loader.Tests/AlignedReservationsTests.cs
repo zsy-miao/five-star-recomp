@@ -35,7 +35,7 @@ public sealed class AlignedReservationsTests
             Assert.NotEqual(0, range);
             Assert.Equal(0UL, (ulong)range % AlignedReservations.Alignment);
 
-            // w75: the game's pointer 0x1ce0000c000 meant its allocation's base + 0xc000.
+            // The game's pointer 0x1ce0000c000 meant its allocation's base + 0xc000.
             ulong rebuilt = ((ulong)range & ~(AlignedReservations.Alignment - 1)) | Offset;
             Assert.Equal((ulong)range + Offset, rebuilt);
         }

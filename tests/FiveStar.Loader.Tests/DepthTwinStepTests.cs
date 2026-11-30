@@ -36,7 +36,7 @@ public sealed class DepthTwinStepTests
         byte[] zeros = [.. BitConverter.GetBytes(0f), .. BitConverter.GetBytes(-0f)];
         Assert.Contains("exactly 0.0 (2), -0.0 (1)", FiveStar.Loader.Shims.D3D12X.DebugLayer.DrawProbes.FloatSummary(zeros, zeros.Length, 2, 1, 41));
 
-        // The classes the w187 dump found in TL_PS's depth: 5 and 6 steps.
+        // The classes a frame dump found in TL_PS's depth: 5 and 6 steps.
         Assert.Equal(9.15541E-05f, step * 6, 9);
     }
 }

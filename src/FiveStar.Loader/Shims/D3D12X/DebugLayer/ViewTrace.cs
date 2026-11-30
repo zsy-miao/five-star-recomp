@@ -17,7 +17,7 @@ namespace FiveStar.Loader.Shims.D3D12X.DebugLayer;
 /// logged with what it resolves to: a buffer record's console range, or the desktop view <see cref="ViewLiveness"/>
 /// noted at its handle (shape, resource, size, format, alive or released, or a null view), with the record's first
 /// dwords (the console descriptor). CPU only: nothing is added to the game's lists, unlike <see cref="NanScan"/>.
-/// For the exposure histogram reading black (w170). Off by default.
+/// For the exposure histogram reading black. Off by default.
 /// </summary>
 internal static unsafe class ViewTrace
 {

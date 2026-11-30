@@ -13,7 +13,7 @@ using Xunit;
 namespace FiveStar.Loader.Tests;
 
 /// <summary>
-/// A probe is read only after the game submitted the list it was copied on: boot w116d read the exposure textures as all
+/// A probe is read only after the game submitted the list it was copied on: one boot read the exposure textures as all
 /// zero where the report came before the game submitted the list.
 /// </summary>
 public sealed class DrawProbeSubmissionTests

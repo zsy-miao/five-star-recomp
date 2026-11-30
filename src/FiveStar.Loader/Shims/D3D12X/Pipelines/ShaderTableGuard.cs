@@ -7,10 +7,10 @@ namespace FiveStar.Loader.Shims.D3D12X.Pipelines;
 
 /// <summary>
 /// Keeps the device when NVIDIA's shader tables are nearly full: the driver removes it when a table cannot grow past
-/// 512 MiB (boots w186 to w222, issue #64), which ends the game, while a pipeline never used only leaves its draws
+/// 512 MiB (several boots, issue #64), which ends the game, while a pipeline never used only leaves its draws
 /// out. Every <see cref="Every"/> presents the larger table is read where the driver's layout is known
 /// (<see cref="DriverShaderTables"/>, driver 32.0.16.2124), else estimated from the DXIL of the pipelines lists have
-/// set (w244: 352 MiB of table for 245 MiB of DXIL, so <see cref="EstimateNumerator"/>/<see cref="EstimateDenominator"/>;
+/// set (352 MiB of table for 245 MiB of DXIL, so <see cref="EstimateNumerator"/>/<see cref="EstimateDenominator"/>;
 /// the driver's background recompiles are not in the estimate). From <see cref="WarnMiB"/> on a warning says so once;
 /// from <see cref="HoldMiB"/> on pipelines no list has set yet stay stand-ins (<see cref="Holding"/>,
 /// <see cref="StandInPipelines.Desktop"/>): their draws are skipped, the ones in use go on, and clears, blits, UI and

@@ -8,7 +8,7 @@ namespace FiveStar.Loader.Tests;
 
 /// <summary>
 /// A removed device ends the process with its own exit code a few seconds after the first sign, once, instead of the
-/// game piling work and memory against it (w80: commit near 106 GB before the boot guard).
+/// game piling work and memory against it (commit near 106 GB before the boot guard).
 /// </summary>
 public sealed class DeviceLossTests
 {

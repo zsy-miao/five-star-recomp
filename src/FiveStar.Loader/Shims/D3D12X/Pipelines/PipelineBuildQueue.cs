@@ -198,7 +198,7 @@ internal sealed class PipelineBuildQueue
         }
 
         // A game thread never waits in the compile budget: a compile it would wait for goes back to the build threads,
-        // urgent, and the game keeps the stand-in (boot w12b: a game thread waited there until the hang watchdog).
+        // urgent, and the game keeps the stand-in (one boot: a game thread waited there until the hang watchdog).
         Interlocked.Increment(ref _running);
         var (urgent, noWait) = (CompileBudget.Urgent, CompileBudget.NoWait);
         CompileBudget.Urgent = true;

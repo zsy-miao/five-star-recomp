@@ -12,10 +12,10 @@ namespace FiveStar.Loader.Shims.D3D12X.Pipelines;
 /// The tiled lighting's class test as GREATER_EQUAL with a depth-bounds floor. VS_TiledLighting draws material class c (user SGPR 10) at
 /// z = c * asfloat(0x37800080) with the depth test EQUAL against a depth that holds each pixel's class as that float
 /// (the depth twin's copy). On the desktop that EQUAL failed for most pixels of the class although both read back as
-/// the same float: the class-0 draw's z tests above 0.0 (w210, w211: GreaterEqual passes exactly the 0.0 pixels,
+/// the same float: the class-0 draw's z tests above 0.0 (GreaterEqual passes exactly the 0.0 pixels,
 /// LessEqual none of them), so the lighting shaded slivers; a depth-bounds test half a step around the class, with the
-/// test ALWAYS, failed in whole 16x16 blocks (w233, w234: the depth's coarse ranges still those of the depth before the
-/// copy). GREATER_EQUAL tested every pixel exactly (w202). Such a pipeline (the vertex program's name, depth on, EQUAL,
+/// test ALWAYS, failed in whole 16x16 blocks (the depth's coarse ranges still those of the depth before the
+/// copy). GREATER_EQUAL tested every pixel exactly. Such a pipeline (the vertex program's name, depth on, EQUAL,
 /// no depth writes) gets GREATER_EQUAL, which keeps the classes up to its own, and the depth-bounds test, whose floor
 /// half a step below its class (set before each of its draws, the game's bounds back after it) drops the lower ones; a
 /// ceiling of 1.0 never rejects a block. On by default; <see cref="Enabled"/> false keeps the game's EQUAL.

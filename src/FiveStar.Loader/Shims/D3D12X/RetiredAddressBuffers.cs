@@ -12,7 +12,7 @@ namespace FiveStar.Loader.Shims.D3D12X;
 /// the same pages, as the console allows while the GPU still uses the old one). Each is released only once no GPU work
 /// can reach it: <see cref="RetirePresents"/> presents later the queues' submitted values are taken (lists recorded
 /// before the replacement are submitted by then), and it goes once every queue has completed them. Released at once,
-/// a buffer lists in flight still wrote through was freed under them (w170: hair and skinning compute, device removed).
+/// a buffer lists in flight still wrote through was freed under them (hair and skinning compute, device removed).
 /// </summary>
 internal sealed class RetiredAddressBuffers
 {

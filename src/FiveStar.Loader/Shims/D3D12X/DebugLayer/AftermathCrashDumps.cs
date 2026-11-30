@@ -237,7 +237,7 @@ internal sealed unsafe class AftermathCrashDumps
     }
 
     /// <summary>
-    /// A fault in the process (the game's int3 after it saw the loss, boot w182, ends it before the device-loss end):
+    /// A fault in the process (the game's int3 after it saw the loss, one boot, ends it before the device-loss end):
     /// when the device is gone, holds the faulting thread for <see cref="Report"/>; otherwise returns at once.
     /// </summary>
     public void BeforeFaultEnds()
@@ -331,7 +331,7 @@ internal sealed unsafe class AftermathCrashDumps
         var activity = ListActivity.Of(list);
 
         // The wrapper's desktop list changes (a split at a wait, a replaced dead list): a handle is per desktop list, and
-        // one used on a list closed as a segment is an invalid call that removes the device (boot w176, 0x887a0001).
+        // one used on a list closed as a segment is an invalid call that removes the device (one boot, 0x887a0001).
         if (activity->AftermathList != list->Inner)
         {
             activity->Aftermath = Context(list->Inner);

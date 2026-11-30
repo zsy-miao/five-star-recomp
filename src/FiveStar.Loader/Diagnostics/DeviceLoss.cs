@@ -7,7 +7,7 @@ using FiveStar.Loader.Native;
 namespace FiveStar.Loader.Diagnostics;
 
 /// <summary>
-/// Ends the process once the desktop device is removed. After w80's removal the game went on allocating and recording
+/// Ends the process once the desktop device is removed. After one boot's removal the game went on allocating and recording
 /// against a dead device until free memory fell below 4 GB and commit reached about 106 GB (the boot guard ended it);
 /// on a 16 GB machine that is a swap storm, not a crash. The first sign of the removal (a queue fence reading
 /// UINT64_MAX, a present failing with a removal code, the debug layer's removal event) is logged, new submissions are

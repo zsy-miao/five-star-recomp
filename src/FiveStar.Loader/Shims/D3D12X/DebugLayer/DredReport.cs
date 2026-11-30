@@ -89,7 +89,7 @@ internal static unsafe class DredReport
     }
 
     /// <summary>
-    /// The page-fault line. An empty output (address 0, no allocation at or near it) is no fault DRED saw: w78 and w79
+    /// The page-fault line. An empty output (address 0, no allocation at or near it) is no fault DRED saw: two boots
     /// read as "a page fault at GPU VA 0" while DRED had recorded nothing at all.
     /// </summary>
     public static string PageFaultLine(ulong address, nint existing, nint freed)

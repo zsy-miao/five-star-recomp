@@ -10,7 +10,7 @@ namespace FiveStar.Loader.Tests;
 
 /// <summary>
 /// The XApu Opus voice on Windows x64 decodes with the native libopus the loader ships (Concentus.Native.NetCore), not
-/// Concentus's C# port, whose per-packet arrays were 12% of the game threads' allocations in w126.
+/// Concentus's C# port, whose per-packet arrays were 12% of the game threads' allocations in one boot.
 /// </summary>
 public sealed class OpusVoiceTests
 {

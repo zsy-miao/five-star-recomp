@@ -22,7 +22,7 @@ namespace FiveStar.Loader.Shims.D3D12X.Resources;
 internal sealed unsafe class PlacedTextureHeaps
 {
     /// <summary>
-    /// Bytes in a shared heap: 64 MiB. With 256 MiB heaps one texture left in a heap held the whole heap, and w111b kept
+    /// Bytes in a shared heap: 64 MiB. With 256 MiB heaps one texture left in a heap held the whole heap, and one boot kept
     /// 2 to 3 GB of its 12 GB of heaps unused, no heap ever empty enough to go back.
     /// </summary>
     public const ulong HeapBytes = 64UL << 20;
@@ -222,7 +222,7 @@ internal sealed unsafe class PlacedTextureHeaps
 
     /// <summary>
     /// The shared heaps, fullest first, in a list kept for the next placement (under the gate): a LINQ sort per placement
-    /// allocated 45 MB in w126's 20 s window on the thread that creates the views.
+    /// allocated 45 MB in one boot's 20 s window on the thread that creates the views.
     /// </summary>
     private List<Heap> Fullest()
     {
@@ -266,7 +266,7 @@ internal sealed unsafe class PlacedTextureHeaps
 
     /// <summary>
     /// Shared heaps empty for <see cref="EmptyMilliseconds"/> go back to the driver, with their video memory (charged
-    /// to commit: boot w36 held 58 heaps, 14.5 GB, when commit reached its limit), past one kept for the next textures.
+    /// to commit: one boot held 58 heaps, 14.5 GB, when commit reached its limit), past one kept for the next textures.
     /// A released texture's range stays mapped while its heap lives, so a stale read the game still makes hits memory
     /// (issue #23); a heap goes only after it has been empty that long, when the game has rewritten its descriptors.
     /// Call under the gate.

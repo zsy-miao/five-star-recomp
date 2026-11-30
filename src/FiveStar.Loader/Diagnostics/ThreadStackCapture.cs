@@ -71,7 +71,7 @@ internal static unsafe class ThreadStackCapture
     /// <paramref name="caller"/> above that frame in the copy: the game's call into the code the thread is in
     /// (<see cref="ReturnAddresses"/>'s test); 0 when there is none. The scan alone, from the first JIT frame up, can
     /// meet a stale return address an unused slot of our frames still holds, and name a game function that only ran
-    /// before the call (a likely reason w104 and w109 named fn 0x555ee70, whose own calls IDA shows are game code).
+    /// before the call (a likely reason two boots named fn 0x555ee70, whose own calls IDA shows are game code).
     /// </summary>
     public static int Capture(uint threadId, ReadOnlySpan<CodeRange> modules, Span<ulong> pcs, long capacity, Func<ulong, bool> scanAbove, Func<ulong, bool> caller, out ulong site)
     {

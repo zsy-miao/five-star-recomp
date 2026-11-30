@@ -306,7 +306,7 @@ internal sealed unsafe class DesktopStream : IDisposable
     /// <summary>
     /// A count or length read from a stream: not negative, not past <see cref="MaximumLength"/>, and on a stream that
     /// can tell (a file, memory) not past what is left of it. The pipeline host reads its request from a pipe, which
-    /// has no length: asking it ended every host of boot w28 before it built anything.
+    /// has no length: asking it ended every host of one boot before it built anything.
     /// </summary>
     private static int Length(BinaryReader reader)
     {

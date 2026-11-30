@@ -8,13 +8,13 @@ namespace FiveStar.Loader.Shims.D3D12X.Pipelines;
 /// <summary>
 /// Pipelines whose work is never skipped while a build is possible. Clears, blits and UI: full-screen clears and blits
 /// (VS_Clear, PS_Clear*, VS_Blit*, PS_Blit*) and the Scaleform UI programs (sgd2 F* and V*); a skipped clear leaves its
-/// target's last frame in place (boot w115: two credit cards overlaid). Their first use makes the programs and the
+/// target's last frame in place (one boot: two credit cards overlaid). Their first use makes the programs and the
 /// pipeline on the spot and waits up to <see cref="Limit"/>, outside every first-use budget (<see cref="StandInPipelines"/>).
 /// Lighting (<see cref="Lighting"/>, on unless <c>--no-lighting-waits</c>): the cascade shadows, shadow masks, tiled
 /// lighting, TL_PS, exposure, bloom and tone map wait up to <see cref="LightingLimit"/>. Which of them were stand-ins
-/// decided the frame: w120 skipped the main cascade draw and washed out, w119 did not. Every cascade shadow caster
+/// decided the frame: a boot that skipped the main cascade draw washed out, one that drew it did not. Every cascade shadow caster
 /// counts (any program named <c>*_CascadeShadows_*</c>): the ped casters (PedTransformPreSkinD) were stand-ins at their
-/// first use around present 1065 in w459 and w700 while the draw casters waited. One-shot passes
+/// first use around present 1065 in one boot while the draw casters waited. One-shot passes
 /// (<see cref="IsOneShot"/>) wait as long, whatever <c>--no-lighting-waits</c> says: their result is never redone.
 /// </summary>
 internal static class EssentialPipelines
@@ -35,8 +35,8 @@ internal static class EssentialPipelines
 
     /// <summary>
     /// One-shot passes: the game runs them once and keeps the result, so work skipped while a stand-in is lost for the
-    /// whole boot. The ped decoration bake (BakeDecorations) and the runtime BC compressors (texturecompression~): w454
-    /// first used a bake pipeline at present 724 still unbuilt, and w452 skipped 10 dispatches of CS_CompressBC7Mip0.
+    /// whole boot. The ped decoration bake (BakeDecorations) and the runtime BC compressors (texturecompression~): one boot
+    /// first used a bake pipeline at present 724 still unbuilt, and another skipped 10 dispatches of CS_CompressBC7Mip0.
     /// </summary>
     private static readonly Regex OneShotPattern = new(
         @"BakeDecorations|texturecompression~",

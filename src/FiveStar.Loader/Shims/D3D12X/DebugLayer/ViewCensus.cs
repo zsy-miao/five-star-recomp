@@ -11,7 +11,7 @@ namespace FiveStar.Loader.Shims.D3D12X.DebugLayer;
 /// <summary>
 /// With <c>--trace-views</c>: the slot-70 texture views counted by their levels (the texture's mips, the view's
 /// MostDetailedMip + MipLevels, its LOD clamp and the desc's dword at +0x3C), by what was registered at their address
-/// and by whether they got a texture. For w180: which views the game makes of a streamed texture whose large levels
+/// and by whether they got a texture. Which views the game makes of a streamed texture whose large levels
 /// are not in memory, and which of them go null. CPU only; logged at each power of two of the views made.
 /// </summary>
 internal static unsafe class ViewCensus

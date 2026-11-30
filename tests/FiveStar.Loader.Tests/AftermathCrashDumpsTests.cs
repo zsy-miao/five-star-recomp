@@ -28,7 +28,7 @@ public sealed class AftermathCrashDumpsTests
         Assert.Equal(Path.GetFullPath("aftermath"), implied.AftermathDirectory);
         Assert.Null(new CommandLineParser([]).Parse().AftermathDirectory);
 
-        // Without the switches the device gets flags 0: no markers, resource tracking or shader debug info (boot w181).
+        // Without the switches the device gets flags 0: no markers, resource tracking or shader debug info (one boot).
         var light = new AftermathFeatures(false, plain.AftermathResources, plain.AftermathShaderInfo);
         var full = new CommandLineParser(["--aftermath-resources", "--aftermath-shader-info"]).Parse();
         Assert.Equal(0u, AftermathCrashDumps.DeviceFlags(light));

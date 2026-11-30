@@ -33,7 +33,7 @@ internal static unsafe class WarmMemoryGuard
     /// <summary>
     /// What one translation and compile of an ordinary program takes in this process: the largest tiled-lighting
     /// program peaks at 175 MB private in a whole <c>fivestar shader dxil</c> process. Counting the driver's
-    /// <see cref="BuildBytes"/> for each held 11 to 15 of 16 program threads waiting in boot w36 while 3,000 programs were queued.
+    /// <see cref="BuildBytes"/> for each held 11 to 15 of 16 program threads waiting in one boot while 3,000 programs were queued.
     /// </summary>
     public const ulong ProgramBytes = 512UL << 20;
 
@@ -103,7 +103,7 @@ internal static unsafe class WarmMemoryGuard
 
     /// <summary>
     /// The system commit available now (the commit limit less the charge, GlobalMemoryStatusEx's ullAvailPageFile),
-    /// without the page files' possible growth: boot w35's device was removed at 77.4 of 79.4 GB committed, a driver
+    /// without the page files' possible growth: one boot's device was removed at 77.4 of 79.4 GB committed, a driver
     /// allocation failing, while the growth Windows could still give the page file kept the compile budget's check from
     /// ever refusing. The write-combined memory of the driver (20 GB there) is charged here too.
     /// </summary>

@@ -36,7 +36,7 @@ public sealed class RayTracingProgramsTests : IDisposable
     public void A_fallback_or_a_pass_named_for_ray_tracing_that_traces_no_ray_is_built()
     {
         // No image_bvh instruction in any: the laser fallback stores "no hit" (0x7f7fffff) per light, the mask generators
-        // sample the cascades and write the shadow masks the lighting reads. --skip-pipelines Raytrac held them (w172).
+        // sample the cascades and write the shadow masks the lighting reads. --skip-pipelines Raytrac held them.
         string[] plain =
         [
             "deferred_tiled~CS_LaserLightShadowRaytracingFallback",

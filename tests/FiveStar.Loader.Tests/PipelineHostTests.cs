@@ -34,7 +34,7 @@ public sealed class PipelineHostTests
         using var moved = DesktopStream.Read(new BinaryReader(new MemoryStream(first)), 0x5678);
         Assert.NotEqual(first, Written(moved));
 
-        // The host reads from a pipe, which has no length (boot w28: every host ended on asking it).
+        // The host reads from a pipe, which has no length (one boot: every host ended on asking it).
         using var piped = DesktopStream.Read(new BinaryReader(new Unseekable(first)), 0x1234);
         Assert.Equal(first, Written(piped));
 

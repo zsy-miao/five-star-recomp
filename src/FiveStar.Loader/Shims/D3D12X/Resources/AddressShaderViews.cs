@@ -351,7 +351,7 @@ internal sealed unsafe class AddressShaderViews
         }
 
         // A view of a GPU-written texture a newer one replaced at this address reads the old one: the game still draws
-        // into it through its depth or target views (w120c: format-53 shadow pages re-made at other sizes, 48 bound after).
+        // into it through its depth or target views (format-53 shadow pages re-made at other sizes, 48 bound after).
         var replaced = Replaced(texture, address, resource);
 
         if (replaced is not null)

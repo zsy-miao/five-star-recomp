@@ -374,7 +374,7 @@ internal static unsafe class QueueProgress
 
     /// <summary>
     /// One poll of a queue: true once per stall, when it has had work pending and finished none of it for
-    /// <see cref="StallSeconds"/>. The clock restarts at every finished execution and while nothing is pending: w150's
+    /// <see cref="StallSeconds"/>. The clock restarts at every finished execution and while nothing is pending: One boot's
     /// async compute queues sat idle for 70 s while the game waited for a pipeline, and the clock running through that
     /// reported them stalled 0.07 s after their next submissions, in a BatchCull dispatch that had only just started.
     /// </summary>
@@ -444,7 +444,7 @@ internal static unsafe class QueueProgress
 
     /// <summary>
     /// The executions in [<paramref name="from"/>, <paramref name="to"/>) a list of which stopped part way: the ones the
-    /// GPU was in when it stopped. Boot w46's removal named only an execution whose lists had all finished, and 60 calls
+    /// GPU was in when it stopped. One boot's removal named only an execution whose lists had all finished, and 60 calls
     /// after it went unshown.
     /// </summary>
     private static void Stopped(StringBuilder text, Queue queue, XboxQueueObject* wrapper, long from, long to, long now)

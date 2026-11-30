@@ -218,7 +218,7 @@ internal sealed class GpuTexture
 
     /// <summary>
     /// Whether a reported write marked page <paramref name="page"/> since the last <see cref="TakeReported"/>: one that
-    /// came while a refresh read the page (w481's census counted those as unreported).
+    /// came while a refresh read the page (one boot's census counted those as unreported).
     /// </summary>
     public bool ReportedNow(int page)
     {

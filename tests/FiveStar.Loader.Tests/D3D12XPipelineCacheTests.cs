@@ -52,7 +52,7 @@ public sealed unsafe class D3D12XPipelineCacheTests
     public void A_held_ray_tracing_pipeline_is_a_stand_in_at_once_never_a_failed_creation()
     {
         // With a minute's budget a buildable pipeline comes back built; a held one failed its build within the budget and
-        // the game got 0x80004005, which stalled its loading (w66d to w68a). It gets a stand-in that never builds.
+        // the game got 0x80004005, which stalled its loading. It gets a stand-in that never builds.
         const string Name = "sgd1_0c075372_t41_deferred_tiled~CS_LaserLightShadowRaytracing_c3ab3042_Wrapped";
         var folder = Directory.CreateTempSubdirectory("fivestar-psohold-");
 

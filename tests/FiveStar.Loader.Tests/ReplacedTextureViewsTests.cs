@@ -13,7 +13,7 @@ using Xunit;
 namespace FiveStar.Loader.Tests;
 
 /// <summary>
-/// Boot w120c: format-53 shadow pages re-made at another size over the same address while the game kept drawing into
+/// One boot: format-53 shadow pages re-made at another size over the same address while the game kept drawing into
 /// the old one through its depth views. On WARP: a view of the old extent finds the old texture, which stays alive while
 /// its depth is bound, and is released once it no longer is.
 /// </summary>

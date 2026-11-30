@@ -11,7 +11,7 @@ namespace FiveStar.Loader.Shims.D3D12X.DebugLayer;
 
 /// <summary>
 /// With <c>--gpu-timings</c>: how much work each pipeline's dispatches and indirect executions ask for, so a pass's time
-/// can be told apart from an oversized dispatch (CS_ScreenProbes_GenerateShaderBins took 32-36 ms of every w94c frame
+/// can be told apart from an oversized dispatch (CS_ScreenProbes_GenerateShaderBins took 32-36 ms of every frame
 /// for a 383-instruction program). A Dispatch's group counts are summed on the CPU. An ExecuteIndirect's records are
 /// written by the GPU: the first <see cref="SamplesPerFrame"/> clamped executions of each pipeline per frame copy their
 /// first clamped record (<see cref="IndirectClamp"/>) into a readback slot, read at the next report once settled.

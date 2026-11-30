@@ -236,7 +236,7 @@ internal sealed unsafe class DrawProbes
     /// <summary>
     /// Logs what every probe whose list was submitted since it was recorded holds; the GPU has finished those lists.
     /// A probe of a list not yet submitted waits for a later report: read before its list ran, a buffer holds zeros (boot
-    /// w116d read the exposure textures as all zero on two frames whose lists the game submitted after the report).
+    /// One boot read the exposure textures as all zero on two frames whose lists the game submitted after the report).
     /// Buffers of lists reset since their probe (<paramref name="generation"/> of a list key) are released. Returns
     /// whether probes still wait.
     /// </summary>
@@ -280,7 +280,7 @@ internal sealed unsafe class DrawProbes
     /// Releases the reported buffers whose lists were reset since their probe, before a new captured frame records its
     /// own: their copies completed before they were reported and a reset list cannot run them again, so the GPU no
     /// longer names them. Without this a frame's buffers stayed alive until the next frame's report, and the second and
-    /// third world captures met the cap before their later passes (w94b skipped 101).
+    /// third world captures met the cap before their later passes (one boot skipped 101).
     /// </summary>
     public void Release(Func<nint, long> generation)
     {

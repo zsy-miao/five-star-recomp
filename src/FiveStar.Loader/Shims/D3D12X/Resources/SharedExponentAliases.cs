@@ -215,7 +215,7 @@ internal static unsafe class SharedExponentAliases
     /// here, on the writer's list, so every list that reads the light afterwards sees them. Whether it is a source.
     /// <para>
     /// This is what fills the shadows. The copy at a reader's draw (<see cref="BeforeWork"/>) hardly ever runs: boot
-    /// w355 made 59 shadows and in 780 s recorded 4 copies for a read (18,918 for the stand-in's fills). The views that
+    /// One boot made 59 shadows and in 780 s recorded 4 copies for a read (18,918 for the stand-in's fills). The views that
     /// read a shadow are records with a console base, which name no heap index for the window's marks
     /// (<see cref="WindowRecordIndices.Written"/>), and they are noted here by the game's heap index where the window
     /// names desktop ones. So the sky view, the probes and the bounced light read a frame from long ago, or black.

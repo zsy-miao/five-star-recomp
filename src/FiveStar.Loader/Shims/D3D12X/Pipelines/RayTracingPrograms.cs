@@ -9,7 +9,7 @@ namespace FiveStar.Loader.Shims.D3D12X.Pipelines;
 /// <summary>
 /// Without <c>--raytracing</c> no acceleration structure is built, and a pipeline whose programs trace rays
 /// (image_bvh_intersect_ray, so their HLSL includes rdna_bvh.hlsli) stays a stand-in: never built nor loaded from the
-/// pipeline cache, its draws and dispatches skipped, logged once, as <see cref="SkippedPipelines"/> does. Boot w65b,
+/// pipeline cache, its draws and dispatches skipped, logged once, as <see cref="SkippedPipelines"/> does. One boot,
 /// whose node reads all missed (<see cref="Binding.BvhMiss"/>), still lost the device about 100 s after the world
 /// loaded; with these pipelines skipped boots ran 300 to 600 s (VIctory holds such pipelines until its builder has
 /// run, its PR #2311; facts only). A program is known to trace rays when it is translated (<see cref="Note"/>), and
@@ -37,7 +37,7 @@ internal static partial class RayTracingPrograms
 
     /// <summary>
     /// Reads whether a program traces rays from its console code (<see cref="ProgramProducer"/>: an image_bvh
-    /// instruction), for a program whose DXIL a boot before the markers made: w66b's held
+    /// instruction), for a program whose DXIL a boot before the markers made: one boot's held
     /// standard_emissive_layer~CS_RaytracingResolve, found compiled, took one of the four driver compile slots. Null when
     /// the program cannot be read.
     /// </summary>
@@ -47,7 +47,7 @@ internal static partial class RayTracingPrograms
     /// The markers' folder for a program folder (<c>&lt;program cache&gt;/&lt;identity&gt;/&lt;adapter&gt;</c>):
     /// <c>&lt;program cache&gt;/ray-tracing</c>, which every identity shares. Whether a console program traces rays does not
     /// change with the translator, and markers kept per identity were lost at each new one, so every boot after an update
-    /// read programs again (boots w66d to w69).
+    /// read programs again (several boots).
     /// </summary>
     public static string MarkerFolder(string programFolder)
     {
@@ -218,8 +218,8 @@ internal static partial class RayTracingPrograms
     /// <summary>
     /// Whether a program only serves ray tracing though it traces no rays, by its group or entry: the bvh_ groups skin
     /// geometry for acceleration structures that are never built, CS_RaytracingResolve shades the hits of rays that are
-    /// never traced, and rtdirectionalshadows upsamples and feeds the held distant-shadow traces. Boot w70e, which held
-    /// only the tracing programs, lost the device after the world loaded; w71, which also skipped these, did not.
+    /// never traced, and rtdirectionalshadows upsamples and feeds the held distant-shadow traces. One boot, which held
+    /// only the tracing programs, lost the device after the world loaded; a boot that also skipped these did not.
     /// </summary>
     public static bool ServesRays(string program)
     {

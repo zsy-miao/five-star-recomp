@@ -10,7 +10,7 @@ namespace FiveStar.Loader.Shims.D3D12X.Resources;
 /// Whether a game SRV or UAV desc's view dimension fits its desktop resource's dimension (d3d12.h): a 3D view of a 2D
 /// texture, or the reverse, is not a valid desktop view, and programs read zeros through it and their stores are lost.
 /// The scattering pass's distance volume (record 0x6a0, a 2304x576 R16_FLOAT texture its programs read and write with
-/// 3D image instructions) stayed all zero in w82; a mismatch is logged once per resource dimension and view dimension.
+/// 3D image instructions) stayed all zero in one boot; a mismatch is logged once per resource dimension and view dimension.
 /// </summary>
 internal static unsafe class ViewDimensions
 {

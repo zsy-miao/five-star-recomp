@@ -10,7 +10,7 @@ namespace FiveStar.Loader.Shims.D3D12X.DebugLayer;
 
 /// <summary>
 /// <c>--check-view-liveness</c>: before each draw, dispatch and ExecuteIndirect, every record of the descriptor tables
-/// the root signature declares is checked against what the shim wrote behind it (w78's removal, DRED page fault at VA
+/// the root signature declares is checked against what the shim wrote behind it (one boot's removal, DRED page fault at VA
 /// 0, during CS_UpdateParticles): the desktop resource of its view must still be alive (not released by its last
 /// Release), a UAV range must hold a UAV and an SRV range none, and a buffer record (one with num_records) must name a
 /// buffer view, a record without V# fields a texture. The views are noted where the shim writes or copies them, by

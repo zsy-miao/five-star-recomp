@@ -8,7 +8,7 @@ namespace FiveStar.Loader.Shims.D3D12X.Resources;
 /// made under the registry's lock. Two runs sorted by start: a large one rebuilt now and then and a small one of the
 /// textures registered since. A registration copies only the small one; a retired texture of the large one is flagged
 /// (<see cref="GpuTexture.Unregistered"/>) and dropped at the next rebuild. #56's registration copied the whole array
-/// (prefix, texture, suffix) each time: with about 20,000 textures w126 allocated 1.4 GB of arrays in 20 s that way, 81%
+/// (prefix, texture, suffix) each time: with about 20,000 textures one boot allocated 1.4 GB of arrays in 20 s that way, 81%
 /// of the managed allocations.
 /// <para>
 /// Live ranges may overlap (<see cref="GpuTextureRegistry.Retires"/> keeps a held texture whose large levels a newer

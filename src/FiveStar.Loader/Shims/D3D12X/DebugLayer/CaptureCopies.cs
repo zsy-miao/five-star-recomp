@@ -91,8 +91,8 @@ internal static unsafe class CaptureCopies
 
     /// <summary>
     /// Each piece, ending at its buffer's end: a page the address map places near the end of a desktop buffer can reach
-    /// past it, and a copy out of a buffer's range makes the desktop Close fail (the game's list never runs; w441 and
-    /// w442 read every resource back as zeros).
+    /// past it, and a copy out of a buffer's range makes the desktop Close fail (the game's list never runs; two boots
+    /// read every resource back as zeros).
     /// </summary>
     private static void CopyBuffer(ID3D12GraphicsCommandList commands, CapturePlan plan, CaptureSource source, ID3D12Resource readback, ulong at, bool after)
     {
@@ -129,7 +129,7 @@ internal static unsafe class CaptureCopies
     /// texture is in: without the write states its flags do not allow, as the shim writes the game's barriers
     /// (<see cref="States.ResourceStates.Allowed"/>). A texture whose state or COPY_SOURCE the list's type cannot name (a
     /// shader-resource texture on a compute list) is not copied: such a barrier makes the desktop Close fail, and the
-    /// game's whole list then never runs (w376 and w440 read every resource back as zeros).
+    /// game's whole list then never runs (two boots read every resource back as zeros).
     /// </summary>
     private static void CopyTexture(ID3D12GraphicsCommandList commands, XboxObject* list, CapturePlan plan, CaptureSource source, ID3D12Resource readback, ulong at, bool after)
     {
