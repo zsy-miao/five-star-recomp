@@ -306,6 +306,7 @@ internal sealed class InputScriptWatcher : IDisposable
         _matcher.Began();
         _teaching = false;
         _log.Info($"  [input] {Kind(_script.Blocks[block])} {name} at {seconds:F1} s ({how}): block {block} begins");
+        D3D12X.DebugLayer.FrameTimeline.ScreenSeen(name);
     }
 
     /// <summary>The marks of the blocks before <paramref name="block"/> that did not start never will: run end stops waiting for them.</summary>

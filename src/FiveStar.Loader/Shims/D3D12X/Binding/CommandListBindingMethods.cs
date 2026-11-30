@@ -499,6 +499,7 @@ internal static unsafe class CommandListBindingMethods
 
             nint inner = self->Inner;
             ((delegate* unmanaged<nint, uint, uint, uint, void>)ComObject.Slot(inner, DesktopDispatch))(inner, x, y, z);
+            GpuTimings.AfterWork((nint)self, inner, ListActivity.Of(self)->Pipeline, x * y * z);
             trace?.AfterDispatch(self);
 
             if (DispatchCaptures.Enabled)

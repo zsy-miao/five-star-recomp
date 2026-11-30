@@ -91,8 +91,16 @@ internal static unsafe class GpuTimings
     /// <summary>The pass name of our argument clamp before an indirect execution (<see cref="IndirectClamp"/>).</summary>
     private const string IndirectClampPass = "loader:indirect-clamp";
 
+    /// <summary>What a list records after a dispatch of <see cref="Each"/> up to its next work (barriers, copies, binds).</summary>
+    private const string BetweenPass = "(between)";
+
     /// <summary>The pipeline slot of <see cref="IndirectClampPass"/>: pass it to <see cref="Work"/> before the clamp's dispatch.</summary>
     public static readonly nint IndirectClampPipeline = -2;
+
+    /// <summary>The pipeline slot of what a list records after a dispatch of <see cref="Each"/> up to its next work.</summary>
+    private static readonly nint Between = -3;
+
+    private static readonly ConcurrentDictionary<nint, bool> EachPipelines = new();
 
     private static readonly ConcurrentDictionary<nint, ListTimes> Lists = new();
     private static readonly ConcurrentQueue<Submission> Submitted = new();
@@ -123,6 +131,12 @@ internal static unsafe class GpuTimings
 
     /// <summary>The name of a desktop pipeline (<see cref="QueueProgress.PipelineName"/>); replaced in tests.</summary>
     public static Func<nint, string> Name { get; set; } = QueueProgress.PipelineName;
+
+    /// <summary>
+    /// <c>--gpu-timings-each &lt;text&gt;</c>: each dispatch of a pipeline whose name holds the text is a pass of its own,
+    /// and what follows it up to the next work a "(between)" pass; null when off.
+    /// </summary>
+    public static string? Each { get; set; }
 
     /// <summary>Whether a device has the queries.</summary>
     public static bool Active => _heap is not null;
@@ -239,7 +253,7 @@ internal static unsafe class GpuTimings
             return;
         }
 
-        bool switches = times.Used == 0 || Switches(times, kind, pipeline);
+        bool switches = times.Used == 0 || Switches(times, kind, pipeline) || IsEach(pipeline);
 
         if (!switches)
         {
@@ -263,6 +277,41 @@ internal static unsafe class GpuTimings
         times.Used++;
         times.Kind = kind;
         times.Boundary = false;
+    }
+
+    /// <summary>
+    /// After a dispatch of <paramref name="groups"/> thread groups recorded into <paramref name="desktop"/>: a dispatch of
+    /// <see cref="Each"/> ends its pass there, which counts its groups instead of its works.
+    /// </summary>
+    [HotPath]
+    public static void AfterWork(nint list, nint desktop, nint pipeline, uint groups)
+    {
+        if (_heap is null || Each is null || !IsEach(pipeline) || !Lists.TryGetValue(list, out var times) || times.Block < 0 || times.Used == 0 || times.Used == _perBlock - 1)
+        {
+            return;
+        }
+
+        times.Works[times.Used - 1] = (int)groups;
+
+        EndQuery(desktop, (times.Block * _perBlock) + times.Used);
+        times.Pipelines[times.Used] = Between;
+        times.Works[times.Used] = 0;
+        times.Used++;
+        times.Kind = Waiting;
+        times.Boundary = true;
+    }
+
+    /// <summary>Whether <paramref name="pipeline"/>'s name holds <see cref="Each"/>.</summary>
+    private static bool IsEach(nint pipeline)
+    {
+        string? each = Each;
+
+        if (each is null || pipeline <= 0)
+        {
+            return false;
+        }
+
+        return EachPipelines.GetOrAdd(pipeline, static (key, text) => Name(key).Contains(text, StringComparison.Ordinal), each);
     }
 
     /// <summary>
@@ -565,7 +614,7 @@ internal static unsafe class GpuTimings
     /// <summary>A pipeline's label in the top-pipelines list: each program's short name (<see cref="PassName"/>), joined by " + ".</summary>
     private static string PipelineLabel(nint pipeline)
     {
-        if (pipeline == MemoryWait || pipeline == IndirectClampPipeline)
+        if (pipeline == MemoryWait || pipeline == IndirectClampPipeline || pipeline == Between)
         {
             return Named(pipeline);
         }
@@ -584,6 +633,11 @@ internal static unsafe class GpuTimings
         if (pipeline == IndirectClampPipeline)
         {
             return IndirectClampPass;
+        }
+
+        if (pipeline == Between)
+        {
+            return BetweenPass;
         }
 
         return PassName(Name(pipeline));
