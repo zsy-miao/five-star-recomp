@@ -552,7 +552,7 @@ flowchart LR
   (`DesktopRecords`), and a copy from one into a title heap writes them into the copied records: before, those copies
   wrote none, and PositionOnly's per-meshlet V#s, read from such copies, came out as {heap index, 0, 0, 0}. The first
   16 copies that carry fields are logged with their game index.
-- **Raw views at kept-index slots** (`RawBufferViews`, on unless `--typed-buffer-views`). A program reaches the slot of a
+- **Raw views at kept-index slots** (`RawBufferViews`). A program reaches the slot of a
   record that keeps the heap index (or has no V# fields) directly and reads it as a ByteAddressBuffer, writes it as a
   RWByteAddressBuffer at the same index, and issues the load even when its range check fails; a typed, structured or
   constant-buffer view there is a type mismatch, undefined in D3D12 (one boot kept a 16-bit typed view of 3,072 indices).

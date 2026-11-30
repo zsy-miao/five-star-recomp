@@ -159,7 +159,7 @@ internal static unsafe class XboxDescriptorMethods
     /// <summary>
     /// Programs read the slot of a record without V# fields as a ByteAddressBuffer: a constant-buffer view in a game heap
     /// that got no raw view over its bytes (noted as a record without V# fields) becomes a null raw SRV, not a CBV
-    /// (<see cref="RawBufferViews"/>); false outside a game heap or when off.
+    /// (<see cref="RawBufferViews"/>); false outside a game heap.
     /// </summary>
     [HotPath]
     private static bool WroteNullRaw(nint inner, ConstantBufferViewDescription* description, nint handle)
@@ -171,7 +171,7 @@ internal static unsafe class XboxDescriptorMethods
             NoteConstantBuffer(description);
         }
 
-        if (!gameHeap || !RawBufferViews.Enabled)
+        if (!gameHeap)
         {
             return false;
         }

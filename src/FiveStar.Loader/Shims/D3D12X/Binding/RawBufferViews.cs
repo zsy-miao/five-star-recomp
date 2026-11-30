@@ -12,7 +12,7 @@ namespace FiveStar.Loader.Shims.D3D12X.Binding;
 /// index); a typed, structured or constant-buffer view in the slot is a type mismatch, undefined in D3D12, which may
 /// fault or hang on NVIDIA. Such a view is written raw over the same bytes, or null (reads 0) when its first byte is off
 /// D3D12's 16-byte raw alignment or it has no element size. Views whose record holds a console base are left as the
-/// game made them: programs reach their bytes through the address map. <c>--typed-buffer-views</c> turns this off.
+/// game made them: programs reach their bytes through the address map.
 /// </summary>
 internal static unsafe class RawBufferViews
 {
@@ -22,9 +22,6 @@ internal static unsafe class RawBufferViews
 
     /// <summary>Null views by why: off the 16-byte raw alignment (read-only, writable), no element size, no desktop buffer (not fitted), a constant-buffer view.</summary>
     private static readonly long[] NullReasons = new long[(int)NullReason.Count];
-
-    /// <summary>Whether kept-index buffer views are written raw (default on).</summary>
-    public static bool Enabled { get; set; } = true;
 
     /// <summary>Views made raw or null, and read-only kept-index slots a program's write could reach (it writes at the same index).</summary>
     public static string Summary => $"kept-index buffer views: {Interlocked.Read(ref _raw)} made raw, {Interlocked.Read(ref _nulled)} null ({NullSummary()}), {Interlocked.Read(ref _readOnly)} read-only slots a write could reach";
@@ -65,7 +62,7 @@ internal static unsafe class RawBufferViews
             flags = view->UavFlags;
         }
 
-        if (!Enabled || (flags & BufferViewDescription.RawFlag) != 0)
+        if ((flags & BufferViewDescription.RawFlag) != 0)
         {
             return description;
         }
