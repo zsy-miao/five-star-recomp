@@ -90,6 +90,7 @@ internal sealed class ManagedProfileSummary
             output.WriteLine($"== {profileClass.Name}: {profileClass.Managed} samples in managed code, {profileClass.External} outside it, {profileClass.Threads.Count} threads");
             WriteTop(output, "exclusive", profileClass.Exclusive, profileClass.Managed, top);
             WriteTop(output, "inclusive", profileClass.Inclusive, profileClass.Managed, top);
+            WriteTop(output, "runtime library code by the code that called it", profileClass.LibrarySites, profileClass.Managed, top);
 
             if (profileClass.AllocatedBytes > 0)
             {

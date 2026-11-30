@@ -85,6 +85,7 @@ internal sealed class LoaderHost
 
         Finish();
         rc = EndStability(rc);
+        ManagedProfile.Finish();
         _log.Info($"done, exit code {rc}");
 
         return rc;
@@ -796,7 +797,7 @@ internal sealed class LoaderHost
 
         string audio = $"audio: {_runtime.Audio.Summary}; XDsp {_runtime.XDsp.Submitted} commands";
 
-        return $"DirectStorage {_runtime.Storage.Summary()}; {pipelines}; {_runtime.D3D12X.Presenter.Presents} presents, {_runtime.D3D12X.FrameThrottle.Summary}; {Shims.D3D12X.ListSubmissions.Summary}; {Shims.D3D12X.MemoryWaitReleases.Summary}; {Stability()}; {_runtime.D3D12X.Residency?.Summary ?? "section windows resident"}; {_runtime.Input.Summary}; {audio}; {memory}; {MemorySnapshot.Summary()}; {WriteCombinedMemory.Summary()}; {Commit(pages, helpers)}; {CommandObjectCounts.Summary}; {Shims.D3D12X.Binding.RawBufferViews.Summary}; {Shims.D3D12X.Binding.RtStandIns.Summary}; {Shims.D3D12X.Resources.MapReadback.Summary}{Shims.D3D12X.IndirectGather.Summary}{Shims.D3D12X.IndirectBatch.Summary}{Shims.D3D12X.Present.GpuKeepAwake.Summary}{GpuTimes()}{ViewChecks()}{Shims.D3D12X.DebugLayer.SnapshotSelfCheck.Summary}{Shims.D3D12X.Binding.SubmissionMirror.Summary}{_runtime.D3D12X.DescriptorHeaps.WholeHeapSummary}{_runtime.D3D12X.Textures.Conversion.Summary()}{_runtime.D3D12X.Textures.Detiles.Summary()}{Shims.D3D12X.Resources.TextureRefreshCauses.Summary()}{Shims.D3D12X.Resources.TextureUploadFrames.Summary()}{Memory.MemoryCensus.Summary()}";
+        return $"DirectStorage {_runtime.Storage.Summary()}; {pipelines}; {_runtime.D3D12X.Presenter.Presents} presents, {_runtime.D3D12X.FrameThrottle.Summary}; {Shims.D3D12X.ListSubmissions.Summary}; {Shims.D3D12X.States.ResourceBarrierSlots.Summary}; {Shims.D3D12X.MemoryWaitReleases.Summary}; {Stability()}; {_runtime.D3D12X.Residency?.Summary ?? "section windows resident"}; {_runtime.Input.Summary}; {audio}; {memory}; {MemorySnapshot.Summary()}; {WriteCombinedMemory.Summary()}; {Commit(pages, helpers)}; {CommandObjectCounts.Summary}; {Shims.D3D12X.Binding.RawBufferViews.Summary}; {Shims.D3D12X.Binding.RtStandIns.Summary}; {Shims.D3D12X.Resources.MapReadback.Summary}{Shims.D3D12X.IndirectGather.Summary}{Shims.D3D12X.IndirectBatch.Summary}{Shims.D3D12X.Present.GpuKeepAwake.Summary}{GpuTimes()}{ViewChecks()}{Shims.D3D12X.DebugLayer.SnapshotSelfCheck.Summary}{Shims.D3D12X.Binding.SubmissionMirror.Summary}{_runtime.D3D12X.DescriptorHeaps.WholeHeapSummary}{_runtime.D3D12X.Textures.Conversion.Summary()}{_runtime.D3D12X.Textures.Detiles.Summary()}{Shims.D3D12X.Resources.TextureRefreshCauses.Summary()}{Shims.D3D12X.Resources.TextureUploadFrames.Summary()}{Memory.MemoryCensus.Summary()}";
     }
 
     /// <summary><c>--keep-waits</c>: the named release paths keep their memory waits (unknown names are warned about).</summary>
@@ -848,6 +849,8 @@ internal sealed class LoaderHost
         Memory.MemoryCensus.WriteNow();
         LogStubs();
         int rc = EndStability(ExecutableRunner.TimedOut);
+
+        ManagedProfile.Finish();
 
         _log.Info($"done, exit code {rc} (the game's threads are still running: the process ends without cleanup)");
         Console.Out.Flush();

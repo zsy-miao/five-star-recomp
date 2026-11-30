@@ -24,6 +24,9 @@ internal sealed class ProfileClass
     /// <summary>Managed samples by innermost method.</summary>
     public Dictionary<string, int> Exclusive { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Managed samples whose innermost method is a runtime library's (a lock's slow path, a copy) by the code that called into it: <c>method in site</c>.</summary>
+    public Dictionary<string, int> LibrarySites { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Managed samples by every method on the stack, once per sample.</summary>
     public Dictionary<string, int> Inclusive { get; } = new(StringComparer.Ordinal);
 
@@ -94,6 +97,13 @@ internal sealed class ProfileClass
         }
 
         Exclusive[frames[0]] = Exclusive.GetValueOrDefault(frames[0]) + 1;
+        var site = Site(frames);
+
+        if (site != frames[0])
+        {
+            string key = $"{frames[0]} in {site}";
+            LibrarySites[key] = LibrarySites.GetValueOrDefault(key) + 1;
+        }
 
         foreach (var method in frames.Distinct(StringComparer.Ordinal))
         {
