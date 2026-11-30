@@ -137,12 +137,6 @@ internal static unsafe class MeshLaunch
         return $"; mesh draws launched by an amplification stage ({dxil.Length} bytes of DXIL)";
     }
 
-    /// <summary>Sets the compiled stage directly (tests).</summary>
-    public static void Use(byte[]? code)
-    {
-        Code = code;
-    }
-
     /// <summary>Whether <paramref name="dxil"/> is a mesh program that takes the stage's payload.</summary>
     public static bool Accepts(ReadOnlySpan<byte> dxil)
     {
