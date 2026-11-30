@@ -25,10 +25,13 @@ internal static class SnapshotFindings
     /// <summary>Where the lines go; the loader's log when null (tests read them).</summary>
     public static Action<string>? Sink { get; set; }
 
+    /// <summary>Findings are only counted, for the stability report: no line is logged (the check as it runs by default).</summary>
+    public static bool Quiet { get; set; }
+
     /// <summary>Whether a finding of <paramref name="copy"/> is still logged in full: its text is only made then.</summary>
     public static bool Detailed(SnapshotCopy copy)
     {
-        return Interlocked.Read(ref Logged[(int)copy]) < LoggedInFull;
+        return !Quiet && Interlocked.Read(ref Logged[(int)copy]) < LoggedInFull;
     }
 
     /// <summary>The total of <paramref name="copy"/> over every pipeline so far.</summary>
@@ -48,7 +51,7 @@ internal static class SnapshotFindings
     /// <summary>One finding in full, while <see cref="Detailed"/>.</summary>
     public static void Log(SnapshotCopy copy, SnapshotPlace place, int queue, string what)
     {
-        if (Interlocked.Increment(ref Logged[(int)copy]) <= LoggedInFull)
+        if (!Quiet && Interlocked.Increment(ref Logged[(int)copy]) <= LoggedInFull)
         {
             Write($"[self-check] present {place.Present} queue #{queue} list 0x{place.List:x} op {place.Operation} {QueueProgress.PipelineName(place.Pipeline)}: {Name(copy)}: {what}");
         }
@@ -59,7 +62,7 @@ internal static class SnapshotFindings
     {
         foreach (long old in Presents.Keys.Where(key => key < present - PresentsHeld).Order().ToList())
         {
-            if (Presents.TryRemove(old, out var counts))
+            if (Presents.TryRemove(old, out var counts) && !Quiet)
             {
                 Write($"[self-check] present {old}: {Describe(counts)}");
             }

@@ -55,7 +55,10 @@ internal sealed class FrameGate
 
         if (!moving)
         {
-            return Report(range, _metric.Consecutive(run, _options.Skip), _options.MaxHot, "compared frame to frame");
+            bool still = Report(range, _metric.Consecutive(run, _options.Skip), _options.MaxHot, "compared frame to frame");
+            bool steady = ReportOneFrame(range, _metric.OneFrame(run, _options.Skip));
+
+            return still && steady;
         }
 
         if (baseline is null)
@@ -73,6 +76,36 @@ internal sealed class FrameGate
         }
 
         return Report(range, _metric.Against(run, others[index], _options.Window), _options.MaxHotMoving, "compared with the baseline");
+    }
+
+    /// <summary>
+    /// The line of what showed for one frame only in a run; false when a block of a frame differs from both its
+    /// neighbours by more than the options allow.
+    /// </summary>
+    private bool ReportOneFrame(string range, IReadOnlyList<FramePair> frames)
+    {
+        if (frames.Count == 0)
+        {
+            return true;
+        }
+
+        if (_options.EachPair)
+        {
+            foreach (var frame in frames)
+            {
+                _output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  {frame.To} alone: {frame.Hot} hot blocks, worst {frame.Worst:F1} at x{frame.WorstX} y{frame.WorstY}"));
+            }
+        }
+
+        var worst = frames.MaxBy(frame => frame.Worst)!;
+        int over = frames.Count(frame => frame.Worst > _options.MaxOneFrame);
+        string verdict = over == 0 ? "PASS" : "FAIL";
+
+        _output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"{verdict} I10 one frame only: {range}: {frames.Count} frames against both neighbours, worst block {worst.Worst:F1} (present {worst.To} at x{worst.WorstX} y{worst.WorstY}; {_options.MaxOneFrame} allowed), {over} frames over"));
+
+        return over == 0;
     }
 
     /// <summary>One run's line (and its pairs); false when a pair has more than <paramref name="allowed"/> hot blocks.</summary>

@@ -174,7 +174,7 @@ internal sealed class CommandLineParser
                 return SetAudioCapture();
             case "--record-audio":
                 return SetRecordAudio();
-            case "--desktop-timers" or "--stability-gate":
+            case "--desktop-timers" or "--stability-gate" or "--no-snapshot-self-check":
                 return SetTimersOrGate(option);
             case "--bcpack-missing":
                 return SetBcPackMissing();
@@ -1219,11 +1219,12 @@ internal sealed class CommandLineParser
         return true;
     }
 
-    /// <summary><c>--desktop-timers</c> or <c>--stability-gate</c>.</summary>
+    /// <summary><c>--desktop-timers</c>, <c>--stability-gate</c> or <c>--no-snapshot-self-check</c>.</summary>
     private bool SetTimersOrGate(string option)
     {
         _options.DesktopTimers |= option == "--desktop-timers";
         _options.StabilityGate |= option == "--stability-gate";
+        _options.NoSnapshotSelfCheck |= option == "--no-snapshot-self-check";
 
         return true;
     }

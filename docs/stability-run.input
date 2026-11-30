@@ -1,0 +1,20 @@
+# Copyright (c) 2026 Five Star Recomp contributors.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# fivestar-loader --input-script of the stability regression run (docs/debugging.md#regression-run), for a save that
+# stands at the start of the prologue. With --script-capture-run 40 each capture line reads back 40 presents in a
+# row: one run in the opening cutscene (the diner shots, 75 s after the start screen), one at the Move around prompt,
+# where the scene is still. The screen blocks wait for screens learned from your own frames (--screens): start-screen
+# is the title's "press a button" screen, move-around the first frame that shows the Move around prompt.
+0 PadA hold 0.3 repeat 30 every 3
+1.5 Enter hold 0.3 repeat 30 every 3
+
+# The start screen: A starts the story. The cutscene run comes 75 s later.
+screen start-screen
+1 PadA hold 0.3 repeat 5 every 3
+75 capture
+
+# The Move around prompt, compared in its lower left region only (the scene behind it differs from boot to boot).
+screen move-around 10 region 2 15 14 17 timeout 240
+2 capture
+5 exit

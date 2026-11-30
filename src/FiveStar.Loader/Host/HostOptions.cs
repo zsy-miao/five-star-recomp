@@ -369,6 +369,9 @@ internal sealed record HostOptions
     /// <summary>Compare the loader's copies of title data with title memory for one work in N and the named pipelines (<c>--snapshot-self-check</c>); null when off.</summary>
     public (int Every, IReadOnlyList<string> Texts)? SnapshotSelfCheck { get; set; }
 
+    /// <summary>The self-check that <c>--stability-gate</c> otherwise runs on one work in 64 is off (<c>--no-snapshot-self-check</c>).</summary>
+    public bool NoSnapshotSelfCheck { get; set; }
+
     /// <summary>Scan the inputs of draws whose pipeline contains this text for NaN and Inf (<c>--d3d12-nan-scan</c>); null when off.</summary>
     public string? NanScan { get; set; }
 

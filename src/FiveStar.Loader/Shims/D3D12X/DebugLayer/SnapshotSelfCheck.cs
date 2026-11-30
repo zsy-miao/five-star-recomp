@@ -55,6 +55,9 @@ internal static unsafe class SnapshotSelfCheck
     [ThreadStatic]
     private static bool t_named;
 
+    /// <summary>One work in this many is checked when the command line does not say (<c>--snapshot-self-check</c>).</summary>
+    public const int DefaultEvery = 64;
+
     /// <summary>Whether the check is on.</summary>
     public static bool Enabled { get; private set; }
 
@@ -63,7 +66,7 @@ internal static unsafe class SnapshotSelfCheck
     {
         get
         {
-            if (!Enabled)
+            if (!Enabled || SnapshotFindings.Quiet)
             {
                 return string.Empty;
             }

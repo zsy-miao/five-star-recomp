@@ -11,4 +11,5 @@ namespace FiveStar.Loader.Diagnostics;
 /// <param name="Hard">Whether any count fails the gate.</param>
 /// <param name="Read">The count now; null while nothing counts it (its check is off, its device not made).</param>
 /// <param name="Detail">What the count is made of (the pipelines, the slots), or null.</param>
-internal sealed record StabilityRow(int Invariant, string Name, bool Hard, Func<long?> Read, Func<string?>? Detail);
+/// <param name="Information">A count that says how much happened, not that something went wrong: it is shown, never summed.</param>
+internal sealed record StabilityRow(int Invariant, string Name, bool Hard, Func<long?> Read, Func<string?>? Detail, bool Information);
