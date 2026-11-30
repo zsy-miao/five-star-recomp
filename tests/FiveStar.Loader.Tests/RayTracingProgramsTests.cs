@@ -33,15 +33,16 @@ public sealed class RayTracingProgramsTests : IDisposable
     }
 
     [Fact]
-    public void The_passes_that_light_untraced_reflection_rays_with_the_sky_stay_stand_ins()
+    public void The_pass_that_lights_the_glass_layers_fallback_rays_with_the_sky_stays_a_stand_in()
     {
-        // With the reflection trace held every binned ray counts as missed and the glass layer's fallback rays take the
-        // sky probe: bright sky tiles on window glass in a dark room. The volumetric, water and screen-probe forms run.
-        Assert.True(RayTracingPrograms.Skips(Program("sr_tracing~CS_RayMiss"), _folder, scanner: null));
+        // With the reflection trace held the glass layer's fallback rays take the sky probe: bright sky tiles on window
+        // glass in a dark room. The pass that lights missed rays runs (the glass is clean with the fallback alone
+        // held), as do the volumetric, water and screen-probe forms.
         Assert.True(RayTracingPrograms.Skips(Program("sr_tracing~CS_DeferredFallbacksAlpha_SkyProbe"), _folder, scanner: null));
 
         string[] run =
         [
+            "sr_tracing~CS_RayMiss",
             "sr_tracing~CS_RayMiss_Volumetrics",
             "sr_tracing~CS_DeferredFallbacksWater_SkyProbe",
             "sr_tracing~CS_ResolveScreenSpace",
