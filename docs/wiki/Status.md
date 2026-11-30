@@ -1,12 +1,12 @@
 # Status
 
-GTA VI does not run yet. Updated 30 November 2026.
+GTA VI starts and reaches its first moment of control; it is not playable yet (about four frames a second on an RTX 4090). Updated 30 November 2026.
 
 ## Where it is
 
 | Area | State | Open |
 |---|---|---|
-| Boot | logo, intro, first-run screens, story load and the opening scenes run | longer boots past the prologue |
+| Boot | logo, intro, first-run screens, story load and the opening scenes run; at the first prompt in the prison the character answers the left stick and the camera follows (gamepad, or keyboard and mouse: [input](https://github.com/ThatRecompDev/five-star-recomp/blob/main/docs/input.md)) | longer boots past the prologue |
 | Geometry, normals, depth | right | |
 | Surface colour | right for most surfaces; characters and clothing draw when the skinned passes run; every mesh and pixel pair links (17 pairs over the desktop output limits used to stay skipped) | the print on a shirt is garbled in some frames, vehicle bodies, some odd colours |
 | Lighting | sun with cascade shadows, sky and a stand-in ambient term reach the frame | ray-traced distant shadows, some ped shadow casters skipped at first use |

@@ -17,10 +17,11 @@ No game files, keys or extracted data are part of this repository. Every tool ru
 
 ## Status
 
-GTA VI does not run yet. Under the loader the game boots through its first-run screens and the story load into the
-opening scenes, with geometry, most surface colours and sun lighting on screen. Frames are still slow (several a
-second) and parts of the picture are wrong; the [wiki](https://github.com/ThatRecompDev/five-star-recomp/wiki/Status)
-has the current state and numbers.
+GTA VI starts but is not playable yet. Under the loader the game boots through its first-run screens and the story
+load, plays the opening scenes and reaches the first moment of control in the prison, where the character answers the
+gamepad or the keyboard and mouse. Geometry, most surface colours and sun lighting are on screen. It runs at about four
+frames a second on an RTX 4090 and parts of the picture are still wrong; the
+[wiki](https://github.com/ThatRecompDev/five-star-recomp/wiki/Status) has the current state and numbers.
 
 | Area | State |
 |---|---|
