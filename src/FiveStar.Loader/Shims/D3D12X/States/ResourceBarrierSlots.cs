@@ -23,6 +23,12 @@ internal static unsafe class ResourceBarrierSlots
     public const int ResourceBarrierSlot = 26;
     public const int CloseSlot = 9;
 
+    private static long _restoringCloses;
+    private static long _restored;
+
+    /// <summary>"N texture transitions back home at M list closes" for the sample line: what resolving states at submission would save.</summary>
+    public static string Summary => $"{Interlocked.Read(ref _restored)} texture transitions back home at {Interlocked.Read(ref _restoringCloses)} list closes";
+
     private static XboxDeviceFactory D3D12X => ShimContext.Runtime.D3D12X;
 
     public static void Bind(XboxObjects objects)
@@ -320,6 +326,8 @@ internal static unsafe class ResourceBarrierSlots
     [HotPath]
     private static void Restore(nint list, ListResourceStates states)
     {
+        long restored = 0;
+
         for (int i = 0; i < states.Count; i++)
         {
             var (resource, home, state) = states.At(i);
@@ -327,9 +335,12 @@ internal static unsafe class ResourceBarrierSlots
             if (state != home)
             {
                 BarrierWriter.Transition(list, resource, state, home);
+                restored++;
             }
         }
 
         states.Clear();
+        Interlocked.Increment(ref _restoringCloses);
+        Interlocked.Add(ref _restored, restored);
     }
 }
