@@ -12,7 +12,7 @@ namespace FiveStar.Loader.Shims.D3D12X.States;
 /// layout), stubs before (names from the D3D12.X layout other ports use; facts only: XCL makes them a global UAV
 /// barrier). The desktop has no cache flushes of its own: work recorded after one must see the writes before it, which
 /// a UAV barrier on no resource orders. In this game's boot lists slots 131 and 132 carry register writes (register
-/// offset, value, 0, mask; docs/d3d12x-shim.md), where the barrier only orders and is harmless.
+/// offset, value, 0, mask; docs/d3d12x-vtables.md), where the barrier only orders and is harmless.
 /// </summary>
 internal static unsafe class CacheFlushSlots
 {

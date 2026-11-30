@@ -17,7 +17,7 @@ namespace FiveStar.Loader.Shims.D3D12X.DebugLayer;
 /// takes the next of <see cref="Recordings"/> slots and keeps what it recorded, and each submission notes the queue
 /// fence value its recordings end at, so a list recorded again while its last submission still runs keeps both. When
 /// <see cref="QueueProgress"/> reports an execution the GPU has not finished, each of its recordings names the
-/// operation it stopped at (docs/d3d12x-shim.md#queue-progress). Unlike DRED it needs no debug layer, and it covers
+/// operation it stopped at (docs/d3d12x-diagnostics.md#queue-progress). Unlike DRED it needs no debug layer, and it covers
 /// the game's own command lists only.
 /// </summary>
 internal static unsafe class GpuBreadcrumbs

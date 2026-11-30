@@ -17,7 +17,7 @@ namespace FiveStar.Loader.Shims.D3D12X.Resources;
 /// its copy is done, so a texture retired and released right after its fill is not freed under the copy. Waiting on
 /// the CPU for each upload held the game's threads for a fifth of a frame (texture views created per frame, CPU-mapped
 /// textures refreshed per frame). A fill the desktop refuses (no memory for the upload buffer: it is system memory,
-/// which heaps over the game's sections share, docs/d3d12x-shim.md) or whose slot does not come free fails without an
+/// which heaps over the game's sections share, docs/d3d12x-binding.md) or whose slot does not come free fails without an
 /// exception: the uploader is called from the game's threads, and an exception there ended the process (0xE0434352).
 /// The failed slot is dropped, and the next fill on it makes a new one.
 /// <para>

@@ -9,7 +9,7 @@ namespace FiveStar.Loader.Shims.D3D12X.Present;
 
 /// <summary>
 /// The present and frame-pacing slots: queue slot 32 (PresentX) and device slots 78 to 80 (SetFrameIntervalX,
-/// ScheduleFrameEventX, WaitFrameEventX; names *inferred* from the arguments, docs/d3d12x-shim.md).
+/// ScheduleFrameEventX, WaitFrameEventX; names *inferred* from the arguments, docs/d3d12x-present.md).
 /// </summary>
 internal static unsafe class PresentSlots
 {

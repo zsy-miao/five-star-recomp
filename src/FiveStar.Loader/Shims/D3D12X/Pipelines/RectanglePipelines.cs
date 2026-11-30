@@ -10,7 +10,7 @@ using FiveStar.Shaders.Hardware;
 namespace FiveStar.Loader.Shims.D3D12X.Pipelines;
 
 /// <summary>
-/// The rectangle-list variant of each graphics pipeline (docs/d3d12x-shim.md, Rectangle lists): the same pipeline with
+/// The rectangle-list variant of each graphics pipeline (docs/d3d12x-vtables.md, Rectangle lists): the same pipeline with
 /// the geometry shader of its vertex program's output signature added, read from <c>rect-gs/</c> of the translate
 /// output (<c>fivestar shader rect-gs</c>; never compiled here). A variant is built off the game's threads, started by the first rectangle-list draw with
 /// its pipeline; 0 stands for a pipeline that has none (mesh or geometry stage, no shader file, creation failed).

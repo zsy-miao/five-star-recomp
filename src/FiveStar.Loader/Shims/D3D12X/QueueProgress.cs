@@ -12,7 +12,7 @@ using FiveStar.Loader.Shims.D3D12X.DebugLayer;
 namespace FiveStar.Loader.Shims.D3D12X;
 
 /// <summary>
-/// Names the GPU work that stops a queue (docs/d3d12x-shim.md#queue-progress). Every queue keeps its last
+/// Names the GPU work that stops a queue (docs/d3d12x-diagnostics.md#queue-progress). Every queue keeps its last
 /// <see cref="History"/> calls (executions with what their lists recorded, Signals and Waits on game fences); a watch
 /// thread reads each queue's shim fence (<see cref="ListSubmissions"/>) four times a second. A queue whose submitted
 /// work has not advanced for <see cref="StallSeconds"/> is logged once per stall with its calls since the last
