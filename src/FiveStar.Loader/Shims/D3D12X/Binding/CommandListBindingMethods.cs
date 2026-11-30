@@ -282,7 +282,7 @@ internal static unsafe class CommandListBindingMethods
         try
         {
             ShimContext.Runtime.D3D12X.GameMemory.TryFind(address, out _);
-            Memory.MemoryCensus.Gpu(address, 1, write: false);
+            Memory.MemoryCensus.Gpu(address, 1, write: false, ListActivity.Of(self)->Pipeline);
             TransientPoolWatch.Note(address, ListActivity.Of(self)->Pipeline, true);
             UserData.WriteAddress(CommandListBindings.Of(self), true, parameter, address);
         }
@@ -299,7 +299,7 @@ internal static unsafe class CommandListBindingMethods
         try
         {
             ShimContext.Runtime.D3D12X.GameMemory.TryFind(address, out _);
-            Memory.MemoryCensus.Gpu(address, 1, write: false);
+            Memory.MemoryCensus.Gpu(address, 1, write: false, ListActivity.Of(self)->Pipeline);
             TransientPoolWatch.Note(address, ListActivity.Of(self)->Pipeline, false);
             UserData.WriteAddress(CommandListBindings.Of(self), false, parameter, address);
         }
@@ -612,7 +612,7 @@ internal static unsafe class CommandListBindingMethods
             NoteIndirect(self, signature, maxCount, arguments, argumentOffset, stride, count != 0, dispatch);
 
             var indirect = new IndirectCall(signature, kind, stride, maxCount, ArgumentAddress(arguments, argumentOffset));
-            NoteReads(indirect.ArgumentsAt, (ulong)stride * maxCount, BufferCopies.GameAddress(count, countOffset));
+            NoteReads(indirect.ArgumentsAt, (ulong)stride * maxCount, BufferCopies.GameAddress(count, countOffset), ListActivity.Of(self)->Pipeline);
 
             if (dispatch && DispatchCaptures.Enabled)
             {
@@ -658,10 +658,10 @@ internal static unsafe class CommandListBindingMethods
 
     /// <summary>An ExecuteIndirect's reads of game memory: the memory census, and those from a GPU upload heap (<see cref="BarHeapMemory"/>).</summary>
     [HotPath]
-    private static void NoteReads(ulong arguments, ulong bytes, ulong count)
+    private static void NoteReads(ulong arguments, ulong bytes, ulong count, nint pipeline)
     {
-        Memory.MemoryCensus.Gpu(arguments, bytes, write: false);
-        Memory.MemoryCensus.Gpu(count, sizeof(uint), write: false);
+        Memory.MemoryCensus.Gpu(arguments, bytes, write: false, pipeline);
+        Memory.MemoryCensus.Gpu(count, sizeof(uint), write: false, pipeline);
         BarHeapMemory.IndirectRead(false, arguments, bytes);
         BarHeapMemory.IndirectRead(true, count, sizeof(uint));
     }

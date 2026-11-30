@@ -48,6 +48,9 @@ internal sealed unsafe class BarHeapMemory : IDisposable
 
     private const int MebibyteShift = 20;
 
+    /// <summary>Local video memory left to everything else when a heap moves there.</summary>
+    private const ulong LocalHeadroom = 1UL << 30;
+
     /// <summary>PAGE_READWRITE | PAGE_WRITECOMBINE, as the game commits this memory.</summary>
     private const uint WriteCombinedReadWrite = 0x404;
 
@@ -96,6 +99,15 @@ internal sealed unsafe class BarHeapMemory : IDisposable
 
     /// <summary>Bytes of game memory in GPU upload heaps.</summary>
     public long Bytes => Interlocked.Read(ref _bytes);
+
+    /// <summary>Whether a heap of so many bytes fits the GPU's local memory; null for the budget's answer. Replaced in tests.</summary>
+    public Func<ulong, bool>? Room { get; set; }
+
+    /// <summary>Where a heap of so many bytes is to be mapped; null for a free 4 GiB line. Replaced in tests.</summary>
+    public Func<ulong, nint>? Place { get; set; }
+
+    /// <summary>Whether the device makes GPU upload heaps (D3D12 options 16). Replaced in tests.</summary>
+    public Func<nint, bool> Supports { get; set; } = GpuUploadHeaps.Supported;
 
     /// <summary>Makes this the active one when the option is on.</summary>
     public void Activate()
@@ -362,14 +374,7 @@ internal sealed unsafe class BarHeapMemory : IDisposable
     /// </summary>
     public nint Allocate(nuint size)
     {
-        nint device = 0;
-
-        if (size >= MinimumBytes)
-        {
-            device = _device();
-        }
-
-        if (device == 0 || !GpuUploadHeaps.Supported(device))
+        if (size < MinimumBytes)
         {
             return 0;
         }
@@ -383,14 +388,23 @@ internal sealed unsafe class BarHeapMemory : IDisposable
             bytes = Math.Max(MinimumBytes, MostBytes & ~(Alignment - 1));
         }
 
+        nint device = Usable(bytes);
+
+        if (device == 0)
+        {
+            return 0;
+        }
+
         var watch = System.Diagnostics.Stopwatch.StartNew();
 
         lock (_gate)
         {
-            nint target = Target(whole);
+            nint target = (Place ?? Target)(whole);
 
             if (target == 0)
             {
+                _log.Warn($"[d3d12_xs] video-memory heap of {bytes >> MebibyteShift} MiB: no free 4 GiB line to place it on: system memory instead");
+
                 return 0;
             }
 
@@ -415,6 +429,54 @@ internal sealed unsafe class BarHeapMemory : IDisposable
 
             return target;
         }
+    }
+
+    /// <summary>
+    /// The device for a heap of <paramref name="bytes"/>; 0, with a log line saying why the memory stays system memory,
+    /// when there is no device, it has no GPU upload heaps (D3D12 options 16: no resizable BAR, or an older driver or
+    /// Windows) or its local budget lacks the bytes and <see cref="LocalHeadroom"/>.
+    /// </summary>
+    private nint Usable(ulong bytes)
+    {
+        nint device = _device();
+
+        if (device == 0)
+        {
+            _log.Warn($"[d3d12_xs] video-memory heap of {bytes >> MebibyteShift} MiB: no device: system memory instead");
+
+            return 0;
+        }
+
+        if (!Supports(device))
+        {
+            _log.Warn($"[d3d12_xs] video-memory heap of {bytes >> MebibyteShift} MiB: the device has no GPU upload heaps (no resizable BAR, or an older driver or Windows): system memory instead");
+
+            return 0;
+        }
+
+        if (!(Room ?? (b => LocalRoom(device, b)))(bytes))
+        {
+            _log.Warn($"[d3d12_xs] video-memory heap of {bytes >> MebibyteShift} MiB: it does not fit the GPU's local budget with 1 GiB to spare: system memory instead");
+
+            return 0;
+        }
+
+        return device;
+    }
+
+    /// <summary>Whether the GPU's local budget has <paramref name="bytes"/> and <see cref="LocalHeadroom"/> left; true when it cannot be read.</summary>
+    private bool LocalRoom(nint device, ulong bytes)
+    {
+        using var budget = GpuMemoryBudget.Open(device, _log);
+
+        if (budget is null || !budget.TryReadLocal(out ulong total, out ulong usage))
+        {
+            return true;
+        }
+
+        _log.Detail($"  [d3d12_xs] video-memory heap of {bytes >> MebibyteShift} MiB: {usage >> MebibyteShift} of {total >> MebibyteShift} MiB of the GPU's local budget used");
+
+        return usage + bytes + LocalHeadroom <= total;
     }
 
     /// <summary>With <see cref="MostBytes"/>: the allocation's bytes past the heap, committed right after it as before; true when there are none.</summary>

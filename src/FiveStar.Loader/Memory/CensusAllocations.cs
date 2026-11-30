@@ -13,6 +13,7 @@ internal sealed class CensusAllocations
 {
     private readonly object _gate = new();
     private readonly List<CensusAllocation> _all = [];
+    private int _count;
 
     /// <summary>Notes a range the game reserved or committed.</summary>
     public void Add(ulong start, ulong size, string kind, uint allocationType, ulong xmemFlags, uint protect)
@@ -25,8 +26,12 @@ internal sealed class CensusAllocations
         lock (_gate)
         {
             _all.Add(new CensusAllocation(_all.Count, start, size, kind, allocationType, xmemFlags, protect));
+            Volatile.Write(ref _count, _all.Count);
         }
     }
+
+    /// <summary>How many ranges there are; read without the lock.</summary>
+    public int Count => Volatile.Read(ref _count);
 
     /// <summary>The ranges so far.</summary>
     public List<CensusAllocation> Snapshot()
