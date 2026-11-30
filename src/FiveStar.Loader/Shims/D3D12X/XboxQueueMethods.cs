@@ -87,6 +87,7 @@ internal static unsafe class XboxQueueMethods
         }
 
         long start = FrameLog.Start();
+        long timeline = DebugLayer.FrameTimeline.Begin();
         var d3d12 = ShimContext.Runtime.D3D12X;
         var objects = d3d12.Objects;
         Present.GpuKeepAwake.Sent(objects.DesktopDevice);
@@ -94,6 +95,7 @@ internal static unsafe class XboxQueueMethods
         d3d12.Textures.RefreshWatched(objects.DesktopDevice, d3d12.Presenter.Presents);
         d3d12.Textures.RefreshWritten(objects.DesktopDevice);
         FrameLog.AddRefresh(start);
+        DebugLayer.FrameTimeline.Span(timeline, "texture refresh");
 
         d3d12.Residency?.Poll(objects.DesktopDevice, d3d12.Bindings.Window.WindowFlags, d3d12.Presenter.Presents);
         d3d12.PlacedResources.Addresses.Advance(d3d12.Presenter.Presents);
@@ -103,7 +105,9 @@ internal static unsafe class XboxQueueMethods
 
         if (XboxDescriptorHeaps.WholeHeap)
         {
+            long mirror = DebugLayer.FrameTimeline.Begin();
             d3d12.DescriptorHeaps.MirrorNext();
+            DebugLayer.FrameTimeline.Span(mirror, "heap mirroring");
         }
 
         nint inner = self->Inner;
@@ -119,6 +123,7 @@ internal static unsafe class XboxQueueMethods
         }
 
         FrameLog.AddSubmit(start);
+        DebugLayer.FrameTimeline.Span(timeline, "ExecuteCommandLists", count);
     }
 
     /// <summary>
@@ -184,7 +189,9 @@ internal static unsafe class XboxQueueMethods
 
                     if (Binding.SubmissionMirror.Enabled)
                     {
+                        long mirror = DebugLayer.FrameTimeline.Begin();
                         Binding.SubmissionMirror.Submitted(list, epoch);
+                        DebugLayer.FrameTimeline.Span(mirror, "table mirroring at submission");
                     }
 
                     OpenRecordings.Submitted(list);
@@ -301,6 +308,7 @@ internal static unsafe class XboxQueueMethods
 
             IndirectGather.Before(queue, list, s);
             nint segment = segments->Segment(s, last);
+            DebugLayer.FrameTimeline.QueueEvent(queue->Number, "segment", s);
             execute(inner, 1, &segment);
             MemoryWaits.SegmentRan(queue, list, s);
         }

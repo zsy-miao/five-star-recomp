@@ -238,7 +238,9 @@ internal sealed unsafe class Presenter : IDisposable
 
         if (Screens is not null && Screens.Due && source.Copyable)
         {
+            long sample = DebugLayer.FrameTimeline.Begin();
             SampleScreen(source);
+            DebugLayer.FrameTimeline.Span(sample, "screen sample (waits for the GPU)");
         }
     }
 
