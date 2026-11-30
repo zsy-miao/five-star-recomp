@@ -34,6 +34,12 @@ The profile listener then binds the pad (0x143db1140) and the per-pad update (0x
 (type 2) that fills the active-player record (0x1498489c8). With no user yet at boot, the callback parks the pad, so
 pairing needs that per-frame update and a press.
 
+**Account selection.** A run can stop at the title's account selection (`Y  Player  A`) while a script only presses A:
+reported twice on a tester's machine, where a Y press about 25 s in let it go on. Here an empty save folder with
+[first-run.input](first-run.input) (A only) reaches the story load on the same build, as earlier builds did, and no
+input code changed in between, so a script that may meet the screen adds a `PadY` press (for example `25 PadY hold
+0.3`); Y picks the offline user `Player`.
+
 QueryInterface answers IUnknown and the object's own interface id; any other id gets E_NOINTERFACE, logged once.
 
 | Device | Source | Kind |
