@@ -55,7 +55,9 @@ internal static unsafe class QuadSampleMasks
                 return string.Empty;
             }
 
-            var top = Counts.OrderByDescending(pair => pair.Value).Take(Listed)
+            // ToArray is the dictionary's own snapshot; ordering it directly copies it between two looks at its count,
+            // which throws when a recording thread adds a pair in between.
+            var top = Counts.ToArray().OrderByDescending(pair => pair.Value).Take(Listed)
                 .Select(pair => string.Create(CultureInfo.InvariantCulture, $"{QueueProgress.PipelineName(pair.Key.Pipeline)} 0x{pair.Key.Mask:x16} x{pair.Value}"));
 
             return string.Create(CultureInfo.InvariantCulture, $"; quad sample masks: {MaskedDraws} draws under {Masks} masks other than all ones ({Counts.Count} pipeline and mask pairs), {LeftOut} of them left out as the lesser half of a cross-fade: {string.Join(", ", top)}");
