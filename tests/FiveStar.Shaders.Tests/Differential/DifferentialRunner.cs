@@ -9,6 +9,7 @@ using FiveStar.Shaders.Dxil;
 using FiveStar.Shaders.Tests.Toolchain;
 using FiveStar.Shaders.Tests.Warp;
 using FiveStar.Shaders.Translation;
+using FiveStar.Shaders.Translation.Stages;
 using FiveStar.Shaders.Translation.Waves;
 
 namespace FiveStar.Shaders.Tests.Differential;
@@ -40,6 +41,13 @@ public sealed class DifferentialRunner
     // The structured form compiles quickly on WARP; the DXIL backend comparison takes larger programs.
     private const int MaxBackendSource = 400_000;
 
+    /// <summary>The detail of a program whose native form exchanges nothing.</summary>
+    public const string NoExchangesNote = "no wave exchanges";
+
+    private const string ExchangesComment = "// wave exchanges: ";
+
+    private static readonly TranslationOptions Structured = new(StructuredControlFlow: true, PinWaveSize: false, EmulateWaveSize: true);
+
     private static readonly TranslationOptions Dispatch = new(StructuredControlFlow: false, PinWaveSize: false, EmulateWaveSize: true);
 
     private readonly WarpFixture _fixture;
@@ -47,6 +55,12 @@ public sealed class DifferentialRunner
     private readonly string _folder;
     private readonly bool _backend;
     private readonly Lock _gpu = new();
+
+    /// <summary>Input sets per program.</summary>
+    public int InputSets { get; init; } = Seeds;
+
+    /// <summary>Loop iterations one invocation may run before the run counts for nothing (<see cref="LoopBudget"/>).</summary>
+    public int LoopSteps { get; init; } = LoopBudget.Steps;
 
     // The program whose run WARP did not finish; WARP cannot cancel it, so nothing else runs after it.
     private string? _stalled;
@@ -145,6 +159,94 @@ public sealed class DifferentialRunner
         catch (UnsupportedProgramException exception)
         {
             return new DifferentialOutcome(name, "ms", DifferentialVerdict.Skipped, Cut("unsupported: " + exception.Message));
+        }
+    }
+
+    /// <summary>
+    /// A mesh program whose native form exchanges wave results (Waves.AnyLaneExchange, Waves.EnteredSkips) against its
+    /// superstep form (console results), both through the compute fallback. On a mismatch the detail also says whether
+    /// the form with every skip exchanged and the form without shared cases agree with the superstep form.
+    /// </summary>
+    public DifferentialOutcome RunExchanges(string path, int maxSource)
+    {
+        var name = Path.GetFileNameWithoutExtension(path);
+        var program = new ProgramLoader(new RdnaDecoder()).Load(path, null).Program;
+
+        if (program is null || program.Stage != ShaderStage.Mesh)
+        {
+            return new DifferentialOutcome(name, "ms", DifferentialVerdict.Skipped, "not a mesh program");
+        }
+
+        try
+        {
+            var native = Native(program, enter: true, share: true);
+
+            if (!native.Contains(ExchangesComment, StringComparison.Ordinal))
+            {
+                return new DifferentialOutcome(name, "ms", DifferentialVerdict.Skipped, NoExchangesNote);
+            }
+
+            var superstep = HlslTranslator.SuperstepVariant(program, Structured);
+
+            if (Math.Max(native.Length, superstep.Length) > maxSource)
+            {
+                return new DifferentialOutcome(name, "ms", DifferentialVerdict.Skipped, $"large: {native.Length} and {superstep.Length} characters");
+            }
+
+            var reference = Prepare(name + ".superstep", ShaderStage.Mesh, superstep, string.Empty);
+            var outcome = Against(name, reference, name + ".native", native);
+
+            if (outcome.Verdict != DifferentialVerdict.Mismatch)
+            {
+                return outcome;
+            }
+
+            var exchanged = Against(name, reference, name + ".noenter", Native(program, enter: false, share: true));
+            var copied = Against(name, reference, name + ".noshare", Native(program, enter: true, share: false));
+
+            return outcome with { Detail = Cut($"{outcome.Detail} | skips exchanged: {exchanged.Verdict} | cases copied: {copied.Verdict}") };
+        }
+        catch (UnsupportedProgramException exception)
+        {
+            return new DifferentialOutcome(name, "ms", DifferentialVerdict.Skipped, Cut("unsupported: " + exception.Message));
+        }
+    }
+
+    /// <summary>The structured native form, with entered skips and shared cases or without.</summary>
+    private static string Native(ShaderProgram program, bool enter, bool share)
+    {
+        EnteredSkips.Disabled = !enter;
+        StructuredBodyWriter.SharedDisabled = !share;
+
+        try
+        {
+            return HlslTranslator.Translate(program, Structured).Hlsl;
+        }
+        finally
+        {
+            EnteredSkips.Disabled = false;
+            StructuredBodyWriter.SharedDisabled = false;
+        }
+    }
+
+    /// <summary>The superstep form <paramref name="reference"/> and <paramref name="hlsl"/> run with the same inputs.</summary>
+    private DifferentialOutcome Against(string name, PreparedForm reference, string form, string hlsl)
+    {
+        var other = Prepare(form, ShaderStage.Mesh, hlsl, string.Empty);
+
+        if (reference.Error is not null || other.Error is not null)
+        {
+            return CompileOutcome(name, "ms", reference.Error, other.Error);
+        }
+
+        lock (_gpu)
+        {
+            if (_stalled is not null)
+            {
+                return new DifferentialOutcome(name, "ms", DifferentialVerdict.Skipped, $"{NotRunNote} {_stalled}");
+            }
+
+            return Execute(name, "ms", reference, other, StableSeed(name));
         }
     }
 
@@ -317,7 +419,7 @@ public sealed class DifferentialRunner
     /// <summary>The structured compute form through dxc (a group barrier is fine outside the dispatch switch).</summary>
     private PreparedForm PrepareStructured(string name, string hlsl)
     {
-        var source = LoopBudget.Insert(HeapSlots.Rewrite(hlsl));
+        var source = LoopBudget.Insert(HeapSlots.Rewrite(hlsl), LoopSteps);
 
         try
         {
@@ -353,7 +455,7 @@ public sealed class DifferentialRunner
         var clock = Stopwatch.StartNew();
         var (written, exhausted) = (0, 0);
 
-        for (var index = 0; index < Seeds; index++)
+        for (var index = 0; index < InputSets; index++)
         {
             var outcome = ExecuteSeed(name, stage, dispatch, structured, seed + (index * SeedStep));
 
@@ -374,12 +476,12 @@ public sealed class DifferentialRunner
 
         var timing = string.Create(CultureInfo.InvariantCulture, $"WARP {clock.ElapsedMilliseconds} ms");
 
-        if (exhausted == Seeds)
+        if (exhausted == InputSets)
         {
             return new DifferentialOutcome(name, stage, DifferentialVerdict.Skipped, $"{LoopBudgetNote}; {timing}");
         }
 
-        var detail = string.Create(CultureInfo.InvariantCulture, $"{written} words written, {Seeds - exhausted} input sets; {timing}");
+        var detail = string.Create(CultureInfo.InvariantCulture, $"{written} words written, {InputSets - exhausted} input sets; {timing}");
 
         return new DifferentialOutcome(name, stage, DifferentialVerdict.Agree, detail);
     }
@@ -480,7 +582,7 @@ public sealed class DifferentialRunner
     // barriers: a compute program's group barriers are its superstep rounds, kept (WARP compiles that form).
     private PreparedForm Prepare(string name, ShaderStage stage, string hlsl, string feeder, bool barriers = false)
     {
-        var rewritten = LoopBudget.Insert(HeapSlots.Rewrite(hlsl));
+        var rewritten = LoopBudget.Insert(HeapSlots.Rewrite(hlsl), LoopSteps);
         var failed = new PreparedForm(name, stage, string.Empty, string.Empty, [], null, 0, 0, null);
 
         try

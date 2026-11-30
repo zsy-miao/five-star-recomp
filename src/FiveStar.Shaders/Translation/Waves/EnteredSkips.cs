@@ -14,13 +14,29 @@ namespace FiveStar.Shaders.Translation.Waves;
 /// without a group barrier, and the window analysis then checks that program. Kept only where, with no lane active, the
 /// path has no effect and writes nothing (scalars too) read after its join, the exchanges on it being met by every
 /// window (<see cref="SkipRegion.ExchangesRun"/>), the path the skip takes changes nothing either, both before
-/// GS_ALLOC_REQ, and the path does not lead back to the skip (a loop's exit test).
+/// GS_ALLOC_REQ, the path does not lead back to the skip (a loop's exit test) and holds no loop: with no lane of the
+/// console wave active a loop whose exit reads lane values never ends, and the group reached its round bound without
+/// GS_ALLOC_REQ (MS_VS_Transform_e74ae427 sgd1_0030535f drew nothing).
 /// </summary>
 internal static class EnteredSkips
 {
+    private static readonly AsyncLocal<bool> Off = new();
+
+    /// <summary>Whether translations on this flow exchange every skip (the differential tests' other side).</summary>
+    internal static bool Disabled
+    {
+        get => Off.Value;
+        set => Off.Value = value;
+    }
+
     /// <summary>The sites among <paramref name="sites"/> that are skips on EXEC (s_cbranch_execz, s_cbranch_execnz).</summary>
     public static HashSet<long> Candidates(IEnumerable<long> sites, IReadOnlyList<Instruction> instructions)
     {
+        if (Disabled)
+        {
+            return [];
+        }
+
         var skips = instructions.Where(IsSkip).Select(instruction => (long)instruction.Address).ToHashSet();
 
         return [.. sites.Where(skips.Contains)];
@@ -89,7 +105,7 @@ internal static class EnteredSkips
             (some, none) = (none, some);
         }
 
-        if (Returns(graph, some, block.Address, join.Value))
+        if (graph.Returns(some, block.Address, join.Value) || graph.Loops(some, join.Value))
         {
             return false;
         }
@@ -122,34 +138,5 @@ internal static class EnteredSkips
         }
 
         return restored;
-    }
-
-    /// <summary>
-    /// Whether the path from <paramref name="start"/> comes back to <paramref name="branch"/> before <paramref name="join"/>:
-    /// entered, a loop's exit test would never leave the loop.
-    /// </summary>
-    private static bool Returns(WindowGraph graph, int start, int branch, int join)
-    {
-        var seen = new HashSet<int>();
-        var pending = new Stack<int>([start]);
-
-        while (pending.Count > 0)
-        {
-            var address = pending.Pop();
-
-            if (address == branch)
-            {
-                return true;
-            }
-
-            if (address == join || !seen.Add(address))
-            {
-                continue;
-            }
-
-            graph.Find(address)?.Successors.ToList().ForEach(pending.Push);
-        }
-
-        return false;
     }
 }

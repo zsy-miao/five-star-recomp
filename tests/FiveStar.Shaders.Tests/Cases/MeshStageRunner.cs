@@ -124,6 +124,12 @@ public sealed partial class MeshStageRunner
     /// </summary>
     public const string ExchangedSkip = "ms_ngg_exchanged_skip";
 
+    /// <summary>
+    /// <see cref="EnteredSkip"/> with a loop on the skipped path that runs until a lane of EXEC is below its count: with no
+    /// lane active it would never end, so the skip is not entered.
+    /// </summary>
+    public const string LoopSkip = "ms_ngg_loop_skip";
+
     private const uint EnteredSkipLanes = 6;
 
     private const string EnteredSkipCounts = """
@@ -294,7 +300,7 @@ public sealed partial class MeshStageRunner
             lanes = AnyLaneTarget;
         }
 
-        if (variant is EnteredSkip or ExchangedSkip)
+        if (variant is EnteredSkip or ExchangedSkip or LoopSkip)
         {
             lanes = EnteredSkipLanes;
         }
@@ -303,7 +309,7 @@ public sealed partial class MeshStageRunner
         var image = Reference();
 
         if (variant is Native or Windows or Supersteps or SuperstepCarry or FirstLane or FirstLaneSplit or Payload or UniformFirstLane or UserSgprJoin or AnyLane
-            or EnteredSkip or EnteredSkipEmpty or ExchangedSkip)
+            or EnteredSkip or EnteredSkipEmpty or ExchangedSkip or LoopSkip)
         {
             var result = _fixture.Runner.Mesh(new MeshJob(_fixture.Workbench.Compile(variant, mesh, "ms", direct), pixel, framebuffer, bindings, 1));
 
@@ -474,7 +480,7 @@ public sealed partial class MeshStageRunner
             return Program.Replace(RoundTrip, string.Empty, StringComparison.Ordinal).Replace("s_mov_b32 m0, s8", AnyLaneCounts, StringComparison.Ordinal);
         }
 
-        if (variant is EnteredSkip or EnteredSkipEmpty or ExchangedSkip)
+        if (variant is EnteredSkip or EnteredSkipEmpty or ExchangedSkip or LoopSkip)
         {
             var counts = EnteredSkipCounts;
 
@@ -484,6 +490,11 @@ public sealed partial class MeshStageRunner
                 counts = counts.Replace("s_sub_u32 s12, s11, 3", "s_sub_u32 s12, s11, 3\ns_lshr_b32 s13, s10, 31", StringComparison.Ordinal)
                     .Replace("s_cbranch_execz .Lskip", "s_cbranch_execz .Lskip\ns_lshr_b32 s13, s10, 31", StringComparison.Ordinal)
                     .Replace("s_mov_b32 m0, s8", "s_or_b32 s8, s8, s13\ns_mov_b32 m0, s8", StringComparison.Ordinal);
+            }
+
+            if (variant == LoopSkip)
+            {
+                counts = counts.Replace("s_cbranch_execz .Lskip", "s_cbranch_execz .Lskip\ns_mov_b32 s14, 0\n.Lloop:\ns_add_u32 s14, s14, 1\nv_cmp_gt_u32_e32 vcc, s14, v40\ns_cbranch_vccz .Lloop", StringComparison.Ordinal);
             }
 
             return Program.Replace(RoundTrip, string.Empty, StringComparison.Ordinal).Replace("s_mov_b32 m0, s8", counts, StringComparison.Ordinal)

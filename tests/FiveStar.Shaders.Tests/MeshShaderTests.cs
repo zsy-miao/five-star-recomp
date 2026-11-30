@@ -119,6 +119,19 @@ public sealed class MeshShaderTests : IClassFixture<WarpFixture>
         Assert.True(mismatches.Count == 0, $"{mismatches.Count} mismatches:\n{string.Join("\n", mismatches.Take(16))}");
     }
 
+    [WarpFact]
+    public void A_skip_around_a_loop_on_its_lanes_is_not_entered()
+    {
+        var runner = new MeshStageRunner(_fixture);
+        var hlsl = runner.Translate(MeshStageRunner.LoopSkip);
+
+        Assert.DoesNotContain("skips entered", hlsl.Split('\n')[1], StringComparison.Ordinal);
+
+        var mismatches = runner.Run(MeshStageRunner.LoopSkip);
+
+        Assert.True(mismatches.Count == 0, $"{mismatches.Count} mismatches:\n{string.Join("\n", mismatches.Take(16))}");
+    }
+
     [WarpTheory]
     [InlineData(false)]
     [InlineData(true)]

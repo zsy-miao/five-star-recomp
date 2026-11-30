@@ -22,6 +22,12 @@ public static class LoopBudget
 
     public static string Insert(string hlsl)
     {
+        return Insert(hlsl, Steps);
+    }
+
+    /// <summary>The program with a budget of <paramref name="steps"/> iterations.</summary>
+    public static string Insert(string hlsl, int steps)
+    {
         var include = hlsl.IndexOf(Include, StringComparison.Ordinal);
 
         if (include < 0)
@@ -31,7 +37,7 @@ public static class LoopBudget
 
         var function = string.Create(
             CultureInfo.InvariantCulture,
-            $"\nstatic uint g_diff_steps = 0;\nbool diff_budget() {{\n  if (++g_diff_steps < {Steps}u) return false;\n"
+            $"\nstatic uint g_diff_steps = 0;\nbool diff_budget() {{\n  if (++g_diff_steps < {steps}u) return false;\n"
             + $"  RWByteAddressBuffer f = ResourceDescriptorHeap[{FlagSlot}];\n  f.Store(0, 1u);\n  return true;\n}}\n");
         var text = hlsl.Insert(include + Include.Length, function);
 

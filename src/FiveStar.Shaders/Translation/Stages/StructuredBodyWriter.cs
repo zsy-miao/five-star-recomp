@@ -27,7 +27,16 @@ internal sealed class StructuredBodyWriter
     /// <summary>The steps of one round from a case to a case its region shares (<see cref="Shared"/>).</summary>
     private const string Hops = "pc_hops";
 
+    private static readonly AsyncLocal<bool> Unshared = new();
+
     private readonly TranslationState _state;
+
+    /// <summary>Whether translations on this flow copy shared regions into every case (the differential tests' other side).</summary>
+    internal static bool SharedDisabled
+    {
+        get => Unshared.Value;
+        set => Unshared.Value = value;
+    }
 
     public StructuredBodyWriter(TranslationState state)
     {
@@ -64,7 +73,7 @@ internal sealed class StructuredBodyWriter
         var lines = new List<string> { "  if (pc < PC_YIELD) {", "  [loop] while (pc < PC_YIELD) {", "    switch (pc) {" };
         Func<string, bool> keep = dropOutputs ? line => !MeshDeclarations.WritesOutput(line) : _ => true;
 
-        if (_state.AnyLaneExchanges.Count > 0)
+        if (_state.AnyLaneExchanges.Count > 0 && !SharedDisabled)
         {
             graph = Shared(graph);
         }
