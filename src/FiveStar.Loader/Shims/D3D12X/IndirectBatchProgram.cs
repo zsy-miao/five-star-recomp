@@ -134,11 +134,12 @@ internal static unsafe class IndirectBatchProgram
                 if (!Charge(groups.x * groups.y * groups.z * 64u)) { Refuse(0u, tag, groups.x * groups.y * groups.z); groups = uint3(0u, 0u, 0u); }
                 clamped.Store3(at, groups);
             } else {
-                uint3 groups = asked;
-                if (groups.x > MaxGroupsPerDimension) { Refuse(1u, tag, groups.x); groups = uint3(0u, 0u, 0u); }
-                groups = uint3(groups.x, min(groups.y, 1u), min(groups.z, 1u));
-                if (!Charge(groups.x * groups.y * groups.z * 128u)) { Refuse(0u, tag, groups.x); groups = uint3(0u, 0u, 0u); }
-                clamped.Store3(at, groups);
+                // The console's mesh dispatch reads the first count only; the title leaves the other two as its memory held
+                // them, 0 as well. x groups run as (x, 1, 1).
+                uint groups = asked.x;
+                if (groups > MaxGroupsPerDimension) { Refuse(1u, tag, groups); groups = 0u; }
+                if (!Charge(groups * 128u)) { Refuse(0u, tag, groups); groups = 0u; }
+                clamped.Store3(at, uint3(groups, 1u, 1u));
             }
         }
         """;

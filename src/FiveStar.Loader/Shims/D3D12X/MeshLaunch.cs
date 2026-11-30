@@ -91,9 +91,10 @@ internal static unsafe class MeshLaunch
         void main() {
             uint3 groups = record.Load3(0);
             if (mode == ChargedRecord) {
-                if (groups.x > MaxGroupsPerDimension) groups = uint3(0u, 0u, 0u);
-                groups = uint3(groups.x, min(groups.y, 1u), min(groups.z, 1u));
-                if (!Charge(groups.x * groups.y * groups.z * GroupWork)) groups = uint3(0u, 0u, 0u);
+                // The console reads a mesh record's first count only: x groups run as (x, 1, 1).
+                if (groups.x > MaxGroupsPerDimension) groups.x = 0u;
+                if (!Charge(groups.x * GroupWork)) groups.x = 0u;
+                groups = uint3(groups.x, 1u, 1u);
             }
             launchPayload.unused = 0u;
             DispatchMesh(groups.x, groups.y, groups.z, launchPayload);

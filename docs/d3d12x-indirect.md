@@ -43,7 +43,7 @@ and pipeline are set again afterwards.
 |---|---|
 | Draw | 2^24 vertices, 2^26 vertex instances |
 | Dispatch | 65,535 groups a dimension, 2^20 a dispatch (more runs nothing) |
-| Mesh | one-dimensional; a first dimension over 65,535 runs empty (an unfilled record) |
+| Mesh | the console's mesh dispatch is one-dimensional: it reads a record's first count only, and the title leaves the other two as its memory held them (0 as well: (1593, 0, 0) is a filled record). x groups run as (x, 1, 1); a first count over 65,535 runs empty (an unfilled record). Until 30 Nov the other two ran as min(y, 1) and min(z, 1), so a record with a 0 there ran no group at all |
 | Records past a count buffer's count | copied unclamped, never run |
 | Work budget per recording | 2^27 work items (a vertex instance 1, a compute group 64, a mesh group 128), after victory-gta6: a record that does not fit runs empty and charges nothing; a counter in the scratch, charged by compare-exchange |
 
