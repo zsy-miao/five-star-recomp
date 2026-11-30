@@ -21,7 +21,7 @@ namespace FiveStar.Loader.Shims.D3D12X;
 /// </summary>
 internal sealed unsafe class BarHeapProbe : IDisposable
 {
-    /// <summary>The size of the record the game's first copy into the heap writes (w813, w489).</summary>
+    /// <summary>The size of the record the game's first copy into the heap writes.</summary>
     private const int RecordBytes = 0x44;
 
     /// <summary>Where the probes write, from the heap's end: the record's place in its page, and a dword after it.</summary>
