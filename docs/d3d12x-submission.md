@@ -45,7 +45,11 @@ The console runs a list again while its previous submission still executes; the 
 
 List slots 71 and 72 (`BottomOfPipeWrites`): a desktop WriteBufferImmediate in MARKER_OUT mode (after the list's
 earlier work) at the desktop address of the game address. 71 writes a dword, 72 a qword; flags 1 or 2 write a
-timestamp from the CPU clock at recording, in the console's 100 MHz units. The game writes a per-frame array of 18
+timestamp: a desktop timestamp query the list ends and resolves into a readback buffer, put on the console's 100 MHz
+clock through the queue's calibration (on one line with QueryPerformanceCounter, which the game mixes it with in its
+frame statistics, 0x140a1c290) and written to the cell from the CPU once the queue's fence passes (`GpuTimestamps`).
+`--cpu-timestamps` keeps the CPU clock at recording, which told the game the work was done before it ran; a copy list,
+which takes no timestamp query, still gets it. The game writes a per-frame array of 18
 dwords (0x144ed46a3) and query results (0x142482b31). None feeds the transient pool's retire tokens, which complete
 through the queue fences (0x144dad000, 0x142474880). Counted: written, skipped for an unknown address, CPU-clock
 timestamps.
@@ -103,6 +107,7 @@ The sample line's `memory waits:` part and `MemoryWaitTable` (by pipeline, queue
 |---|---|
 | `--release-waits` | the old behaviour: waits released unmet by time and place (250 ms past a present, by the throttle, before a CPU block, for the present recorder). With it: `--keep-all-waits`, `--keep-waits <reason,...>` (those release paths keep their waits: Present, PresentHold, Throttle, CpuBlock, PresentBlock), `--keep-waits-at-present` (a present holds pending waits) |
 | `--present-wait-idle <ms>` | no submission for this long counts as a blocked CPU (default 250): the cycle check above, and with `--release-waits` the release of waits held past a present |
+| `--cpu-timestamps` | list slot 72 timestamps from the CPU clock at recording, as before the GPU timestamp queries |
 | `--watch-all-waits` | watch every unmet wait in memory; no ordering by the writer's fence |
 | `--no-split-at-waits` | hold no wait recorded after work instead of splitting |
 | `--serialize-queues` | a test: every submission first waits on the GPU for every other queue's work; a fault that goes away is a cross-queue ordering fault. A wait whose writer the waiting queue submits later holds until its 5 s timeout |

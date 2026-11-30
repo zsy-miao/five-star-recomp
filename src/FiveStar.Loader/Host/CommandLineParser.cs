@@ -168,7 +168,7 @@ internal sealed class CommandLineParser
         {
             case "--watch-transient" or "--watch-hang" or "--empty-indirect-after-skip" or "--retire-waits-all-queues" or "--serialize-queues" or "--keep-waits-at-present" or "--keep-all-waits" or "--table-census" or "--no-split-at-waits" or "--user-data-constants" or "--check-null-addresses" or "--no-window-guard" or "--trace-pool-stores":
                 return SetWatch(option);
-            case "--present-wait-idle" or "--log-file-reads" or "--watch-decorations" or "--release-waits" or "--watch-all-waits":
+            case "--present-wait-idle" or "--log-file-reads" or "--watch-decorations" or "--release-waits" or "--watch-all-waits" or "--cpu-timestamps":
                 return SetWaitIdleOrFileReads(option);
             case "--watch-movies":
                 return SetWatchMovies();
@@ -1257,8 +1257,9 @@ internal sealed class CommandLineParser
             return true;
         }
 
-        if (option is "--watch-decorations" or "--release-waits" or "--watch-all-waits")
+        if (option is "--watch-decorations" or "--release-waits" or "--watch-all-waits" or "--cpu-timestamps")
         {
+            _options.CpuTimestamps |= option == "--cpu-timestamps";
             _options.ReleaseWaits |= option == "--release-waits";
             _options.WatchAllWaits |= option == "--watch-all-waits";
             _options.WatchDecorations |= option == "--watch-decorations";

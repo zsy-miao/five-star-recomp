@@ -434,6 +434,9 @@ internal sealed record HostOptions
     /// </summary>
     public bool WatchAllWaits { get; set; }
 
+    /// <summary>Bottom-of-pipe timestamps are the CPU clock when the list is recorded (<c>--cpu-timestamps</c>); off, GPU timestamp queries.</summary>
+    public bool CpuTimestamps { get; set; }
+
     /// <summary>With <c>--release-waits</c>: no release path lets a memory wait go unmet; only the timeout does (<c>--keep-all-waits</c>, a test).</summary>
     public bool KeepAllWaits { get; set; }
 

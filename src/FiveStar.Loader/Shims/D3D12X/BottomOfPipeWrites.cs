@@ -35,7 +35,7 @@ internal static unsafe class BottomOfPipeWrites
     private const int MarkerOut = 2;
 
     /// <summary>The console GPU's timestamp frequency.</summary>
-    private const long ConsoleTicksPerSecond = 100_000_000;
+    private const long ConsoleTicksPerSecond = GpuTimestamps.ConsoleTicksPerSecond;
 
     private const int DwordShift = 32;
     private const int QwordDwords = 2;
@@ -96,6 +96,14 @@ internal static unsafe class BottomOfPipeWrites
         {
             if ((flags & TimestampFlags) != 0)
             {
+                // A timestamp query the same list resolves; its value reaches the cell once the GPU ran it (GpuTimestamps).
+                if (GpuTimestamps.Record(self, address))
+                {
+                    IndirectGather.WroteMemory(self, IndirectGatherMiss.AfterMemoryWrite, address, sizeof(ulong));
+
+                    return HResult.Ok;
+                }
+
                 value = (ulong)(Stopwatch.GetTimestamp() * (ConsoleTicksPerSecond / (double)Stopwatch.Frequency));
                 Interlocked.Increment(ref _cpuTimestamps);
             }
