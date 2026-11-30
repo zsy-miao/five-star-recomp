@@ -57,6 +57,62 @@ public sealed unsafe class TextureRefreshTests
         }
     }
 
+    /// <summary>
+    /// The run-by-run detile (<see cref="XgDetile"/>, split over threads past 4 MiB) copies every element of every
+    /// subresource as the element-by-element address does.
+    /// </summary>
+    [Theory]
+    [InlineData(Rgba8Unorm, 2048, 2048, 1, 3, 0)]
+    [InlineData(Rgba8Unorm, 300, 200, 2, 4, 0x100 | 23)]
+    [InlineData(61, 1000, 777, 1, 5, 0x100 | 27)]
+    [InlineData(10, 640, 360, 1, 3, 0x100 | 27)]
+    [InlineData(2, 256, 130, 1, 2, 0x100 | 23)]
+    [InlineData(71, 1024, 1024, 1, 11, 0)]
+    [InlineData(Bc7Unorm, 1452, 1452, 1, 4, 0x100 | 27)]
+    public void The_run_detile_matches_the_element_address(int format, int width, int height, int slices, int mips, int layout)
+    {
+        XgLayoutBuilder.Build(Desc(format, width, height, slices, mips, layout), out var surface);
+        var plane = surface.Planes[0];
+        var memory = new byte[surface.Size];
+        new Random(format ^ width).NextBytes(memory);
+
+        fixed (byte* resource = memory)
+        {
+            for (int subresource = 0; subresource < plane.MipCount * plane.Slices; subresource++)
+            {
+                int mip = subresource % plane.MipCount;
+                int slice = subresource / plane.MipCount;
+                var level = plane.Mips[mip];
+                uint rowBytes = level.WidthElements * (uint)plane.BytesPerElement;
+                var linear = new byte[(ulong)rowBytes * level.HeightElements];
+
+                fixed (byte* output = linear)
+                {
+                    Assert.Equal(0, XgCopier.From(surface, output, 0, (uint)subresource, resource, rowBytes, rowBytes * level.HeightElements));
+                }
+
+                long wrong = 0;
+
+                for (uint y = 0; y < level.HeightElements; y++)
+                {
+                    for (uint x = 0; x < level.WidthElements; x++)
+                    {
+                        ulong at = XgAddress.Element(plane, mip, slice, x, y);
+                        var expected = memory.AsSpan((int)at, plane.BytesPerElement);
+                        var got = linear.AsSpan((int)((y * rowBytes) + (x * (uint)plane.BytesPerElement)), plane.BytesPerElement);
+
+                        if (!expected.SequenceEqual(got))
+                        {
+                            wrong++;
+                        }
+                    }
+                }
+
+                Assert.Equal((subresource, 0L), (subresource, wrong));
+            }
+        }
+    }
+
     [Fact]
     public void Only_the_subresources_a_changed_page_lies_in_are_affected()
     {
