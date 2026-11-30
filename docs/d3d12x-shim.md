@@ -386,7 +386,7 @@ current segment's. `--no-split-at-waits` holds no wait recorded after work inste
 unmet wait hangs the GPU. So no wait is released unmet here either. What the console does not have is a CPU thread
 blocked on GPU work: its ExecuteCommandLists, PresentX and Map return at once, and the game submits every list and
 presents from one thread. Where the shim blocks that thread, the work it waits for can stand behind a wait whose
-writer the same thread submits next, a cycle of ours (w834: the presenting thread 5 s in the present recorder, waiting
+writer the same thread submits next, a cycle of ours (the presenting thread 5 s in the present recorder, waiting
 for a back buffer's last copy behind a wait of the presenting queue; that wait's writer was on a compute queue, held
 by a wait whose writer was not submitted yet; the render thread meanwhile in the game's own frame wait, 0x142474740,
 for the last present's token). The shim's blocks give way instead of the waits:
@@ -434,21 +434,21 @@ with splitting on, stalled 5 s at the first story-load frame with the game's own
 held queue, and the device was removed); the throttle also releases them when it has waited 250 ms. Such a release
 (present, throttle, a CPU block on the queue) only breaks a cycle: a wait whose last writer list is already submitted,
 with a value that meets it, stays held until the write lands (`MemoryWaitWriters.InFlight`). Releasing those too let
-about 85% of the waits that held a queue go unmet every frame (w500: 8,007 of 9,467 at presents, among them the hair's
+about 85% of the waits that held a queue go unmet every frame (8,007 of 9,467 at presents, among them the hair's
 `InterpolateStrandStyle` and `VisHair`), so readers ran on memory another queue was still writing: Lucia's hair exploded
 into strands across the screen and the frame washed red. Holding every wait across a present instead
-(`--keep-waits-at-present`) cycles: writers recorded but not submitted until after the present timed out (w501, the
+(`--keep-waits-at-present`) cycles: writers recorded but not submitted until after the present timed out (the
 presenting thread blocked in the present recorder's wait for a back buffer whose copy ran behind the held queue).
 So with `--release-waits` a present holds the pending waits on rather than releasing them, and they go only when the CPU may be blocked
-on them: once no list was submitted for 250 ms outside the present throttle (`--present-wait-idle`; it was 20 ms until
-w831: then the hair lists' waits, CS_VisHair and InterpolateStrandStyle, went unmet past presents and the hair lost its
-strands in 8 and 10 of 40 frames at the prompt (w826, w829), against 1 and 0 with 250 ms (w831, w832) and 0 with no
-release at all, `--keep-all-waits` (w828, w830; no cycle, no timeout, the same present interval), after 250 ms past the present, the
-present queue's waits when the present recorder is about to block on it (17 in w512), and when the throttle is about to wait for work queued behind a held wait (the
+on them: once no list was submitted for 250 ms outside the present throttle (`--present-wait-idle`; it was 20 ms
+at first: then the hair lists' waits, CS_VisHair and InterpolateStrandStyle, went unmet past presents and the hair lost its
+strands in 8 and 10 of 40 frames at the prompt, against 1 and 0 with 250 ms and 0 with no
+release at all, `--keep-all-waits` (no cycle, no timeout, the same present interval), after 250 ms past the present, the
+present queue's waits when the present recorder is about to block on it (17 in one boot), and when the throttle is about to wait for work queued behind a held wait (the
 queue's submissions are noted with each wait). The rest of the time the presenting thread submits next frame's
-writers and the waits are met. w502, releasing at presents, let 445 waits go unmet there (meshlet_culling's
+writers and the waits are met. A boot releasing at presents let 445 waits go unmet there (meshlet_culling's
 `PackInstances` 142, `VisHair` 116, `InterpolateStrandStyle` 40), their writers recorded but not yet submitted;
-w510 and w511, holding, met 1,207 and 1,135 past a present and released 273 and 352 once submissions stopped
+two boots holding met 1,207 and 1,135 past a present and released 273 and 352 once submissions stopped
 (`VisHair` 37 and 47, `PackInstances` out of the six most), with no timeout and the same present interval. The
 sample line's `memory waits:` part counts the waits released unmet by cause, those met past a present, the releases
 that kept a wait for its submitted writer, and the waiting lists' pipelines. Wait checks read memory without VirtualQuery (victory-gta6 measured
@@ -474,14 +474,14 @@ group 64, a mesh group 128): a record that does not fit what is left runs empty 
 the scratch buffer, zeroed by the recording's first clamp, charged by compare-exchange until it holds: a thread loses
 an exchange only to another record that wins one. With 64 tries the batch passes, of up to 255 threads, and the gather
 preludes, whose passes run side by side, ran about 1,000 records a present empty with the counter below 2 million:
-buildings, peds and terrain missing in most frames, others each frame (w980; `--snapshot-self-check` counts such
+buildings, peds and terrain missing in most frames, others each frame (`--snapshot-self-check` counts such
 records, `--indirect-work-budget` sets the budget). Each record alone stayed in
 bounds, but the opening cutscene lost the device at about 300 s (5 s without progress on every queue) once linked
 G-buffer pipelines drew from culling output that skipped passes had left stale. The scratch takes three legacy
 transitions per execution (COMMON to UNORDERED_ACCESS, to INDIRECT_ARGUMENT, back to COMMON); the first waits for the
 previous indirect execution though it read another piece, so a list's indirect draws never overlap. With
 `--clamp-enhanced-barriers` (`ClampBarriers`) it takes enhanced buffer barriers instead: one before the recording's
-first clamp in the buffer, one per clamp from its compute writes to the argument fetch (or, for records `--mesh-launch` launches, to the amplification stage's read). Each later barrier's SyncBefore holds the scopes earlier ones ended in, as the enhanced-barrier rules ask for one buffer within an ExecuteCommandLists. A compute list's barriers name no VERTEX_SHADING: the runtime refuses it there at Close (E_INVALIDARG), and the boots that recorded it later faulted in the NVIDIA driver inside a Dispatch (#64, w406).
+first clamp in the buffer, one per clamp from its compute writes to the argument fetch (or, for records `--mesh-launch` launches, to the amplification stage's read). Each later barrier's SyncBefore holds the scopes earlier ones ended in, as the enhanced-barrier rules ask for one buffer within an ExecuteCommandLists. A compute list's barriers name no VERTEX_SHADING: the runtime refuses it there at Close (E_INVALIDARG), and the boots that recorded it later faulted in the NVIDIA driver inside a Dispatch (#64).
 
 A compute list names only compute states (VERTEX_AND_CONSTANT_BUFFER, UNORDERED_ACCESS, NON_PIXEL_SHADER_RESOURCE,
 INDIRECT_ARGUMENT, COPY_DEST, COPY_SOURCE, acceleration structure) and a copy list only the copy ones
@@ -555,7 +555,7 @@ flowchart LR
 - **Raw views at kept-index slots** (`RawBufferViews`, on unless `--typed-buffer-views`). A program reaches the slot of a
   record that keeps the heap index (or has no V# fields) directly and reads it as a ByteAddressBuffer, writes it as a
   RWByteAddressBuffer at the same index, and issues the load even when its range check fails; a typed, structured or
-  constant-buffer view there is a type mismatch, undefined in D3D12 (w47 kept a 16-bit typed view of 3,072 indices).
+  constant-buffer view there is a type mismatch, undefined in D3D12 (one boot kept a 16-bit typed view of 3,072 indices).
   Such SRVs, UAVs (without their counter) and slot-70 views are written raw over the same bytes, or null (reads 0)
   when they start off D3D12's 16 raw bytes or have no element size; a constant-buffer view in a game heap that gets
   no raw view becomes a null raw SRV. Based records are left alone. The sample summary counts the views made raw, the
@@ -570,7 +570,7 @@ flowchart LR
   round bound}, the two-phase form's barrier bound counted with the rounds): each captured present and each
   `--sample-threads` sample (counts as they stand, the GPU running) warns with the programs that ran into the caps
   since the last, so a loop fed a garbage trip count is named (LinearDepthSkin's layer
-  loop in w49). A span table follows (`FIVESTAR_SPAN_GUARD`, {program id, drops}): a store or atomic whose high dword
+  loop in one boot). A span table follows (`FIVESTAR_SPAN_GUARD`, {program id, drops}): a store or atomic whose high dword
   is past the 47-bit user space (>= 0x8000) reaches nothing, as on the console. `gpu_page` once masked the high dword
   to 15 bits, so such a pointer aliased into a mapped span. Captured presents warn with the programs that stored
   through one. The store-trace ring starts after it (`TRACE_BASE` 0x04018100).
@@ -636,11 +636,11 @@ flowchart LR
   heap-relative on the console, and the game makes such addresses itself: MS_VS_Transform_PositionOnly reads its
   meshlet V# at root constant 2 (the game sets 0) + (root constant 0 & 0x3ff) × 32, game index 147. With the view
   records at 0x10000 that address read sampler record 0x126 and every typed load through the V# failed its range
-  check (w26); with them at 0 it reads the descriptor's record (VIctory models the console the same way, THIRD_PARTY_NOTICES.md: tables are
+  check; with them at 0 it reads the descriptor's record (VIctory models the console the same way, THIRD_PARTY_NOTICES.md: tables are
   byte offsets in their heap, the heap pointer is 0). The sampler heap is a space of its own, also based at 0:
   Scaleform's FTexTG programs read their S# at a root constant + index × 16, so an S# load through a 32-bit pointer
   reads the sampler records (shader-translation.md, `SamplerPtrLoad`), and a sampler table's pointer is index × 16.
-  With the sampler records at 0x4008000 and no such split, w27's front-end UI read view records as S#s and the device
+  With the sampler records at 0x4008000 and no such split, one boot's front-end UI read view records as S#s and the device
   was removed. Dwords 0 to 3 of each mirror those
   of the title record: the desktop index (a record naming no desktop descriptor reads 5) and a buffer view's V#
   dwords 1 to 3 (below). A table's user SGPR is the window offset of its
@@ -837,14 +837,14 @@ indirect executions its lists recorded and the last pipeline set (named by its t
 Wait (queue slot 17, a handler for this) on game fences. A watch thread reads every queue's shim fence
 ([Resubmitted lists](#boot)) four times a second. A queue whose submitted work has not advanced for 1.5 s is logged
 once per stall as `[gpu] queue #n: executions done up to v of w, no progress for t s` (t counts from the last finished
-execution or the last poll with nothing pending: w150 reported two idle async compute queues 0.07 s after their next
+execution or the last poll with nothing pending: one boot reported two idle async compute queues 0.07 s after their next
 submissions as 70 s stalls, in a `CS_Slod_BatchCull` dispatch that had just started), with the oldest unfinished
 execution (the one the queue waits on, with its breadcrumbs) when it is older than the last 16 calls, then those 16
 calls (`NOT DONE` marks the ones the GPU has not finished; a Wait shows the fence's value then) and the memory line of
 the thread sampler. With 64 calls kept, the w3 boot's hang showed only executions queued behind the stuck one. A removed device sets every fence to UINT64_MAX; the watch then logs every queue
 as last seen, without the debug layer as well, after the removal reason (GetDeviceRemovedReason through the fence's
 device: DEVICE_HUNG 0x887a0006 is a GPU timeout), with the GPU's memory groups (local and non-local: usage, budget,
-reservation) and how much of the game's memory is open in place (section heaps, the game's own allocations). Boot w39 lacked the reason: all five queues stopped within 0.3 s of
+reservation) and how much of the game's memory is open in place (section heaps, the game's own allocations). One boot lacked the reason: all five queues stopped within 0.3 s of
 an execution of 2 dispatches and 103 ExecuteIndirects, and the device went 5 s later.
 
 `--d3d12-breadcrumbs` (`GpuBreadcrumbs`) adds where each list of an unfinished execution stopped: before every draw,
@@ -949,7 +949,7 @@ Two readback aids (`DrawTrace`, `FrameCapture`; debug only, they allocate and wa
   apart; "not converted" only means no RGBA8 summary or PNG for that format.
   `--d3d12-watch-rendered` keeps only the targets the game binds as render targets (the lit HDR, not the
   LightMixOutputCS outputs of its shape), so the readbacks reach the later passes. Each captured frame first releases
-  the reported readback buffers of lists reset since (the startup capture's window readbacks held 487 MB into w94b's
+  the reported readback buffers of lists reset since (the startup capture's window readbacks held 487 MB into the
   first world frame). Float readbacks also count exact 0.0 and NaN per channel, and plane 0 of a 32-bit depth
   (R32G8X24_TYPELESS) reads as R32_FLOAT: a reverse-Z sky is 0.0.
 - `--probe-pipeline <text,...>` makes the mesh, pixel and compute programs whose name holds one of the texts with probe code (`MeshProbe`,
@@ -1007,7 +1007,7 @@ the desktop does not (debug-layer error #553, about once per 500 presents at 240
 `ListSubmissions`: each queue signals a fence of its own after every submission, each list wrapper keeps that value
 (+0xE00), and a list still in flight is waited for on the CPU before it is submitted again. A list reset since
 that submission runs a new recording, which the desktop allows: it is not waited for on the CPU (that wait was 90-570
-ms of every world frame in w98, with the GPU idle more than half the frame). On the same queue the queue's order keeps
+ms of every world frame in one boot, with the GPU idle more than half the frame). On the same queue the queue's order keeps
 the two runs apart; another queue waits for the last run on the GPU, so the loader's per-list argument scratch is
 never shared by two runs. The coreclr fault that
 followed this wait at first (coreclr+0x165f05) was heap corruption from the TLS host ([loader.md](loader.md)),
