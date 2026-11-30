@@ -281,10 +281,7 @@ internal static unsafe class CommandListBindingMethods
     {
         try
         {
-            ShimContext.Runtime.D3D12X.GameMemory.TryFind(address, out _);
-            Memory.MemoryCensus.Gpu(address, 1, write: false, ListActivity.Of(self)->Pipeline);
-            TransientPoolWatch.Note(address, ListActivity.Of(self)->Pipeline, true);
-            UserData.WriteAddress(CommandListBindings.Of(self), true, parameter, address);
+            RootAddress(self, parameter, address, compute: true, unordered: false);
         }
         catch (Exception exception)
         {
@@ -298,15 +295,50 @@ internal static unsafe class CommandListBindingMethods
     {
         try
         {
-            ShimContext.Runtime.D3D12X.GameMemory.TryFind(address, out _);
-            Memory.MemoryCensus.Gpu(address, 1, write: false, ListActivity.Of(self)->Pipeline);
-            TransientPoolWatch.Note(address, ListActivity.Of(self)->Pipeline, false);
-            UserData.WriteAddress(CommandListBindings.Of(self), false, parameter, address);
+            RootAddress(self, parameter, address, compute: false, unordered: false);
         }
         catch (Exception exception)
         {
             UnmanagedGuard.Caught(exception, "CommandListBindingMethods.SetGraphicsRootAddress");
         }
+    }
+
+    /// <summary>A root UAV: as <see cref="SetComputeRootAddress"/>, and the memory census counts a GPU write there.</summary>
+    [HotPath]
+    [UnmanagedCallersOnly]
+    public static void SetComputeRootUnorderedAccess(XboxObject* self, uint parameter, ulong address)
+    {
+        try
+        {
+            RootAddress(self, parameter, address, compute: true, unordered: true);
+        }
+        catch (Exception exception)
+        {
+            UnmanagedGuard.Caught(exception, "CommandListBindingMethods.SetComputeRootUnorderedAccess");
+        }
+    }
+
+    [HotPath]
+    [UnmanagedCallersOnly]
+    public static void SetGraphicsRootUnorderedAccess(XboxObject* self, uint parameter, ulong address)
+    {
+        try
+        {
+            RootAddress(self, parameter, address, compute: false, unordered: true);
+        }
+        catch (Exception exception)
+        {
+            UnmanagedGuard.Caught(exception, "CommandListBindingMethods.SetGraphicsRootUnorderedAccess");
+        }
+    }
+
+    [HotPath]
+    private static void RootAddress(XboxObject* self, uint parameter, ulong address, bool compute, bool unordered)
+    {
+        ShimContext.Runtime.D3D12X.GameMemory.TryFind(address, out _);
+        Memory.MemoryCensus.Gpu(address, 1, unordered, ListActivity.Of(self)->Pipeline);
+        TransientPoolWatch.Note(address, ListActivity.Of(self)->Pipeline, compute);
+        UserData.WriteAddress(CommandListBindings.Of(self), compute, parameter, address);
     }
 
     /// <summary>
