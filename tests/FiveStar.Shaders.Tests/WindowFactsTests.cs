@@ -18,7 +18,7 @@ public sealed class WindowFactsTests
     [Fact]
     public void A_value_written_on_active_lanes_is_the_consoles_there_until_exec_grows()
     {
-        var state = Run(
+        var state = FactsAfter(
             "active = active && (v5 == 0u);",
             "v8 = vw_count(active);",
             "if (active) v8 = 5u;");
@@ -41,7 +41,7 @@ public sealed class WindowFactsTests
     [Fact]
     public void A_read_of_another_lane_is_not_credited_with_the_active_lanes_facts()
     {
-        var state = Run(
+        var state = FactsAfter(
             "active = active && (v5 == 0u);",
             "v8 = vw_count(active);",
             "if (active) v8 = 5u;",
@@ -55,7 +55,7 @@ public sealed class WindowFactsTests
     [Fact]
     public void Without_an_exact_exec_a_guarded_write_proves_nothing()
     {
-        var state = Run(
+        var state = FactsAfter(
             "active = active && (vw_count(active) == 3u);",
             "v8 = vw_count(active);",
             "if (active) v8 = 5u;");
@@ -67,7 +67,7 @@ public sealed class WindowFactsTests
     public void Exec_read_back_from_a_ballot_taken_before_it_shrank_has_grown()
     {
         // EXEC saved as ballot halves and shrunk; under the smaller EXEC a value is written and a first lane read.
-        var state = Run(
+        var state = FactsAfter(
             "active = active && (v5 == 0u);",
             "m_s24 = active;",
             "s24 = vw_ballot(m_s24).x;",
@@ -92,7 +92,7 @@ public sealed class WindowFactsTests
     [Fact]
     public void A_ballot_taken_before_exec_shrank_is_no_mask_inside_exec()
     {
-        var state = Run(
+        var state = FactsAfter(
             "active = active && (v5 == 0u);",
             "m_s24 = active;",
             "s24 = vw_ballot(m_s24).x;",
@@ -109,7 +109,7 @@ public sealed class WindowFactsTests
     [Fact]
     public void Exec_read_back_from_a_ballot_of_itself_keeps_the_active_lanes_facts()
     {
-        var state = Run(
+        var state = FactsAfter(
             "active = active && (v5 == 0u);",
             "m_s24 = active;",
             "s24 = vw_ballot(m_s24).x;",
@@ -121,7 +121,7 @@ public sealed class WindowFactsTests
         Assert.Equal(ValueFact.AllBits, state.Get("v8").OnActive);
     }
 
-    private static WindowState Run(params string[] statements)
+    private static WindowState FactsAfter(params string[] statements)
     {
         var state = new WindowState();
 
