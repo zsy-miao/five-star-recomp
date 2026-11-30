@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Five Star Recomp contributors.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Diagnostics;
 using FiveStar.Loader.Diagnostics;
 using FiveStar.Loader.Loading;
 using FiveStar.Loader.Native;
@@ -46,8 +47,25 @@ internal sealed unsafe class BvhBuilderService
         _console = new ConsoleBvhModule(loader, log);
 
         _memory = new GameMemorySource(memory);
-        _rehydrator = new BvhRehydrator(_console, _memory, _once);
-        _builder = new BvhBatchBuilder(_memory, _console, _once);
+        _rehydrator = new BvhRehydrator(_console, _memory, _once, Counters);
+        _builder = new BvhBatchBuilder(_memory, _console, _once, Counters);
+    }
+
+    /// <summary>Structures written and skips by reason since the start.</summary>
+    public BvhCounters Counters { get; } = new();
+
+    /// <summary>"; " and <see cref="BvhCounters.Summary"/> for the sample line with ray tracing on; else empty.</summary>
+    public string Summary
+    {
+        get
+        {
+            if (!Enabled)
+            {
+                return string.Empty;
+            }
+
+            return $"; {Counters.Summary}";
+        }
     }
 
     /// <summary>Whether the console DLL's CPU paths are used (<c>--raytracing</c>); off by default.</summary>
@@ -133,15 +151,22 @@ internal sealed unsafe class BvhBuilderService
     {
         if (!Enabled || mode != CompactMode)
         {
+            if (Enabled)
+            {
+                Counters.Skipped($"copy: mode {mode}");
+            }
+
             Note("CopyRaytracingAccelerationStructure (no copy)");
 
             return;
         }
 
+        long start = Stopwatch.GetTimestamp();
         byte* header = _memory.Find(source, SerializedBvhHeader.Size);
 
         if (header == null || SerializedBvhHeader.IsSerialized(header))
         {
+            Counters.Skipped("copy: source unreadable or serialized");
             Note("CopyRaytracingAccelerationStructure (source unreadable or serialized)");
 
             return;
@@ -153,12 +178,15 @@ internal sealed unsafe class BvhBuilderService
 
         if (from == null || to == null)
         {
+            Counters.Skipped("copy: range not mapped");
             Note("CopyRaytracingAccelerationStructure (range not mapped)");
 
             return;
         }
 
         Buffer.MemoryCopy(from, to, size, size);
+        Counters.Copied();
+        Counters.Spent(start);
     }
 
     private void DesktopPrebuildInfo(void* inputs, ulong* info)

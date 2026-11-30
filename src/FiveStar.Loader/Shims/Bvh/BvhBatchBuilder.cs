@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Five Star Recomp contributors.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Diagnostics;
 using FiveStar.Loader.Shims.D3D12X.Pipelines;
 using FiveStar.Loader.Shims.D3D12X.Resources;
 using FiveStar.Shaders.Bvh;
@@ -48,6 +49,7 @@ internal sealed unsafe class BvhBatchBuilder
     private readonly GameMemorySource _memory;
     private readonly ConsoleBvhModule? _console;
     private readonly OnceLog _once;
+    private readonly BvhCounters _counters;
     private readonly List<BvhTriangle> _triangles = [];
     private readonly List<BvhInstance> _instances = [];
     private readonly object _gate = new();
@@ -55,17 +57,22 @@ internal sealed unsafe class BvhBatchBuilder
     /// <param name="memory">Where console GPU addresses are read and written.</param>
     /// <param name="console">The DLL's prebuild query for the size check; null skips the check.</param>
     /// <param name="once">Logs each kind of skipped build once.</param>
-    public BvhBatchBuilder(GameMemorySource memory, ConsoleBvhModule? console, OnceLog once)
+    /// <param name="counters">Counts every structure written and every skip.</param>
+    public BvhBatchBuilder(GameMemorySource memory, ConsoleBvhModule? console, OnceLog once, BvhCounters counters)
     {
         _memory = memory;
         _console = console;
         _once = once;
+        _counters = counters;
     }
+
+    public BvhCounters Counters => _counters;
 
     /// <summary>Builds <paramref name="count"/> descs; returns how many structures were written.</summary>
     public int Build(uint count, byte* descs)
     {
         int written = 0;
+        long start = Stopwatch.GetTimestamp();
 
         lock (_gate)
         {
@@ -77,6 +84,8 @@ internal sealed unsafe class BvhBatchBuilder
                 }
             }
         }
+
+        _counters.Spent(start);
 
         return written;
     }
@@ -100,7 +109,7 @@ internal sealed unsafe class BvhBatchBuilder
             return Skip("geometry unreadable or in an unsupported format");
         }
 
-        return Store(desc, XdxrBlas.Build(_triangles));
+        return Store(desc, XdxrBlas.Build(_triangles), topLevel: false);
     }
 
     private bool BuildTopLevel(byte* desc)
@@ -115,10 +124,17 @@ internal sealed unsafe class BvhBatchBuilder
             return Skip("instance descs unreadable");
         }
 
-        return Store(desc, XdxrTlas.Build(_instances));
+        if (!Store(desc, XdxrTlas.Build(_instances), topLevel: true))
+        {
+            return false;
+        }
+
+        _counters.Dropped(_instances.Count(instance => instance.BlasRoot == AmdBvhLayout.InvalidNode));
+
+        return true;
     }
 
-    private bool Store(byte* desc, byte[] structure)
+    private bool Store(byte* desc, byte[] structure, bool topLevel)
     {
         if ((ulong)structure.Length > AllocatedSize(desc))
         {
@@ -134,6 +150,7 @@ internal sealed unsafe class BvhBatchBuilder
 
         structure.CopyTo(new Span<byte>(dest, structure.Length));
         WritePostbuild(desc, (ulong)structure.Length);
+        _counters.Built(topLevel);
 
         return true;
     }
@@ -198,6 +215,7 @@ internal sealed unsafe class BvhBatchBuilder
 
     private bool Skip(string reason)
     {
+        _counters.Skipped($"build: {reason}");
         _once.Warn(reason, $"[bvh] build skipped: {reason}");
 
         return false;

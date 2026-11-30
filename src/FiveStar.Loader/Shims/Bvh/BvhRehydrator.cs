@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Five Star Recomp contributors.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using FiveStar.Loader.Native;
 using FiveStar.Loader.Shims.D3D12X.Pipelines;
@@ -36,22 +37,25 @@ internal sealed unsafe class BvhRehydrator
     private readonly ConsoleBvhModule _module;
     private readonly GameMemorySource _memory;
     private readonly OnceLog _once;
+    private readonly BvhCounters _counters;
     private readonly object _gate = new();
     private byte* _desc;
     private byte* _geometries;
     private uint _geometryCapacity;
 
-    public BvhRehydrator(ConsoleBvhModule module, GameMemorySource memory, OnceLog once)
+    public BvhRehydrator(ConsoleBvhModule module, GameMemorySource memory, OnceLog once, BvhCounters counters)
     {
         _module = module;
         _memory = memory;
         _once = once;
+        _counters = counters;
     }
 
     /// <summary>Rehydrates <paramref name="count"/> descs; <paramref name="sources"/> optionally holds their CPU source addresses.</summary>
     public int Rehydrate(uint count, byte* descs, ulong* sources)
     {
         int result = HResult.Ok;
+        long start = Stopwatch.GetTimestamp();
 
         lock (_gate)
         {
@@ -67,6 +71,8 @@ internal sealed unsafe class BvhRehydrator
                 }
             }
         }
+
+        _counters.Spent(start);
 
         return result;
     }
@@ -97,8 +103,16 @@ internal sealed unsafe class BvhRehydrator
         }
 
         PrepareDesc(desc, dest, source, geometries);
+        int result = _module.Rehydrate(_desc);
 
-        return _module.Rehydrate(_desc);
+        if (HResult.Failed(result))
+        {
+            return Skip($"the DLL's rehydration failed (0x{result:X8})", result);
+        }
+
+        _counters.RehydrationWritten();
+
+        return result;
     }
 
     private void PrepareDesc(byte* desc, byte* dest, byte* source, byte* geometries)
@@ -150,6 +164,7 @@ internal sealed unsafe class BvhRehydrator
 
     private int Skip(string reason, int result)
     {
+        _counters.Skipped($"rehydration: {reason}");
         _once.Warn(reason, $"[bvh] rehydration skipped: {reason}");
 
         return result;

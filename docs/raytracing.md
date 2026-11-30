@@ -143,7 +143,9 @@ CPU (`RehydrateRaytracingAccelerationStructureX`, CPU addresses only, no device 
 | DXR state objects | not translated: no dispatch has been found |
 
 `--raytracing` turns on the DLL paths. Without it sizes come from the desktop device and nothing is written, as
-before.
+before. With it the sample line counts the structures written by kind, the TLAS instances left out for lack of a
+built BLAS, the compacting copies, the time spent and every skip by reason (`ray-tracing structures: ...`,
+`BvhCounters`); the log itself names only the first skip of each kind.
 
 ## Builder
 

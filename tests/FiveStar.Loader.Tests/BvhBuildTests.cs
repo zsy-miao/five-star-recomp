@@ -30,7 +30,7 @@ public sealed unsafe class BvhBuildTests
     public void Batched_bottom_level_build_writes_the_structure_and_its_size()
     {
         using var physical = new XMemPhysicalMemory(new LoaderLog(TextWriter.Null, null, false));
-        var builder = new BvhBatchBuilder(new GameMemorySource(physical), null, new OnceLog(new LoaderLog(TextWriter.Null, null, false)));
+        var builder = new BvhBatchBuilder(new GameMemorySource(physical), null, new OnceLog(new LoaderLog(TextWriter.Null, null, false)), new BvhCounters());
         byte* block = (byte*)NativeMemory.AllocZeroed(DestSize * 2);
 
         try
@@ -66,15 +66,84 @@ public sealed unsafe class BvhBuildTests
                 var expected = XdxrBlas.Build(Triangles(vertices, indices));
                 Assert.Equal(expected, new ReadOnlySpan<byte>(dest, expected.Length).ToArray());
                 Assert.Equal((ulong)expected.Length, *compacted);
+                Assert.Equal(1, builder.Counters.BlasesBuilt);
 
                 *(uint*)(desc + 0x08) = 2;
                 Assert.Equal(0, builder.Build(1, desc));
+                Assert.Equal(1, builder.Counters.Skips("build: unknown acceleration-structure type"));
+                Assert.Equal(1, builder.Counters.BlasesBuilt);
             }
         }
         finally
         {
             NativeMemory.Free(block);
         }
+    }
+
+    [Fact]
+    public void Top_level_build_counts_the_instances_without_a_built_blas()
+    {
+        using var physical = new XMemPhysicalMemory(new LoaderLog(TextWriter.Null, null, false));
+        var builder = new BvhBatchBuilder(new GameMemorySource(physical), null, new OnceLog(new LoaderLog(TextWriter.Null, null, false)), new BvhCounters());
+        byte* block = (byte*)NativeMemory.AllocZeroed(DestSize * 4);
+
+        try
+        {
+            fixed (float* vertices = Positions)
+            fixed (uint* indices = Indices)
+            {
+                byte* desc = block;
+                byte* instances = block + DescSize;
+                byte* built = block + DestSize;
+                byte* zeroed = block + (DestSize * 2);
+                byte* dest = block + (DestSize * 3);
+
+                XdxrBlas.Build(Triangles(vertices, indices)).CopyTo(new Span<byte>(built, DestSize));
+
+                for (int i = 0; i < 2; i++)
+                {
+                    byte* instance = instances + (i * InstanceDescs.Size);
+                    *(float*)instance = 1;
+                    *(float*)(instance + 0x14) = 1;
+                    *(float*)(instance + 0x28) = 1;
+                    *(ulong*)(instance + 0x38) = (ulong)zeroed;
+                }
+
+                *(ulong*)(instances + 0x38) = (ulong)built;
+
+                *(ulong*)desc = (ulong)dest;
+                *(uint*)(desc + 0x08) = 0;
+                *(uint*)(desc + 0x10) = 2;
+                *(ulong*)(desc + 0x18) = (ulong)instances;
+
+                Assert.Equal(1, builder.Build(1, desc));
+                Assert.Equal(1, builder.Counters.TlasesBuilt);
+                Assert.Equal(0, builder.Counters.BlasesBuilt);
+                Assert.Equal(1, builder.Counters.InstancesDropped);
+                Assert.StartsWith("ray-tracing structures: 0 BLAS and 1 TLAS built (1 instances without a built BLAS left out)", builder.Counters.Summary);
+            }
+        }
+        finally
+        {
+            NativeMemory.Free(block);
+        }
+    }
+
+    [Fact]
+    public void Counters_list_skips_by_reason_most_frequent_first()
+    {
+        var counters = new BvhCounters();
+        Assert.Equal("ray-tracing structures: none written", counters.Summary);
+
+        counters.Skipped("build: destination not mapped");
+        counters.Skipped("rehydration: geometry buffers not mapped");
+        counters.Skipped("rehydration: geometry buffers not mapped");
+        Assert.Equal("ray-tracing structures: none written; skipped: rehydration: geometry buffers not mapped 2, build: destination not mapped 1", counters.Summary);
+
+        counters.RehydrationWritten();
+        counters.Copied();
+        counters.Dropped(0);
+        Assert.StartsWith("ray-tracing structures: 0 BLAS and 0 TLAS built (0 instances without a built BLAS left out), 1 rehydrated, 1 compacting copies, ", counters.Summary);
     }
 
     private static List<BvhTriangle> Triangles(float* vertices, uint* indices)
