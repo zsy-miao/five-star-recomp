@@ -1,0 +1,8 @@
+# Copyright (c) 2026 Five Star Recomp contributors.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# fivestar stability --mask for the regression run (docs/debugging.md#regression-run): the parts of the frame at the
+# Move around prompt that move while the scene is still, as x y width height in pixels of a 1920x1080 capture.
+
+# The people in the yard, seen through the window.
+660 440 560 360

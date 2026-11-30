@@ -366,6 +366,34 @@ two good ones had at most 163 hot blocks in a pair, the one with the flickering 
 22 to 24, one 68.3 (sunlight on a bench in the yard gone for one frame, let through), and the one with a band across
 the head for one frame 79.8 and 99.9.
 
+### Regression run
+
+`docs/stability-run.ps1` is one boot that ends in the gate's verdict:
+
+```
+docs\stability-run.ps1 -Game <exe> -Saves <prologue save folder> -Out <new folder> [-Baseline <captures folder>]
+    [-Screens <file>] [-Arguments <more loader options>] [-Allow <I5,...>] [-Accept]
+```
+
+It copies the save folder (a save at the start of the prologue), boots with
+[stability-run.input](stability-run.input), `--script-capture-run 40`, `--stability-gate` and `--output 1920x1080`,
+and runs `fivestar stability` over the captures with [stability-run.mask](stability-run.mask). The input script
+captures two runs of 40 presents:
+
+| Run | When | Compared |
+|---|---|---|
+| 1 | 75 s after the start screen, in the opening cutscene | with the baseline's run 1 (the scene moves); not at all without a baseline |
+| 2 | 2 s after the Move around prompt shows | frame to frame |
+
+`-Out` holds the boot's log (`boot.log`), its save copy and `captures\` (the frames and `stability.json`).
+A baseline is the `captures` folder of a run that was looked at and found right: `-Accept` copies a passing run's
+captures to `-Baseline`. Keep one per build of the game and per set of loader options, outside the repository (the
+frames are the game's pictures). A change is judged against the baseline of the commit it started from.
+
+A capture run idles the presenting queue at every present, which changes the timing of the frames it reads back.
+Faults that depend on timing can hide or show because of it, so a boot with single captures (`--capture-presents`)
+stays part of checking a change.
+
 ## Which option for which question
 
 Loader options that add diagnostics; all are off by default. "Cost" says what the option does to the run.
