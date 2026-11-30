@@ -250,55 +250,21 @@ a grid of half-tiles over the whole frame that no capture without it shows: rect
 So the next speed-up is in the barriers around indirect work, not a video-memory image; the write marks below wait
 until a frame shows reads of the GPU pool to cost something.
 
-### Video memory images of game memory (design notes)
+### Video memory images of game memory
 
-`--gpu-memory-vram` (branch lane-vram, parked) was not faster for two reasons its logs show:
+A copy of game memory in video memory pays only once the GPU's writes can be found. The game's flags call nearly
+all of it GPU-writable (of the GPU pool only the first 38 MiB are GPU read-only), so without knowing which pages a
+program stored to, every CPU access to such a page has to bring it back first.
 
-- It images little of what is read. It moves slot-133 buffers of 1 MiB or more on XMem pages: 21 to 32 buffers,
-  162 to 379 MiB. The 480 to 540 buffers in the game's graphics heap (457 to 592 MiB), the pool
-  the address map reads for mesh shaders and every address a program computes stay in system memory.
-- Where the game says the GPU may write (PAGE_GRAPHICS_READWRITE, nearly all of it), nothing tells which pages
-  the GPU did write, so any CPU access to such a page brings 512 KiB down after waiting for every queue: 36,835 MiB
-  read back and 113,775 ms waited in one boot. An earlier form compared instead (271,640 ms syncing).
+| Project | How it finds GPU writes |
+|---|---|
+| VIctory (PR #3102; facts from its code and docs) | translated programs set a bit per 64 KiB page at every store; only marked pages come back after a submission |
+| XCL's coherent-window shadow | it does not: GPU writes are read back only at Map and after the lists' memory writes |
+| This loader | not yet: write marks are a translator change. Without it, the write-combined pieces of the GPU pool can live in video memory at the game's address ([Homes by attribute](#homes-by-attribute)) |
 
-VIctory (PR #3102, GPL-3.0; facts from its code and docs) images title buffers in GPU upload heaps:
-
-- **CPU writes:** pages are made read-only (64 KiB units) and a vectored handler marks them; write watch only
-  tells which pools are tracked. Writes by the kernel and the runtime (file reads, DirectStorage) are reported by
-  hand. A page mapped at several addresses is guarded at each, and a write at one marks every copy. A submission
-  refreshes the ranges it binds, and for programs with computed addresses every copy its page table names.
-- **GPU writes:** translated programs set a bit per 64 KiB page at every store through a view (write marks); after
-  the submission only marked pages come back from video memory (one GPU copy into a system-memory mirror, 0.05 ms
-  plus the bytes) and are compared with title memory. Ranges written without marks are snapshot before and
-  compared after, which costs more than it saves when large.
-- **Measured** (RTX 5070 Ti, synthetic submissions; no figure from a real frame is published): GPU time 44 to
-  16 ms with read-only copies in video memory and to 11 ms with written ones too, of which 9 ms is marking,
-  because the mark bitmap sits in system memory.
-
-XCL's shadow of its coherent window (XCL_UMA_SHADOW, for GPUs without OpenExistingHeapFromAddress) uploads the CPU's
-writes found by write watch before each submission and reads GPU writes back only at Map and after the lists'
-memory writes: it does not find program stores either.
-
-For this loader:
-
-- Write watch does not apply: the pool and the GPU pool are views of sections (MEM_WRITE_WATCH is for VirtualAlloc
-  memory). Page guards do (`VramPages` on lane-vram), at every address a frame is mapped at, with DirectStorage's
-  writes through the store reported (`ObserveWrites`).
-- The game's flags prove little: of the GPU pool only the first 38 MiB are GPU read-only (0x1004, 0x1404,
-  0x8404); constants are in its 47 MiB write-combined read-write piece (0x2404), buffer-view data in the 27 MiB
-  write-combined read-only one (0x8404), and the streaming pool is all read-write.
-- So the step that makes an image pay is the same as VIctory's: **write marks from the translator** (a bit per
-  64 KiB page at every store through the address map's UAVs, in a video-memory bitmap read back with the fence).
-  With them the image of the section windows can be the GPU's only copy (SRV and UAV of each page), pages come
-  down only where marked, and CPU reads of unmarked pages need no fault. It is a FiveStar.Shaders change and
-  belongs in a translator batch.
-- Without the translator, two pieces are safe: the write-combined pieces of the GPU pool as GPU upload memory
-  mapped at the game's address (no sync at all: the game declared it does not read them; needs XMem to back a
-  reservation with a mapping that is not a section, and the address steering of lane-drvheap, not tried on a BAR
-  mapping), and images of the pages the flags make GPU read-only.
-
-The game calls the device right after mapping (vtable +0x250 with the address and page count at 0x141E6C2BB,
-+0x428 after the five pieces at 0x141E8684C); these are the hooks for registering the memory with the GPU.
+Write watch does not apply to the pools (they are views of sections); page guards do, at every address a frame is
+mapped at. The game calls the device right after mapping (vtable +0x250 with the address and page count at
+0x141E6C2BB, +0x428 after the five pieces at 0x141E8684C): the hooks for registering the memory with the GPU.
 
 ## Memory census
 
@@ -340,7 +306,7 @@ Texture memory: of 32,465 guarded blocks holding textures, the game's CPU wrote 
 textures with no reported write; all but one had been written by DirectStorage (a frame mapped at several addresses was
 reported at its last one only, since fixed for `--texture-convert-once`).
 
-### Classes and homes (boot whm5)
+### Classes and homes
 
 Load and 70 s at the first prompt, guards on one page in 16, convert-once off (it shares the guards), MiB of blocks
 with a count. XMemAlloc is asked for memory types 0 and 7 only (22 calls, 95 MiB), so every graphics class is

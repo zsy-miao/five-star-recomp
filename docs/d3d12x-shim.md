@@ -406,7 +406,7 @@ for the last present's token). The shim's blocks give way instead of the waits:
 
 The writers of a cell are remembered four deep (`WriterHistory`): the game records the next frame's write while the
 last one is still queued, so the last recorded writer alone read "not submitted" for a write that was on its way.
-wh1 (cutscene and prompt, three capture runs of 40): 9,987 waits, 8,423 waited for on the GPU, none released unmet,
+One boot (cutscene and prompt, three capture runs of 40): 9,987 waits, 8,423 waited for on the GPU, none released unmet,
 no timeout, no block of ours had to give way; the longest frames (the story load and the cut to gameplay) as before.
 `--release-waits` brings back the releases the next paragraph describes; `--keep-all-waits`, `--keep-waits` and
 `--keep-waits-at-present` act only with it.
@@ -416,8 +416,8 @@ be: when a submission that writes the cell a value that meets the wait is alread
 are stamped with the queue's shim fence and the value its submission ends at, `MemoryWaitWriters.Ran`), the waiting
 queue is given a desktop queue Wait on that fence and value, nothing at all when the writer is earlier on the same
 queue. No thread of ours and no look at memory is involved, and the reader runs after the writer's whole submission:
-at least as late as the console, which goes on at the write itself. Most writer lists hold waits of their own (wh2:
-with whole submissions only, 1 wait of 8,195 could be ordered this way), and such a list's fence can be reached long
+at least as late as the console, which goes on at the write itself. Most writer lists hold waits of their own (with
+whole submissions only, 1 wait of 8,195 could be ordered this way), and such a list's fence can be reached long
 after its write, behind a wait whose writer waits for this reader. So a list cut at its waits signals the queue's
 fence of segments after each segment (`MemoryWaits.SegmentRan`), its writes are stamped per segment, and a reader waits
 for the segment that holds the write only.
