@@ -9,7 +9,7 @@ namespace FiveStar.Loader.Tests;
 
 /// <summary>
 /// A list still running from its last submission: the same recording waits on the CPU before it runs again, a new
-/// recording does not (its queue's order, or a GPU wait on another queue).
+/// recording does not, on any queue.
 /// </summary>
 public sealed unsafe class D3D12XListSubmissionTests
 {
@@ -21,7 +21,6 @@ public sealed unsafe class D3D12XListSubmissionTests
 
     private static int _cpuWaits;
     private static int _gpuWaits;
-    private static ulong _gpuWaitValue;
 
     [Fact]
     public void A_new_recording_on_the_same_queue_runs_in_its_order_without_any_wait()
@@ -33,13 +32,12 @@ public sealed unsafe class D3D12XListSubmissionTests
     }
 
     [Fact]
-    public void A_new_recording_on_another_queue_waits_for_the_last_run_on_the_gpu()
+    public void A_new_recording_on_another_queue_does_not_wait_for_the_last_run()
     {
         Run(resetSince: 1, sameQueue: false);
 
         Assert.Equal(0, _cpuWaits);
-        Assert.Equal(1, _gpuWaits);
-        Assert.Equal(LastRun, _gpuWaitValue);
+        Assert.Equal(0, _gpuWaits);
     }
 
     [Fact]
@@ -55,7 +53,6 @@ public sealed unsafe class D3D12XListSubmissionTests
     {
         _cpuWaits = 0;
         _gpuWaits = 0;
-        _gpuWaitValue = 0;
 
         var vtable = (nint*)NativeMemory.AllocZeroed(Slots, (nuint)sizeof(nint));
         var fence = (nint*)NativeMemory.AllocZeroed(1, (nuint)sizeof(nint));
@@ -121,7 +118,6 @@ public sealed unsafe class D3D12XListSubmissionTests
     private static int Wait(nint self, nint fence, ulong value)
     {
         _gpuWaits++;
-        _gpuWaitValue = value;
 
         return 0;
     }
