@@ -33,6 +33,25 @@ public sealed class RayTracingProgramsTests : IDisposable
     }
 
     [Fact]
+    public void The_passes_that_light_untraced_reflection_rays_with_the_sky_stay_stand_ins()
+    {
+        // With the reflection trace held every binned ray counts as missed and the glass layer's fallback rays take the
+        // sky probe: bright sky tiles on window glass in a dark room. The volumetric, water and screen-probe forms run.
+        Assert.True(RayTracingPrograms.Skips(Program("sr_tracing~CS_RayMiss"), _folder, scanner: null));
+        Assert.True(RayTracingPrograms.Skips(Program("sr_tracing~CS_DeferredFallbacksAlpha_SkyProbe"), _folder, scanner: null));
+
+        string[] run =
+        [
+            "sr_tracing~CS_RayMiss_Volumetrics",
+            "sr_tracing~CS_DeferredFallbacksWater_SkyProbe",
+            "sr_tracing~CS_ResolveScreenSpace",
+            "indirect_diffuse_lighting~CS_ScreenProbe_RayMiss",
+        ];
+
+        Assert.All(run, name => Assert.False(RayTracingPrograms.ServesRays(Program(name))));
+    }
+
+    [Fact]
     public void A_fallback_or_a_pass_named_for_ray_tracing_that_traces_no_ray_is_built()
     {
         // No image_bvh instruction in any: the laser fallback stores "no hit" (0x7f7fffff) per light, the mask generators
