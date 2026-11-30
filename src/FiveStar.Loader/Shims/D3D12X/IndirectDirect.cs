@@ -11,8 +11,11 @@ namespace FiveStar.Loader.Shims.D3D12X;
 /// An ExecuteIndirect run on the game's own record buffer, with no clamped copy of ours in between. The console
 /// validates nothing: every record it executes is valid, so the clamp (<see cref="IndirectClamp"/>) only protects
 /// against producers the loader skipped, and a copy is one more thing that can be read at another time than the draw.
-/// Taken here: a mesh draw without a count buffer whose pipeline is named in <see cref="Texts"/> (the G-buffer
-/// pipelines first), while no draw or dispatch was skipped for a pipeline still being built during the last
+/// Taken here: a mesh draw without a count buffer whose pipeline is named in <see cref="Texts"/> (the G-buffer and
+/// cascade shadow pipelines: about 770,000 of a boot's 1.3 million mesh ExecuteIndirects; with every mesh pipeline
+/// taken, w-c9 drew a stretched band across the picture in 2 of 40 frames, so the others stay clamped until the
+/// family is found: the clamp also forces a mesh record's second and third counts to at most 1, which the desktop
+/// multiplies in and the console does not read), while no draw or dispatch was skipped for a pipeline still being built during the last
 /// <see cref="QuietPresents"/> presents and no dispatch of its own recording was. Passes held by
 /// <c>--skip-pipelines</c> are skipped in every frame and do not count: the picture is judged with them held.
 /// Everything else is clamped as before.
@@ -27,7 +30,7 @@ internal static unsafe class IndirectDirect
 
     private static readonly ConcurrentDictionary<nint, bool> Named = new();
     private static readonly ConcurrentDictionary<nint, bool> Held = new();
-    private static IReadOnlyList<string> _texts = ["PS_Deferred"];
+    private static IReadOnlyList<string> _texts = ["PS_Deferred", "PS_TexturedDeferred", "CascadeShadows"];
     private static long _lastSkip = Never;
     private static long _direct;
     private static long _behindSkip;
