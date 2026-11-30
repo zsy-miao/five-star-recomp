@@ -258,12 +258,18 @@ existing driver mapping). CPU writes reach the GPU at the next ExecuteCommandLis
 fence. Windows refuses VirtualProtect, decommit and release on the mapping, so the game's own VirtualFree cannot pull
 it from under the GPU. Adjacent 64 MiB pieces of one range can have different homes.
 
-**State: parked.** The game's 2.2 GiB write-combined heap lands at its address on the game's device, and the device
-is lost at the first GPU copy into the heap: Aftermath names a front-end write that failed to translate its address.
-The same copies run standalone. The GPU writes this memory (copies, bottom-of-pipe cells, the command processor's
-own writes), so GPU-written ranges would have to stay out of such a heap. Not started: write-combined XMem frames
-(the 1.6 GiB range, the GPU pool's pieces), which need the page store to give frames from an upload heap mapped at
-the reservation.
+**Why the device was lost.** The heap was made with flag 0x800, meant as ALLOW_WRITE_WATCH (0x200) but
+D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT: the GPU's first write into the never-resident heap hung it (Aftermath: a
+front-end write that failed to translate its address). WARP ignores residency, so the tests there passed. The driver
+takes every kind of GPU write into a resident upload heap (copies on all three queues, unordered access,
+WriteBufferImmediate, query resolves). `FIVESTAR_BAR_PROBE=1` (with the option) runs copies of the loader's own into
+the heap's last page once a second and each of the game's first copies into it first (`BarHeapProbe`); the
+removal report counts the GPU writes recorded into the heap by kind.
+
+**State: works, off by default.** With the flag fixed the heap holds the whole 2.2 GiB through the boot and the
+GPU's busiest queue does about 40% less work a frame ([Measured](#measured)). It stays an A/B until more boots with
+capture runs show whether one frame of a stretched streak in the one such boot (I10) is its doing. Not started: write-combined XMem frames (the 1.6 GiB range, the GPU pool's pieces), which need
+the page store to give frames from an upload heap mapped at the reservation.
 
 ## Measured
 
@@ -279,7 +285,8 @@ RTX 4090 unless named; queue #1 GPU ms a frame where a scene is named.
 | Full twins (5.6 GiB: GPU pool window and buffers of 1 MiB or more) | device lost 30 s after the first world frame: programs read GPU-written counts up to 60 presents old |
 | Leading programs replayed alone (`fivestar shader replay --game-memory video\|system`, median of 10) | CS_HairTileClassify 33 to 38 ms in the frame, 0.011 ms replayed in either memory; CS_PedStandardSkinning_8 15 to 17 ms (268 dispatches), 0.005; CS_MatMulAlignedOperation 12 to 20 ms, 0.004 to 0.005; CS_ScreenProbes_GenerateShaderBins 7.5 to 9 ms, 0.011 to 0.012; CS_ProjDecalClassify 5 to 17 ms, 0.010 to 0.012 |
 | `--indirect-batch` over a boot | 5 million clamps to 340 thousand passes; 303.9 to 241.7 and 149.7 to 119.9 ms, every program's pass time unchanged |
-| `--bar-graphics-memory` | device lost about 25 s into boot (two boots); with `--bar-graphics-memory-mib 1024` about 60 s; a driver CUSTOM heap at the same address the same way |
+| `--bar-graphics-memory`, before the heap flag fix | device lost about 25 s into boot (the heap was made not resident) |
+| `--bar-graphics-memory` against without, two boots each, prologue to the "Move around" screen | queue #1 busy 95 and 96 against 164 and 165 ms a frame at 90 s, 107 and 110 against 181 and 183 at 120 s, 174 and 175 against 272 and 276 at 150 s; the screen reached at 164 and 166 s against 180 s; frames there 302 and 316 against 379 ms; the stability gate's rows pass in all four; I10 (one boot each with a capture run) passes without, fails with: one frame of 34 with a white streak (worst block 113 against 75) |
 
 So a frame is bound by how its work is serialized (a pass's `--gpu-timings` time includes what its queue waited
 for), not by where game memory lives; the next speed-up is in the barriers around indirect work.
@@ -301,7 +308,7 @@ for), not by where game memory lives; the next speed-up is in the barriers aroun
 | `--in-place-window <MB>` | the largest heap opened in place over game memory (64 to 1024 MB, a power of two, default 1024): sections and, with ID3D12Device13, the game's own allocations open in windows of it as used. XCL users on NVIDIA lost the device at the world load less often with 512 |
 | `--evict-windows` | prototype, off: section windows as a cache over the budget ([GPU visibility](#gpu-visibility)) |
 | `--reserve-gpu-system-memory <GB>` | debugging: upload buffers of this size held from device creation, so the budget is as tight as on a machine with less RAM; they take that much RAM |
-| `--bar-graphics-memory`, `--bar-graphics-memory-mib <n>` | off, an A/B: the game's committed write-combined graphics memory (at least 32 MiB, address left to the system) is a GPU upload heap at the game's address; the second puts only the first n MiB of each such allocation there (a bisect by range). Parked ([Homes by attribute](#homes-by-attribute)) |
+| `--bar-graphics-memory`, `--bar-graphics-memory-mib <n>` | off, an A/B: the game's committed write-combined graphics memory (at least 32 MiB, address left to the system) is a GPU upload heap at the game's address; the second puts only the first n MiB of each such allocation there (a bisect by range). `FIVESTAR_BAR_PROBE=1` adds the probe ([Homes by attribute](#homes-by-attribute)) |
 | `--gpu-upload-heaps` | an A/B, off: the descriptor window, address map and user-data ring in GPU upload heaps where the device has them (D3D12 options 16; `GpuUploadHeaps`, after Kelvaroq's patches 0022 and 0039) |
 | `--vram-twin-ceiling <presents>[,pool][,<MiB>]` | a measurement, not for play: twins in video memory ([the ceiling](#the-ceiling-twins-that-are-never-synced), `VramTwins`) |
 | `--memory-census <file>`, `--memory-census-guards <n>` | the census ([Memory census](#memory-census)) |

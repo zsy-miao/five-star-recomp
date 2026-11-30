@@ -84,6 +84,11 @@ internal sealed class MemoryCensus : IDisposable
     [HotPath]
     public static void Gpu(ulong address, ulong bytes, bool write)
     {
+        if (write)
+        {
+            Shims.D3D12X.BarHeapMemory.NamedWrite(address, bytes);
+        }
+
         var census = Active;
 
         if (census is null || address == 0)

@@ -80,7 +80,9 @@ internal static unsafe class ListQuerySlots
         try
         {
             nint desktopHeap = ShimContext.Runtime.D3D12X.Objects.Unwrap(heap);
+            Memory.MemoryCensus.Gpu(BufferCopies.GameAddress(destination, offset), (ulong)count * sizeof(ulong), write: true);
             nint buffer = BufferCopies.Desktop(destination, ref offset);
+            BarHeapMemory.QueryResolve(buffer);
 
             if (type > LastDesktopType || desktopHeap == 0 || buffer == 0 || count == 0)
             {
