@@ -886,24 +886,6 @@ internal sealed class CommandLineParser
 
                 return true;
             default:
-                return ApplyTargetClears(option);
-        }
-    }
-
-    /// <summary>The accumulating-image diagnostics: the clear census and the per-frame clear.</summary>
-    private bool ApplyTargetClears(string option)
-    {
-        switch (option)
-        {
-            case "--target-clear-census":
-                _options.TargetClearCensus = true;
-
-                return true;
-            case "--clear-targets-each-frame":
-                _options.ClearTargetsEachFrame = true;
-
-                return true;
-            default:
                 return ApplyPerformance(option);
         }
     }

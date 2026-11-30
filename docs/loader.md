@@ -331,7 +331,6 @@ One line per option; the page in the last column has the mechanism. `fivestar-lo
 | `--watch-address <hex>[:bytes]\|texture:WxH:format` | off | logs what reaches a console range or the textures of a shape | [GPU resources](gpu-resources.md) |
 | `--watch-transient`, `--trace-pool-stores` | off | follow the game's transient-memory pool; trace programs' stores into it | [debugging](debugging.md#transient-pool-watch) |
 | `--watch-hang`, `--watch-movies`, `--watch-decorations`, `--log-file-reads <text,...>` | off | follow the game's hang watchdog, Bink movies, decoration atlas and file reads | [debugging](debugging.md#hang-watchdog) |
-| `--target-clear-census`, `--clear-targets-each-frame` | off | which render targets the game clears; clear each at its first bind | |
 
 Accepted without effect, for old command lines: `--typed-image-views`, `--depth-twins`, `--mirror-table-records reach`,
 `--clamp-enhanced-barriers`, `--texture-convert-once`, `--ring-pinning`. Internal, set by the loader's own child
