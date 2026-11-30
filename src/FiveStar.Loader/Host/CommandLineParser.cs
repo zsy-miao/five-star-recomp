@@ -1080,6 +1080,10 @@ internal sealed class CommandLineParser
                 _options.TextureStateDump = StateDump(Next());
 
                 return true;
+            case "--texture-upload-profile":
+                _options.TextureUploadProfile = Next();
+
+                return true;
             default:
                 throw new CommandLineException($"unknown argument {option}");
         }

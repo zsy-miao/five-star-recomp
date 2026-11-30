@@ -611,6 +611,7 @@ internal sealed unsafe class GpuTextures : IDisposable
         long upload = System.Diagnostics.Stopwatch.GetTimestamp();
         bool uploaded = Uploader.Upload(device, texture, source);
         TextureRefreshStats.AddUpload(upload, texture.Size);
+        TextureUploadProfile.Filled(_readStart, texture.Size);
         TextureRefreshCauses.Whole(texture.Size);
 
         if (uploaded)
@@ -826,6 +827,7 @@ internal sealed unsafe class GpuTextures : IDisposable
         // showed a band of another frame across it.
         TextureRefreshCauses.Frame(frame);
         TextureUploadFrames.Frame(frame);
+        TextureUploadProfile.Frame(frame);
         Writes.NextFrame();
 
         foreach (var texture in textures)
@@ -842,8 +844,9 @@ internal sealed unsafe class GpuTextures : IDisposable
         }
 
         // Streams (new bytes at every check: a video plane) are filled on the GPU from game memory; the rest are read here.
-        var onCpu = Detiles.Refresh(device, textures);
-        Parallel.ForEach(onCpu, new ParallelOptions { MaxDegreeOfParallelism = TextureRefreshWorker.SettleThreads }, texture => CheckOnCpu(device, texture));
+        List<GpuTexture> onCpu = [];
+        TextureUploadProfile.As(TextureUploadProfile.Submission, () => onCpu = Detiles.Refresh(device, textures));
+        Parallel.ForEach(onCpu, new ParallelOptions { MaxDegreeOfParallelism = TextureRefreshWorker.SettleThreads }, texture => TextureUploadProfile.As(TextureUploadProfile.Submission, () => CheckOnCpu(device, texture)));
     }
 
     /// <summary>A frame check on the CPU, its outcome noted for <see cref="Detiles"/>: whether it uploaded new bytes.</summary>

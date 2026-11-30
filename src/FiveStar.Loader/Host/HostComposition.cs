@@ -275,6 +275,11 @@ internal static class HostComposition
         Memory.CensusGuards.Stride = Math.Max(1, options.MemoryCensusGuards);
         Shims.D3D12X.Resources.GpuTextures.StateDump = options.TextureStateDump;
 
+        if (options.TextureUploadProfile is not null)
+        {
+            Shims.D3D12X.Resources.TextureUploadProfile.WriteTo(options.TextureUploadProfile);
+        }
+
         Shims.D3D12X.Resources.GpuDetiles.Enabled = options.GpuDetile;
         Shims.D3D12X.BarHeapMemory.Enabled = options.BarGraphicsMemory;
         Shims.D3D12X.BarHeapMemory.Limit(options.BarGraphicsMebibytes);
