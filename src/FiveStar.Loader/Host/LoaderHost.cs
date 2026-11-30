@@ -85,6 +85,7 @@ internal sealed class LoaderHost
 
         Finish();
         rc = EndStability(rc);
+        ManagedProfile.Finish();
         _log.Info($"done, exit code {rc}");
 
         return rc;
@@ -848,6 +849,8 @@ internal sealed class LoaderHost
         Memory.MemoryCensus.WriteNow();
         LogStubs();
         int rc = EndStability(ExecutableRunner.TimedOut);
+
+        ManagedProfile.Finish();
 
         _log.Info($"done, exit code {rc} (the game's threads are still running: the process ends without cleanup)");
         Console.Out.Flush();

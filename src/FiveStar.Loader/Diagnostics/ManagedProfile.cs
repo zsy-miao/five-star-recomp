@@ -46,12 +46,19 @@ internal sealed unsafe class ManagedProfile
         ("fivestar", "loader"),
     ];
 
+    /// <summary>How long the end of a run waits for a session it cut short to stop and write its rundown.</summary>
+    private static readonly TimeSpan FinishTimeout = TimeSpan.FromSeconds(30);
+
+    private static ManagedProfile? _current;
+
     private readonly LoadedImage? _main;
     private readonly string _path;
     private readonly TimeSpan _start;
     private readonly TimeSpan _length;
     private readonly LoaderLog _log;
     private readonly Dictionary<uint, (string Class, string Name)> _threads = [];
+    private readonly TaskCompletionSource _stop = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private ManagedProfile(LoadedImage? main, string path, TimeSpan start, TimeSpan length, LoaderLog log)
     {
@@ -100,7 +107,29 @@ internal sealed unsafe class ManagedProfile
     {
         var main = images.All.FirstOrDefault(image => !image.Pe.IsDll);
         var profile = new ManagedProfile(main, path, start, length, log);
+        Volatile.Write(ref _current, profile);
         new Thread(profile.Run) { IsBackground = true, Name = "fivestar managed profile" }.Start();
+    }
+
+    /// <summary>
+    /// The run ends (the process is about to terminate): a session in its window stops now and writes its rundown and
+    /// thread table, so a window the run cut short still gives a readable trace; one not started yet never starts.
+    /// </summary>
+    public static void Finish()
+    {
+        var profile = Volatile.Read(ref _current);
+
+        if (profile is null)
+        {
+            return;
+        }
+
+        profile._stop.TrySetResult();
+
+        if (!profile._done.Task.Wait(FinishTimeout))
+        {
+            profile._log.Warn($"{Prefix}the session did not stop within {FinishTimeout.TotalSeconds:F0} s: {profile._path} may be cut short");
+        }
     }
 
     /// <summary>A thread's class from its start address (the game's image) or its name.</summary>
@@ -124,7 +153,21 @@ internal sealed unsafe class ManagedProfile
 
     private void Run()
     {
-        Thread.Sleep(_start);
+        try
+        {
+            if (!_stop.Task.Wait(_start))
+            {
+                Record();
+            }
+        }
+        finally
+        {
+            _done.TrySetResult();
+        }
+    }
+
+    private void Record()
+    {
         EventPipeSession session;
 
         try
@@ -144,7 +187,13 @@ internal sealed unsafe class ManagedProfile
         while (clock.Elapsed < _length)
         {
             NoteThreads();
-            Thread.Sleep(NoteMilliseconds);
+
+            if (_stop.Task.Wait(NoteMilliseconds))
+            {
+                _log.Info($"{Prefix}the run ends after {clock.Elapsed.TotalSeconds:F0} s of the window: the session stops now");
+
+                break;
+            }
         }
 
         session.Stop();
