@@ -58,31 +58,67 @@ internal sealed class PipelineJournal : IDisposable
         }
     }
 
-    /// <summary>The journal in <paramref name="folder"/> for appending; a damaged one starts over.</summary>
+    /// <summary>
+    /// The journal in <paramref name="folder"/> for appending. Damage never stops a boot: a file that is not a journal
+    /// starts over, and records that name nothing (a cut-off record, a count or length that is not one) are dropped from
+    /// the file, logged; the pipelines they named are journalled again at their next use.
+    /// </summary>
     public static PipelineJournal Open(string folder)
     {
         var path = Path.Combine(folder, FileName);
-        var records = PipelineJournalFile.Records(path);
+        var read = PipelineJournalFile.Records(path);
+        var records = read?.Where(record => Decode(record, 0) is not null).ToList() ?? [];
         var file = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read, Unbuffered);
+        long before = file.Length;
+        long whole = PipelineJournalFile.HeaderSize + records.Sum(record => (long)sizeof(int) + record.Length);
 
-        if (records is null)
+        if (read is null || records.Count < read.Count)
         {
-            file.SetLength(0);
-            var header = new BinaryWriter(file);
-            header.Write(PipelineJournalFile.Magic);
-            header.Write(PipelineJournalFile.Version);
-            header.Flush();
-            records = [];
-        }
-        else
-        {
-            // A record cut off by a crash is dropped, so the next one starts where it started.
-            file.SetLength(PipelineJournalFile.HeaderSize + records.Sum(record => (long)sizeof(int) + record.Length));
+            Rewrite(file, records);
         }
 
+        if (before > 0 && before != whole)
+        {
+            ShimContext.Log?.Warn($"[d3d12_xs] pipeline journal {path} was damaged: {Damage(read, records)}; kept {records.Count} records, the rest are journalled again at their next use");
+        }
+
+        // Also a record cut off by a crash, so the next one starts where it started.
+        file.SetLength(whole);
         file.Seek(0, SeekOrigin.End);
 
         return new PipelineJournal(file, records);
+    }
+
+    /// <summary>The file anew: the header and <paramref name="records"/>, each framed by its length.</summary>
+    private static void Rewrite(FileStream file, List<byte[]> records)
+    {
+        file.SetLength(0);
+        var writer = new BinaryWriter(file);
+        writer.Write(PipelineJournalFile.Magic);
+        writer.Write(PipelineJournalFile.Version);
+
+        foreach (var record in records)
+        {
+            writer.Write(record.Length);
+            writer.Write(record);
+        }
+
+        writer.Flush();
+    }
+
+    private static string Damage(List<byte[]>? read, List<byte[]> kept)
+    {
+        if (read is null)
+        {
+            return "not a journal, started over";
+        }
+
+        if (kept.Count < read.Count)
+        {
+            return $"{read.Count - kept.Count} records name nothing";
+        }
+
+        return "its last record was cut off";
     }
 
     /// <summary>The descriptions of the journal in <paramref name="folder"/> in first-use order; none without one.</summary>
