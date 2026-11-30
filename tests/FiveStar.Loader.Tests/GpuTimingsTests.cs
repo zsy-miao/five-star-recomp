@@ -129,6 +129,128 @@ public sealed class GpuTimingsTests
         }
     }
 
+    /// <summary>
+    /// The load that once left most recordings untimed (2,048 blocks, each busy for 2 s): 5,000 recordings a frame on
+    /// lists the game resets and records anew, each frame submitted while the one before is unread, so 25,000 recordings
+    /// pass through 16,384 blocks with 10,000 in flight. A list recorded once and submitted with every frame keeps its
+    /// block all along: handed to another recording, its timestamps would land in that one's sums.
+    /// </summary>
+    [WarpFact]
+    public void Every_recording_of_heavy_frames_is_timed_and_a_list_submitted_again_keeps_its_block()
+    {
+        // Released after the timings let go of them (Detach): the collecting thread asks the fence.
+        using var gpu = GpuDevice.CreateWarp(debugLayer: false);
+        using var context = new CommandContext(gpu.Device);
+        using var queue = gpu.Device.CreateCommandQueue(new CommandQueueDescription(CommandListType.Direct));
+        using var fence = gpu.Device.CreateFence(0);
+
+        try
+        {
+            GpuTimings.Detach();
+            GpuTimings.Enable(true);
+            GpuTimings.Attach(gpu.Device.NativePointer, null);
+            GpuTimings.Name = Name;
+            Record(Kept, context.List.NativePointer);
+
+            for (ulong frame = 1; frame <= HeavyFrames; frame++)
+            {
+                HeavyFrame(context, queue, fence, frame);
+            }
+
+            fence.Signal(HeavyFrames);
+            GpuTimings.CollectNow();
+
+            Assert.Equal(0L, GpuTimings.Missed);
+            Assert.Equal((long)HeavyFrames * (RecordingsPerFrame + 1), GpuTimings.Timed);
+            Assert.Null(GpuTimings.Incomplete);
+            Assert.Contains("; 0 recordings without a free block, 0 read after their block was reused, 0 with timestamps out of order, ", GpuTimings.Report(HeavyFrames), StringComparison.Ordinal);
+        }
+        finally
+        {
+            GpuTimings.Detach();
+            GpuTimings.Name = Shims.D3D12X.QueueProgress.PipelineName;
+        }
+    }
+
+    /// <summary>
+    /// More recordings in flight than there are blocks (their fence never passes): the next one is not timed, which the
+    /// report says and the boot's last warning repeats, so a gap in the timings cannot pass for GPU idle time again.
+    /// </summary>
+    [WarpFact]
+    public void A_recording_without_a_free_block_is_counted_and_warned_about()
+    {
+        using var gpu = GpuDevice.CreateWarp(debugLayer: false);
+        using var context = new CommandContext(gpu.Device);
+        using var queue = gpu.Device.CreateCommandQueue(new CommandQueueDescription(CommandListType.Direct));
+        using var fence = gpu.Device.CreateFence(0);
+
+        try
+        {
+            GpuTimings.Detach();
+            GpuTimings.Enable(true, perPipeline: true);
+            GpuTimings.Attach(gpu.Device.NativePointer, null);
+            GpuTimings.Name = Name;
+
+            for (int i = 0; i < PipelineBlocks + 1; i++)
+            {
+                GpuTimings.Reset(List);
+                Record(List, context.List.NativePointer);
+                GpuTimings.Executed(1, queue.NativePointer, fence.NativePointer, ulong.MaxValue - 1, [List]);
+            }
+
+            context.ExecuteAndWait();
+            GpuTimings.CollectNow();
+
+            Assert.Equal(1L, GpuTimings.Missed);
+            Assert.StartsWith("[gpu] timings incomplete: 1 recordings got no timings (0 did)", GpuTimings.Incomplete, StringComparison.Ordinal);
+            Assert.EndsWith("; NOT EVERY RECORDING WAS TIMED: these times are lower bounds", GpuTimings.Report(1), StringComparison.Ordinal);
+        }
+        finally
+        {
+            GpuTimings.Detach();
+            GpuTimings.Name = Shims.D3D12X.QueueProgress.PipelineName;
+        }
+    }
+
+    private const int HeavyFrames = 5;
+    private const int RecordingsPerFrame = 5000;
+    private const int RecycledLists = 64;
+
+    /// <summary>The blocks with <c>--gpu-timings-pipelines</c>: 16,384 blocks of 256 queries as blocks of 1,024.</summary>
+    private const int PipelineBlocks = 4096;
+
+    /// <summary>A list recorded once and submitted with every frame, and the first of the lists reset for every recording.</summary>
+    private const nint Kept = 0x2000;
+    private const nint Recycled = 0x3000;
+
+    /// <summary>
+    /// One frame: its recordings and the kept list submitted to end at fence value <paramref name="frame"/>, executed,
+    /// and the frame before read (its fence value passes only now).
+    /// </summary>
+    private static void HeavyFrame(CommandContext context, ID3D12CommandQueue queue, ID3D12Fence fence, ulong frame)
+    {
+        for (int i = 0; i < RecordingsPerFrame; i++)
+        {
+            nint recycled = Recycled + (i % RecycledLists);
+            GpuTimings.Reset(recycled);
+            Record(recycled, context.List.NativePointer);
+            GpuTimings.Executed(1, queue.NativePointer, fence.NativePointer, frame, [recycled]);
+        }
+
+        GpuTimings.Executed(1, queue.NativePointer, fence.NativePointer, frame, [Kept]);
+        context.ExecuteAndWait();
+        fence.Signal(frame - 1);
+        GpuTimings.CollectNow();
+    }
+
+    /// <summary>One recording of two passes into the desktop list <paramref name="list"/>, closed.</summary>
+    private static void Record(nint id, nint list)
+    {
+        GpuTimings.Work(id, list, compute: true, Culling);
+        GpuTimings.Work(id, list, compute: false, Lighting);
+        GpuTimings.BeforeClose(id, list);
+    }
+
     [WarpFact]
     public void A_sampled_indirect_execution_reports_its_first_clamped_record()
     {
