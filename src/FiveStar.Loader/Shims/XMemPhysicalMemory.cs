@@ -257,8 +257,9 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
         return mapped;
     }
 
-    /// <summary>The frame mapped at <paramref name="address"/>; 0 when none is.</summary>
-    private ulong FrameAt(nint address)
+    /// <summary>The frame mapped at <paramref name="address"/> (not translated by <see cref="CpuAddress"/>); 0 when none is.</summary>
+    [HotPath]
+    public ulong FrameAt(nint address)
     {
         return _reservations.Find(address)?.FrameAt(address) ?? 0;
     }

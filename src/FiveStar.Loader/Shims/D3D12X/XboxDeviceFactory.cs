@@ -86,7 +86,7 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
 
         Uploads = new UploadArena(() => (nint)UploadBuffers.Create(Objects, PlacedResources.Addresses, log, UploadArena.Capacity, "list slot 148: upload ring"));
 
-        ConstantCopies = new ConstantCopies(() => (nint)UploadBuffers.Create(Objects, PlacedResources.Addresses, log, ConstantCopies.Capacity, "constant copies"), (address, size) => (nint)MemorySource.Find(address, size));
+        ConstantCopies = new ConstantCopies(() => (nint)UploadBuffers.Create(Objects, PlacedResources.Addresses, log, ConstantCopies.Capacity, "constant copies"), MemorySource);
         AddressBuffers = new AddressBufferViews(GameMemory);
         AddressViews = new AddressShaderViews(Textures, AddressBuffers, Warnings, log);
         MemoryViews = new GameMemoryViews(memory, SectionHeaps, Warnings, log);

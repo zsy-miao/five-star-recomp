@@ -192,12 +192,17 @@ public sealed unsafe class CopyLifetimeTests : IDisposable
         Assert.Equal(before, DescriptorRing.ReusedEarly);
     }
 
-    [Fact]
-    public void Constants_rewritten_after_their_view_was_made_are_read_again_at_the_submission()
+    /// <summary>Both kinds of source: one page of the page store (read from its view, checked by frame) and any other.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Constants_rewritten_after_their_view_was_made_are_read_again_at_the_submission(bool paged)
     {
         nint memory = Memory((nuint)ConstantCopies.Capacity);
         nint source = Memory(ConstantRounded);
-        var copies = new ConstantCopies(() => memory, (address, _) => Readable(address, source));
+        nint moved = Memory(ConstantRounded);
+        var pages = new ConstantPages(Source, source, paged);
+        var copies = new ConstantCopies(() => memory, pages);
         *(uint*)source = 1;
 
         ulong copy = copies.Copy(Source, ConstantBytes, ConstantRounded, present: 1);
@@ -213,6 +218,20 @@ public sealed unsafe class CopyLifetimeTests : IDisposable
         *(uint*)source = Marker;
         copies.Refresh(present: 100);
         Assert.Equal(Marker, *(uint*)copy);
+
+        // The game unmapped the source after the view (a submission that read it through the old pointer faulted): the
+        // copy keeps what it had, and a new view of it gets none.
+        pages.Unmap();
+        *(uint*)source = 3;
+        copies.Refresh(present: 101);
+        Assert.Equal(Marker, *(uint*)copy);
+        Assert.Equal(0ul, copies.Copy(Source, ConstantBytes, ConstantRounded, present: 101));
+
+        // Another frame mapped there later: read from where the store holds it now.
+        *(uint*)moved = 4;
+        pages.Map(moved);
+        copies.Refresh(present: 102);
+        Assert.Equal(4u, *(uint*)copy);
     }
 
     [Fact]
@@ -284,15 +303,59 @@ public sealed unsafe class CopyLifetimeTests : IDisposable
         }
     }
 
-    /// <summary>Where the CPU reads console <paramref name="address"/>: <paramref name="source"/> for the test's constants, nowhere else.</summary>
-    private static nint Readable(ulong address, nint source)
+    /// <summary>
+    /// The test's one constant source at console <c>address</c>, held at <c>memory</c>: in a page of the page store
+    /// (<c>paged</c>; a new frame for each mapping) or elsewhere, read through <see cref="TryRead"/>.
+    /// </summary>
+    private sealed class ConstantPages(ulong address, nint memory, bool paged) : IConstantSource
     {
-        if (address == Source)
+        private const nint Cpu = 0x7000;
+
+        private nint _memory = memory;
+        private ulong _frame = 1;
+
+        public void Unmap()
         {
-            return source;
+            _memory = 0;
+            _frame = 0;
         }
 
-        return 0;
+        public void Map(nint memory)
+        {
+            _memory = memory;
+            _frame = 2;
+        }
+
+        public bool TryResolve(ulong at, ulong size, out nint window, out nint cpu, out ulong frame)
+        {
+            (window, cpu, frame) = (0, 0, 0);
+
+            if (!paged || at != address || _frame == 0)
+            {
+                return false;
+            }
+
+            (window, cpu, frame) = (_memory, Cpu, _frame);
+
+            return true;
+        }
+
+        public ulong FrameAt(nint cpu)
+        {
+            return _frame;
+        }
+
+        public bool TryRead(ulong at, ulong size, byte* destination)
+        {
+            if (paged || at != address || _memory == 0)
+            {
+                return false;
+            }
+
+            Buffer.MemoryCopy((void*)_memory, destination, size, size);
+
+            return true;
+        }
     }
 
     /// <summary>The descriptors the ring hands out over one lap.</summary>
