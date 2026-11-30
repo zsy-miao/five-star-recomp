@@ -78,12 +78,17 @@ internal static class StabilitySources
         report.Add(Indirect, "by a size cap", false, () => Refused(SnapshotCopy.CapEmptied));
     }
 
-    /// <summary>I4: a page left read-only without its guard bit ends the game on a write into its own heap.</summary>
+    /// <summary>
+    /// I4: a page left read-only without its guard bit ends the game on a write into its own heap; the sweep finds it.
+    /// A hit on a page without its bit is also a page disarmed since the write, and a page the system refuses to
+    /// protect is simply not guarded: both only inform.
+    /// </summary>
     private static void AddPages(StabilityReport report)
     {
-        report.Add(Pages, "guard hits without a bit", true, () => Guards(WriteGuards.Unguarded));
-        report.Add(Pages, "lost", true, () => Guards(WriteGuards.Lost));
-        report.Add(Pages, "refused", true, () => Guards(WriteGuards.Refused));
+        report.Add(Pages, "read-only without a bit", true, new GuardSweep().Unmarked);
+        report.Add(Pages, "guard hits lost", false, () => Guards(WriteGuards.Lost));
+        report.AddInformation(Pages, "guard hits on a page without its bit", () => Guards(WriteGuards.Unguarded));
+        report.AddInformation(Pages, "pages the system refused to protect", () => Guards(WriteGuards.Refused));
     }
 
     /// <summary>
