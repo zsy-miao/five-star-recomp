@@ -506,7 +506,9 @@ public sealed unsafe class D3D12XGpuResourceTests
         var uploader = test.Runtime.D3D12X.Textures.Uploader;
         var refuse = new SharpGen.Runtime.SharpGenException(SharpGen.Runtime.Result.OutOfMemory);
 
+        // The memory holds data: all zero, it would be filled from the zero buffer, which needs no upload buffer.
         var normal = uploader.CreateStaging;
+        Tile(description, cpu, [Pattern(Size, 7), Pattern(Size / 2, 8)]);
 
         // An upload buffer is system memory, which the heaps over the game's sections share; on a 16 GB machine they
         // took it all, the fill threw on the game's thread and the process ended (0xE0434352). Slot 133 succeeds.
@@ -529,6 +531,34 @@ public sealed unsafe class D3D12XGpuResourceTests
         Assert.Equal(1, counters[GpuResourceEvent.Upload]);
     }
 
+    /// <summary>
+    /// Memory that turned all zero reaches the texture from the zero buffer in video memory, no upload buffer used, and
+    /// the zero fill's slot keeps the texture alive under its copy as any other slot does.
+    /// </summary>
+    [Fact]
+    public void Zeroed_memory_is_copied_from_the_zero_buffer()
+    {
+        using var test = TestRuntime.Create();
+        var (cpu, gpu) = AliasedPages(test);
+        var device = new XboxDevice(test);
+        var description = Description();
+        Tile(description, cpu, [Pattern(Size, 5), Pattern(Size / 2, 6)]);
+        PlaceTexture(device, gpu, description);
+
+        using var probe = new TextureProbe(test.Runtime.D3D12X.Objects.DesktopDevice);
+        CreateView(device, gpu, description, (nint)probe.Heap.GetCPUDescriptorHandleForHeapStart().Ptr);
+        var textures = test.Runtime.D3D12X.Textures;
+        var texture = textures.Registry.Find((ulong)gpu)!;
+        textures.Uploader.CreateStaging = (_, _) => throw new SharpGen.Runtime.SharpGenException(SharpGen.Runtime.Result.OutOfMemory);
+        int references = References(texture.Desktop);
+
+        Tile(description, cpu, [new byte[Pattern(Size, 0).Length], new byte[Pattern(Size / 2, 0).Length]]);
+        textures.Refresh(test.Runtime.D3D12X.Objects.DesktopDevice, texture);
+
+        Assert.All(probe.Read(Size, Size, 0, textures.Uploader.OrderBefore), texel => Assert.Equal(0u, texel));
+        Assert.Equal(references + 1, References(texture.Desktop));
+    }
+
     [Fact]
     public void A_submission_after_uploads_still_in_flight_reads_the_last_bytes()
     {
@@ -536,6 +566,9 @@ public sealed unsafe class D3D12XGpuResourceTests
         var (cpu, gpu) = AliasedPages(test);
         var device = new XboxDevice(test);
         var description = Description();
+
+        // Made over data, so its first fill takes one of the game thread's slots (all zero, it would take a zero slot).
+        Tile(description, cpu, [Pattern(Size, 100), Pattern(Size / 2, 101)]);
         PlaceTexture(device, gpu, description);
 
         using var probe = new TextureProbe(test.Runtime.D3D12X.Objects.DesktopDevice);

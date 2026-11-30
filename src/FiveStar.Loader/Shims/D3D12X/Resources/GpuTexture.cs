@@ -99,10 +99,22 @@ internal sealed class GpuTexture
     public int Uploads;
 
     /// <summary>
-    /// The uploader's game-queue fence value of its last fill on a game thread (0 for none): a later copy on the shared
-    /// queue waits for it, so the two queues never write it out of order.
+    /// The uploader's game-queue fence value of its last copy there (a fill on a game thread, a zero fill; 0 for none): a
+    /// later copy on the shared queue waits for it, so the two queues never write it out of order.
     /// </summary>
     public ulong GameCopy;
+
+    /// <summary>The shared queue's fence value of its last copy there (0 for none): a later copy on the game queue waits for it.</summary>
+    public ulong SharedCopy;
+
+    /// <summary>The bytes of its fill when it was made, until a refresh uploads it again (<see cref="TextureCreationFills"/>).</summary>
+    public long CreationBytes;
+
+    /// <summary>The bytes of that fill in pages all zero.</summary>
+    public long CreationZeroBytes;
+
+    /// <summary>The present of that fill.</summary>
+    public long CreationFrame;
 
     /// <summary>The frame checks in a row that found its bytes changed and uploaded them (<see cref="GpuDetiles"/>).</summary>
     public int ChangedChecks;

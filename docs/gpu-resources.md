@@ -275,6 +275,28 @@ queue of their own alike. Frames past 100 ms had 42.9 s of game-thread fills of 
 A copy queue would run them beside the game's work, but takes the textures out of their shader-resource state (a copy
 queue transitions nothing), which needs the view textures to rest in COMMON; not done.
 
+**Zero fills.** Of the 18.2 GB the game threads filled when the game made textures (`TextureCreationFills` on the sample
+line), 14.1 GB were pages all zero: memory nothing had written yet (DirectStorage delivers the mips afterwards) or mapped
+nowhere, and 11.2 GB of those were uploaded again by a refresh when the data landed (10.4 GB of all re-uploads within a
+frame). Only 2.1 GB held data that stayed. A fill whose pages are all zero (and the zero fill of a texture whose memory
+cannot be read yet) now copies from a zeroed buffer in video memory (`GpuTextureUploader.UploadZeros`): nothing is
+detiled, no upload buffer is written or crosses the bus, and the texture holds the same zeros as before. Zero fills take
+32 slots of their own without upload buffers, on the game threads' queue; a copy on either queue waits on the GPU for
+the texture's last copy on the other (`GpuTexture.GameCopy`, `SharedCopy`).
+
+Measured on the same load and walk (one boot a side, RTX 4090), game threads:
+
+| thread time, s | before | zero fills |
+|---|---|---|
+| read and hash | 3.7 | 1.6 |
+| detile | 4.3 | 1.4 |
+| waiting for the slot's previous GPU copy | 34.1 | 29.7 |
+| all stages | 49.8 | 41.2 |
+
+Frames with 256 ms or more of game-thread fills went from 42 to 34, frames with 64 ms or more of upload work from 429
+of 1,797 to 377 of 1,716. The CPU's share of a zero fill is gone; the wait for the GPU is not, although these copies
+stay inside video memory: the copies wait for their turn on the graphics engine, not for the bus.
+
 The CPU-mapped textures still cost 9.6 GB of uploads: the video planes are rewritten every frame, so they are given
 up (6,649 textures polled for `CpuWrites`) and checked every frame as before.
 

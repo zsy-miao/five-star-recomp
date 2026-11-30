@@ -141,8 +141,7 @@ internal sealed unsafe class GpuTextures : IDisposable
         bool gpuWritten = (description->Flags & GpuWrittenFlags) != 0;
         var texture = Register(address, description, desktop, desc.Format, state, gpuWritten);
         Conversion.BeforeRead(texture);
-        Refresh(device, texture);
-        ZeroIfUnfilled(device, texture);
+        FillMade(device, texture);
 
         return hr;
     }
@@ -201,10 +200,19 @@ internal sealed unsafe class GpuTextures : IDisposable
         }
 
         Conversion.BeforeRead(texture);
-        Refresh(device, texture);
-        ZeroIfUnfilled(device, texture);
+        FillMade(device, texture);
 
         return texture;
+    }
+
+    /// <summary>The fill of a texture just made: from memory, or zeros when nothing was readable (<see cref="TextureCreationFills"/>).</summary>
+    private void FillMade(nint device, GpuTexture texture)
+    {
+        TextureCreationFills.Creating(() =>
+        {
+            Refresh(device, texture);
+            ZeroIfUnfilled(device, texture);
+        });
     }
 
     /// <summary>
@@ -476,11 +484,20 @@ internal sealed unsafe class GpuTextures : IDisposable
                 return;
             }
 
+            _readStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            Counters.Add(GpuResourceEvent.UploadZeros);
+
+            // From the zero buffer on the GPU: nothing to read, hash or detile.
+            if (Uploader.UploadZeros(device, texture))
+            {
+                Uploaded(texture, TextureCreationFills.ZeroPages(texture), _readStart, uploaded: true);
+
+                return;
+            }
+
             byte* zeros = KernelCopy(texture.Size);
             new Span<byte>(zeros, checked((int)texture.Size)).Clear();
-            _readStart = System.Diagnostics.Stopwatch.GetTimestamp();
             Fill(device, texture, zeros);
-            Counters.Add(GpuResourceEvent.UploadZeros);
         }
     }
 
@@ -608,22 +625,38 @@ internal sealed unsafe class GpuTextures : IDisposable
             return;
         }
 
+        // Memory nothing has written yet (all zero): from the zero buffer on the GPU, without the detile and the upload buffer.
         long upload = System.Diagnostics.Stopwatch.GetTimestamp();
-        bool uploaded = Uploader.Upload(device, texture, source);
-        TextureRefreshStats.AddUpload(upload, texture.Size);
+        bool uploaded = (TextureCreationFills.AllZero(texture, pages) && Uploader.UploadZeros(device, texture)) || Uploader.Upload(device, texture, source);
+
+        if (!Uploaded(texture, pages, upload, uploaded))
+        {
+            ReportFailure(texture);
+        }
+    }
+
+    /// <summary>
+    /// After a whole fill of <paramref name="texture"/> with page hashes <paramref name="pages"/> whose upload began at
+    /// <paramref name="start"/>: counted, and when it was submitted the hashes are kept. Passes <paramref name="uploaded"/> on.
+    /// </summary>
+    private bool Uploaded(GpuTexture texture, ulong[] pages, long start, bool uploaded)
+    {
+        TextureRefreshStats.AddUpload(start, texture.Size);
         TextureUploadProfile.Filled(_readStart, texture.Size);
         TextureRefreshCauses.Whole(texture.Size);
 
-        if (uploaded)
+        if (!uploaded)
         {
-            texture.PageHashes = pages;
-            texture.UploadedHash = hash;
-            Counters.Add(GpuResourceEvent.Upload);
-
-            return;
+            return false;
         }
 
-        ReportFailure(texture);
+        texture.PageHashes = pages;
+        texture.UploadedHash = TextureRefreshWorker.Combined(pages);
+        Counters.Add(GpuResourceEvent.Upload);
+        TextureCreationFills.Again(texture);
+        TextureCreationFills.Filled(texture, pages);
+
+        return true;
     }
 
     /// <summary>Counts and logs (the first eight of each) an upload <see cref="Uploader"/> did not make.</summary>

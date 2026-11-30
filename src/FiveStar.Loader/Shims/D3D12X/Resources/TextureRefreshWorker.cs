@@ -433,6 +433,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
             texture.UploadedHash = Combined(fresh);
             _textures.Counters.Add(GpuResourceEvent.UploadPartial);
             TextureRefreshCauses.Uploaded(texture, causes, UploadedBytes(texture, affected));
+            TextureCreationFills.Again(texture);
 
             return;
         }
@@ -586,7 +587,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
         }
     }
 
-    private static (ulong Offset, ulong Length) PageRange(GpuTexture texture, int page)
+    internal static (ulong Offset, ulong Length) PageRange(GpuTexture texture, int page)
     {
         ulong offset = (ulong)page * GpuTexture.PageBytes;
 
