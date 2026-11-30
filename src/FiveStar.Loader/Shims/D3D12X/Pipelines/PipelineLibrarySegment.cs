@@ -73,9 +73,10 @@ internal sealed unsafe class PipelineLibrarySegment : IDisposable
 
     /// <summary>
     /// The pipeline stored as <paramref name="key"/> for the stream <paramref name="desc"/>; E_PENDING before
-    /// <see cref="Activate"/>. The library is free-threaded, so loads run side by side: a load the driver recompiles
-    /// takes seconds, and held under the gate it queued the game's other creations behind it (several boots stood
-    /// for minutes before the start screen at about 1,000 pipelines per 30 s, with NVIDIA's compiler busy).
+    /// <see cref="Activate"/>. Loads of different names run side by side: a load the driver recompiles takes seconds,
+    /// and held under the gate it queued the game's other creations behind it (several boots stood for minutes before
+    /// the start screen at about 1,000 pipelines per 30 s, with NVIDIA's compiler busy). Loads of one name must not
+    /// overlap: the caller holds the name (<see cref="PipelineNameGate"/>).
     /// </summary>
     public int Load(string key, void* desc, Guid* iid, nint* result)
     {

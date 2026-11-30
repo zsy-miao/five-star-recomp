@@ -287,6 +287,103 @@ public sealed unsafe class D3D12XPipelineCacheTests
         }
     }
 
+    [DxcFact]
+    public void Loads_of_one_pipeline_from_many_threads_stay_whole_while_stores_seal_and_rewrite_its_segment()
+    {
+        // Several build threads load the same pipeline while the game loads, and the driver faulted in LoadPipeline: a
+        // library's loads of one name must not overlap. Meanwhile stores and saves move the name from the active library
+        // to a sealed segment and then to its mapped file.
+        const int Loaders = 8;
+        const int LoadsEach = 150;
+        const int Saves = 20;
+        var folder = Directory.CreateTempSubdirectory("fivestar-psostress-");
+
+        try
+        {
+            using var device = GpuDevice.CreateWarp(debugLayer: false);
+            var (device2, root) = DesktopObjects(device.Device.NativePointer);
+            var program = TranslatedProgram.Of("cs", HardwareStage.Compute, Compile(folder.FullName));
+            var description = new ComputePipelineDescription(0, new ShaderSource(ShaderSourceKind.CacheCode, new byte[24]));
+            var log = new LoaderLog(new StringWriter(), null, false);
+
+            var (cache, factory) = CacheAndFactory(folder.FullName, device2, root, program, log);
+            Assert.Equal(PrebuildOutcome.Built, new JournalPrebuild(factory, cache).Build(new WarmTarget(0, null, description)));
+            var streams = Enumerable.Range(0, Loaders).Select(_ => factory.PrepareCompute(description)!.Stream).ToList();
+            var failures = new System.Collections.Concurrent.ConcurrentBag<int>();
+            nint kept = Load(cache, streams[0]);
+            Assert.NotEqual(0, kept);
+
+            var loaders = streams.Select(stream => new Thread(() => LoadRepeatedly(cache, stream, LoadsEach, failures))).ToList();
+            var saver = new Thread(() =>
+            {
+                for (var index = 0; index < Saves; index++)
+                {
+                    cache.Store(Guid.NewGuid().ToString("N"), kept);
+                    cache.Save();
+                }
+            });
+
+            loaders.ForEach(thread => thread.Start());
+            saver.Start();
+            loaders.ForEach(thread => thread.Join());
+            saver.Join();
+
+            DesktopDevice.Release(kept);
+            streams.ForEach(stream => stream.Dispose());
+            cache.Dispose();
+
+            Assert.Empty(failures);
+            Assert.True(Directory.GetFiles(folder.FullName, "*" + PipelineLibraryFile.Extension).Length >= 2);
+            DesktopDevice.Release(root);
+            DesktopDevice.Release(device2);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Threads_holding_one_pipeline_name_take_turns_and_other_names_pass()
+    {
+        const int Threads = 8;
+        const int Rounds = 2000;
+        var gate = new PipelineNameGate();
+        int inside = 0;
+        int most = 0;
+
+        var threads = Enumerable.Range(0, Threads).Select(_ => new Thread(() =>
+        {
+            for (var round = 0; round < Rounds; round++)
+            {
+                gate.Enter("same");
+                int now = Interlocked.Increment(ref inside);
+                InterlockedMax(ref most, now);
+                Thread.SpinWait(20);
+                Interlocked.Decrement(ref inside);
+                gate.Exit("same");
+            }
+        })).ToList();
+
+        threads.ForEach(thread => thread.Start());
+        threads.ForEach(thread => thread.Join());
+
+        // Another name is not held up by a thread holding the first.
+        gate.Enter("first");
+        var other = new Thread(() =>
+        {
+            gate.Enter("second");
+            gate.Exit("second");
+        });
+        other.Start();
+        bool passed = other.Join(TimeSpan.FromSeconds(10));
+        gate.Exit("first");
+
+        Assert.Equal(1, most);
+        Assert.True(passed);
+        Assert.Equal(0, gate.Held);
+    }
+
     [Fact]
     public void A_segment_of_another_build_is_deleted()
     {
@@ -387,6 +484,56 @@ public sealed unsafe class D3D12XPipelineCacheTests
         var factory = new PipelineFactory(device2, root, new FixedProgramLibrary(program), new ProgramSignatures(folder), warnings, null, new StandInPipelines(TimeSpan.Zero, builds, builds, warnings), cache);
 
         return (cache, factory);
+    }
+
+    private static nint Load(PipelineLibraryCache cache, DesktopStream stream)
+    {
+        var iid = DesktopDevice.PipelineStateIid;
+        nint pipeline;
+
+        if (cache.Load(stream, &iid, &pipeline) != 0)
+        {
+            return 0;
+        }
+
+        return pipeline;
+    }
+
+    /// <summary>Loads <paramref name="stream"/> <paramref name="count"/> times, releasing each pipeline; failures go to <paramref name="failures"/>.</summary>
+    private static void LoadRepeatedly(PipelineLibraryCache cache, DesktopStream stream, int count, System.Collections.Concurrent.ConcurrentBag<int> failures)
+    {
+        for (var index = 0; index < count; index++)
+        {
+            var iid = DesktopDevice.PipelineStateIid;
+            nint pipeline;
+            int hr = cache.Load(stream, &iid, &pipeline);
+
+            if (hr != 0)
+            {
+                failures.Add(hr);
+
+                continue;
+            }
+
+            DesktopDevice.Release(pipeline);
+        }
+    }
+
+    private static void InterlockedMax(ref int target, int value)
+    {
+        int seen = Volatile.Read(ref target);
+
+        while (value > seen)
+        {
+            int was = Interlocked.CompareExchange(ref target, value, seen);
+
+            if (was == seen)
+            {
+                return;
+            }
+
+            seen = was;
+        }
     }
 
     private static string Key(PipelineFactory factory, ComputePipelineDescription description)
