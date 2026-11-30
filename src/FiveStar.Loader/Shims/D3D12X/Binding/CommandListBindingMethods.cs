@@ -763,6 +763,7 @@ internal static unsafe class CommandListBindingMethods
     [HotPath]
     private static void Unclamped(XboxObject* self, IndirectCall call, nint signature, nint arguments, ulong offset)
     {
+        IndirectDirect.Order(self);
         TimeIndirect(self, call.Kind);
         Shapes(self, call, 0, 0);
         BindRectangles(self, call.Kind);

@@ -33,17 +33,20 @@ internal static unsafe class ClampBarriers
     /// <summary>D3D12_COMMAND_LIST_TYPE_DIRECT.</summary>
     private const int DirectType = 0;
 
-    /// <summary>D3D12_BARRIER_TYPE_BUFFER.</summary>
+    /// <summary>D3D12_BARRIER_TYPE_GLOBAL and _BUFFER.</summary>
+    private const uint GlobalType = 0;
     private const uint BufferType = 2;
 
-    /// <summary>D3D12_BARRIER_SYNC: VERTEX_SHADING (vertex to mesh stages), COMPUTE_SHADING, COPY, EXECUTE_INDIRECT.</summary>
+    /// <summary>D3D12_BARRIER_SYNC: ALL, VERTEX_SHADING (vertex to mesh stages), COMPUTE_SHADING, COPY, EXECUTE_INDIRECT.</summary>
+    private const uint AllSync = 0x1;
     private const uint VertexSync = 0x8;
     private const uint ComputeSync = 0x80;
     private const uint CopySync = 0x200;
     private const uint IndirectSync = 0x800;
 
-    /// <summary>D3D12_BARRIER_ACCESS: UNORDERED_ACCESS, SHADER_RESOURCE, INDIRECT_ARGUMENT, COPY_SOURCE.</summary>
+    /// <summary>D3D12_BARRIER_ACCESS: UNORDERED_ACCESS, SHADER_RESOURCE, INDIRECT_ARGUMENT, COPY_DEST, COPY_SOURCE.</summary>
     private const uint UnorderedAccess = 0x10;
+    private const uint CopyDestAccess = 0x400;
     private const uint ShaderResourceAccess = 0x80;
     private const uint IndirectAccess = 0x200;
     private const uint CopySourceAccess = 0x800;
@@ -242,6 +245,19 @@ internal static unsafe class ClampBarriers
         return MeshLaunch.Enabled && ((delegate* unmanaged<nint, int>)ComObject.Slot(list, GetTypeSlot))(list) == DirectType;
     }
 
+    /// <summary>
+    /// Before an ExecuteIndirect on the game's own records (<see cref="IndirectDirect"/>): the argument fetch waits for
+    /// every earlier write of the list (shader stores, copies). The game's transitions of its buffers into
+    /// INDIRECT_ARGUMENT become UAV barriers (buffers rest in COMMON), which order UAV accesses only, not the fetch.
+    /// </summary>
+    [HotPath]
+    public static void BeforeDirect(nint list)
+    {
+        var barrier = new GlobalBarrier { SyncBefore = AllSync, AccessBefore = UnorderedAccess | CopyDestAccess, SyncAfter = IndirectSync, AccessAfter = IndirectAccess };
+        var group = new GlobalBarrierGroup { Type = GlobalType, Count = 1, Barriers = &barrier };
+        ((delegate* unmanaged<nint, uint, GlobalBarrierGroup*, void>)ComObject.Slot(list, BarrierSlot))(list, 1, &group);
+    }
+
     /// <summary>One D3D12_BUFFER_BARRIER over the whole buffer (offset 0, size UINT64_MAX, as the API requires).</summary>
     private static void Write(nint list, nint buffer, uint syncBefore, uint accessBefore, uint syncAfter, uint accessAfter)
     {
@@ -263,6 +279,23 @@ internal static unsafe class ClampBarriers
         public nint Resource;
         public ulong Offset;
         public ulong Size;
+    }
+
+    /// <summary>D3D12_GLOBAL_BARRIER.</summary>
+    private struct GlobalBarrier
+    {
+        public uint SyncBefore;
+        public uint SyncAfter;
+        public uint AccessBefore;
+        public uint AccessAfter;
+    }
+
+    /// <summary>D3D12_BARRIER_GROUP of global barriers.</summary>
+    private struct GlobalBarrierGroup
+    {
+        public uint Type;
+        public uint Count;
+        public GlobalBarrier* Barriers;
     }
 
     /// <summary>D3D12_BARRIER_GROUP.</summary>
