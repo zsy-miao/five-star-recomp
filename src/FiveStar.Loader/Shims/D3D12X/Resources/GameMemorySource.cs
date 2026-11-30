@@ -11,7 +11,7 @@ namespace FiveStar.Loader.Shims.D3D12X.Resources;
 /// elsewhere every byte must be committed and readable (memory the game committed itself). Reading anything else
 /// would fault, so such a range has no source.
 /// </summary>
-internal sealed unsafe class GameMemorySource
+internal sealed unsafe class GameMemorySource : IConstantSource
 {
     /// <summary>PAGE_NOACCESS and PAGE_GUARD: committed pages the CPU cannot read (winnt.h).</summary>
     private const uint UnreadableProtection = Win32Constants.PageNoAccess | Win32Constants.PageGuard;
@@ -91,6 +91,94 @@ internal sealed unsafe class GameMemorySource
         }
 
         return copied;
+    }
+
+    /// <inheritdoc/>
+    public bool TryResolve(ulong address, ulong size, out nint window, out nint cpu, out ulong frame)
+    {
+        ulong pageSize = XMemPhysicalMemory.PageSize;
+        window = 0;
+        frame = 0;
+        cpu = 0;
+
+        if (address == 0 || size == 0 || (address % pageSize) + size > pageSize)
+        {
+            return false;
+        }
+
+        nint mapped = MappedAt((nint)address);
+
+        if (mapped == 0 || !_memory.TryLocate(mapped, out var chunk, out ulong offset))
+        {
+            return false;
+        }
+
+        frame = _memory.FrameAt(mapped);
+        cpu = mapped;
+        window = chunk.Window + (nint)offset;
+
+        return frame != 0;
+    }
+
+    /// <inheritdoc/>
+    [HotPath]
+    public ulong FrameAt(nint cpu)
+    {
+        return _memory.FrameAt(cpu);
+    }
+
+    /// <summary>
+    /// Copies <paramref name="size"/> bytes at console GPU address <paramref name="address"/> into
+    /// <paramref name="destination"/> without reading the game's own views, which another thread may unmap between a check
+    /// and the read: in an XMem reservation each page through the store's view of its frame (never unmapped), elsewhere
+    /// through the kernel. False, with <paramref name="destination"/> partly written, when a page is mapped nowhere or a
+    /// byte cannot be read.
+    /// </summary>
+    [HotPath]
+    public bool TryRead(ulong address, ulong size, byte* destination)
+    {
+        if (address == 0 || size == 0)
+        {
+            return false;
+        }
+
+        nint process = Kernel32.GetCurrentProcess();
+        nuint read = 0;
+
+        if (!InReservation(address))
+        {
+            nint cpu = _memory.CpuAddress((nint)address);
+
+            return Kernel32.ReadProcessMemory(process, cpu, destination, (nuint)size, &read) != 0 && read == (nuint)size;
+        }
+
+        ulong pageSize = XMemPhysicalMemory.PageSize;
+
+        for (ulong done = 0; done < size;)
+        {
+            ulong at = address + done;
+            ulong length = pageSize - (at % pageSize);
+
+            if (length > size - done)
+            {
+                length = size - done;
+            }
+
+            nint source = MappedAt((nint)at);
+
+            if (source != 0 && _memory.TryLocate(source, out var chunk, out ulong offset))
+            {
+                Buffer.MemoryCopy((void*)(chunk.Window + (nint)offset), destination + done, length, length);
+            }
+            else if (source == 0 || Kernel32.ReadProcessMemory(process, source, destination + done, (nuint)length, &read) == 0 || read != (nuint)length)
+            {
+                return false;
+            }
+
+            done += length;
+        }
+
+        return true;
     }
 
     /// <summary>Whether any 64 KiB page of the range at console GPU address <paramref name="address"/> is mapped, at its CPU range or the address.</summary>
