@@ -204,6 +204,11 @@ internal static unsafe class XboxDescriptorMethods
             var record = ImageViewClasses.With(BufferRecords.Based(BufferRecords.ShaderResource(description), BufferRecords.GameAddress(resource), BufferRecords.FirstElement(description, unordered: false), desktop, ViewKind.ShaderResource), description);
             NoteFieldless(description, record, unordered: false);
 
+            if (ViewDimensions.IsStructure(description))
+            {
+                record = StructureRecord(description, record);
+            }
+
             byte* copy = stackalloc byte[DepthViewDescriptions.ShaderResourceViewSize];
             desktop = BufferViewRanges.Fit(resource, desktop, description, copy, false, out void* fitted);
             byte* raw = stackalloc byte[DepthViewDescriptions.ShaderResourceViewSize];
@@ -386,6 +391,25 @@ internal static unsafe class XboxDescriptorMethods
     private static void NoteView(string kind, int format, int flags, uint elements, uint stride)
     {
         BufferRecords.NoteFieldless(BufferRecords.FieldlessView, $"a buffer {kind} of format {format}, flags 0x{flags:x}, {elements} elements of stride {stride}");
+    }
+
+    /// <summary>
+    /// With <c>--raytracing</c> the record of a structure view carries the structure's address (the desc's Location) as
+    /// its base, as the console's descriptor does: the traversal programs load the record, take the address from dword 0
+    /// and dword 1 bits 15..0 and read the structure's header and nodes there (docs/raytracing.md). Without it the
+    /// record held a desktop heap index, and the programs walked the loader's window at that number. That a structure
+    /// view must give its address is VKtory's finding (GPL-3.0, github.com/vktory6/VKtory,
+    /// docs/learnings/instance-node.md at 74587c3); the code is ours.
+    /// </summary>
+    [HotPath]
+    private static BufferRecord StructureRecord(void* description, BufferRecord record)
+    {
+        if (!ShimContext.Runtime.BvhBuilder.Enabled)
+        {
+            return record;
+        }
+
+        return record with { Base = ViewDimensions.StructureLocation(description) };
     }
 
     /// <summary>With <c>--raytracing</c>: a view of an acceleration structure is noted with the address it names and the record it left (<see cref="Bvh.StructureAddresses"/>).</summary>

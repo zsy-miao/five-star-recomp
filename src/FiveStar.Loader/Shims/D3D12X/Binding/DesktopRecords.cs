@@ -29,7 +29,8 @@ internal static class DesktopRecords
     [HotPath]
     public static void Note(nint handle, BufferRecord buffer)
     {
-        if (buffer.IsBuffer)
+        // A structure view's record has a base and no buffer fields (--raytracing).
+        if (buffer.IsBuffer || buffer.Base != 0)
         {
             Records[handle] = buffer;
         }
