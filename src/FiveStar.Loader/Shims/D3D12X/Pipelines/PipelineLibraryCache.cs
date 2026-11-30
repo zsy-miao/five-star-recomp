@@ -53,6 +53,7 @@ internal sealed unsafe class PipelineLibraryCache : IDisposable
     private readonly List<PipelineLibrarySegment> _segments = [];
     private readonly List<string> _activeKeys = [];
     private readonly HashSet<string> _activeSet = new(StringComparer.Ordinal);
+    private readonly PipelineNameGate _loading = new();
 
     /// <summary>Segment files this process mapped, named for its own writes or passed over; <see cref="Refresh"/> takes the others.</summary>
     private readonly HashSet<string> _files = new(StringComparer.OrdinalIgnoreCase);
@@ -148,16 +149,26 @@ internal sealed unsafe class PipelineLibraryCache : IDisposable
             return hr;
         }
 
-        if (TryLoadActive(stream, iid, result, out int activeHr))
-        {
-            known = true;
-            hr = activeHr;
-        }
+        // Loads of one name never overlap (PipelineNameGate); loads of different names still run side by side.
+        _loading.Enter(key);
 
-        if (!known && _index.TryGetValue(key, out var segment))
+        try
         {
-            known = true;
-            hr = segment.Load(key, stream.Describe(), iid, result);
+            if (TryLoadActive(stream, iid, result, out int activeHr))
+            {
+                known = true;
+                hr = activeHr;
+            }
+
+            if (!known && _index.TryGetValue(key, out var segment))
+            {
+                known = true;
+                hr = segment.Load(key, stream.Describe(), iid, result);
+            }
+        }
+        finally
+        {
+            _loading.Exit(key);
         }
 
         // Both loads read the programs' native bytes through the stream's desc.
@@ -182,9 +193,9 @@ internal sealed unsafe class PipelineLibraryCache : IDisposable
     }
 
     /// <summary>
-    /// Loads <paramref name="stream"/> from the active library when it holds it. The library is free-threaded: the load
-    /// runs outside the gate, holding a reference, so one the driver recompiles does not hold up the game's other
-    /// creations or the stores (as <see cref="PipelineLibrarySegment.Load"/>).
+    /// Loads <paramref name="stream"/> from the active library when it holds it. The load runs outside the gate, holding
+    /// a reference, so one the driver recompiles does not hold up the game's other creations or the stores (as
+    /// <see cref="PipelineLibrarySegment.Load"/>); the caller holds the name (<see cref="PipelineNameGate"/>).
     /// </summary>
     private bool TryLoadActive(DesktopStream stream, Guid* iid, nint* result, out int hr)
     {

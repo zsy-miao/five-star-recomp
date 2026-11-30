@@ -33,6 +33,7 @@ hit is synchronous: the game gets the desktop pipeline itself, never a stand-in.
 | Other processes | never write each other's segments; once a minute the folder is listed again and new segments are opened (`Refresh`), so a warm-up beside the game hands its pipelines over within about two minutes ([running.md](running.md#warm-up-in-the-background)) |
 | Size | past 32 GiB the oldest segments are deleted when the cache opens |
 | Duplicates | a build that finds its key cached when its thread takes it loads the pipeline instead |
+| Threads | loads of different keys run side by side; loads of one key wait for each other, since a library's loads of one name must not overlap (two build threads loading the same pipeline faulted in the driver's `LoadPipeline`) |
 
 Segment file `<utc time>-<pid>-<n>.psolib`:
 
