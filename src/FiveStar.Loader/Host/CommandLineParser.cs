@@ -166,7 +166,7 @@ internal sealed class CommandLineParser
     {
         switch (option)
         {
-            case "--watch-transient" or "--watch-hang" or "--empty-indirect-after-skip" or "--retire-waits-all-queues" or "--serialize-queues" or "--keep-waits-at-present" or "--keep-all-waits" or "--no-split-at-waits" or "--user-data-constants" or "--check-null-addresses" or "--no-window-guard" or "--trace-pool-stores":
+            case "--watch-transient" or "--watch-hang" or "--empty-indirect-after-skip" or "--retire-waits-all-queues" or "--serialize-queues" or "--keep-waits-at-present" or "--keep-all-waits" or "--table-census" or "--no-split-at-waits" or "--user-data-constants" or "--check-null-addresses" or "--no-window-guard" or "--trace-pool-stores":
                 return SetWatch(option);
             case "--present-wait-idle" or "--log-file-reads" or "--watch-decorations" or "--release-waits" or "--watch-all-waits":
                 return SetWaitIdleOrFileReads(option);
@@ -1294,6 +1294,10 @@ internal sealed class CommandLineParser
             _options.SerializeQueues |= option == "--serialize-queues";
             _options.KeepWaitsAtPresent |= option == "--keep-waits-at-present";
             _options.KeepAllWaits |= option == "--keep-all-waits";
+        }
+        else if (option == "--table-census")
+        {
+            _options.TableCensus = true;
         }
         else if (option == "--no-split-at-waits")
         {

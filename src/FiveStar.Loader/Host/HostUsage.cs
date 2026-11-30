@@ -219,6 +219,7 @@ internal static class HostUsage
           --watch-all-waits      every unmet memory wait is watched in memory by the shim's thread; by default one whose
                                  writer is already submitted waits on the GPU for that submission's fence
           --keep-all-waits       with --release-waits: no release lets a memory wait go unmet (a test)
+          --table-census         count view records the game rewrites between binds, submissions and the GPU's execution
           --keep-waits <reason,...>  with --release-waits: those release paths keep their memory waits (Present,
                                  PresentHold, Throttle, CpuBlock, PresentBlock; a test)
           --keep-waits-at-present  with --release-waits: a present does not release the queues' pending memory waits

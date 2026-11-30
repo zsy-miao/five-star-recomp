@@ -22,6 +22,9 @@ internal static unsafe class SubmissionMirror
     private const uint MergedSgprs = 8;
 
     private static readonly ConcurrentDictionary<nint, HashSet<ulong>> Ranges = new();
+
+    /// <summary>With <c>--table-census</c>: the pipeline of the last work that noted each range (<see cref="TableRewrites"/>).</summary>
+    private static readonly ConcurrentDictionary<nint, ConcurrentDictionary<ulong, nint>> RangePipelines = new();
     private static long _mirrored;
     private static long _noteTicks;
     private static long _mirrorTicks;
@@ -55,6 +58,11 @@ internal static unsafe class SubmissionMirror
             {
                 ranges.Clear();
             }
+        }
+
+        if (RangePipelines.TryGetValue((nint)self, out var pipelines))
+        {
+            pipelines.Clear();
         }
     }
 
@@ -91,6 +99,11 @@ internal static unsafe class SubmissionMirror
             {
                 ranges.Add(range);
             }
+
+            if (TableRewrites.Enabled)
+            {
+                RangePipelines.GetOrAdd((nint)self, static _ => new())[range] = RectangleListState.Of(self)->Pipeline;
+            }
         }
 
         Interlocked.Add(ref _noteTicks, Stopwatch.GetTimestamp() - started);
@@ -116,7 +129,14 @@ internal static unsafe class SubmissionMirror
         {
             foreach (ulong range in ranges)
             {
-                heaps.MirrorTable((uint)(range >> IndexShift) * DescriptorWindow.ViewRecordBytes, (uint)range, epoch);
+                nint pipeline = 0;
+
+                if (TableRewrites.Enabled && RangePipelines.TryGetValue(list, out var pipelines))
+                {
+                    pipeline = pipelines.GetValueOrDefault(range);
+                }
+
+                heaps.MirrorTable((uint)(range >> IndexShift) * DescriptorWindow.ViewRecordBytes, (uint)range, epoch, pipeline);
             }
 
             Interlocked.Add(ref _mirrored, ranges.Count);
