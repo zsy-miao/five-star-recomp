@@ -382,6 +382,13 @@ internal sealed class ProgramProducer
     {
         CompileOutcome outcome;
 
+        // A mesh program whose outputs pass its 32 KB compiles without its last ones; a link restores them from the
+        // source for the pixel shaders that read them (ProducerLinks).
+        if (request.Profile == MeshProfile)
+        {
+            request = request with { Hlsl = StageLinker.FitMeshOutputs(request.Hlsl) };
+        }
+
         if (dxcOnly && Hosting is not null)
         {
             outcome = Hosting.Backend.Fallback(request, _compiler.Options.CompileTimeout, "dxc only");

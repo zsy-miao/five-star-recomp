@@ -287,6 +287,26 @@ public sealed class StageLinkerTests
         Assert.Contains("nointerpolation uint2 attrpk0 : ATTRPK0;", HalfPacking.ApplyOverRegisters(wide), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void A_mesh_program_past_its_output_limit_compiles_without_its_last_outputs()
+    {
+        var members = string.Concat(Enumerable.Range(0, 16).Select(index => $"  float4 param{index} : TEXCOORD{index};\n"));
+        var writes = string.Concat(Enumerable.Range(0, 16).Select(index => $"  verts[in_gi].param{index} = {index};\n"));
+        var producer = $"struct Out {{\n{members}  float4 pos0 : SV_Position;\n}};\n"
+            + "void main(uint in_gi : SV_GroupIndex, out vertices Out verts[128], out indices uint3 tris[128], out primitives MSPrim prims[128]) {\n"
+            + $"{writes}  verts[in_gi].pos0 = 0;\n}}\n";
+
+        var fitted = StageLinker.FitMeshOutputs(producer);
+
+        // 4 + 14 x 4 scalars per vertex and one per primitive fit 32 KB; 4 + 15 x 4 do not.
+        Assert.DoesNotContain("param15 : TEXCOORD15", fitted, StringComparison.Ordinal);
+        Assert.Contains("unread_param15 = 15;", fitted, StringComparison.Ordinal);
+        Assert.Contains("unread_param14 = 14;", fitted, StringComparison.Ordinal);
+        Assert.Contains("param13 : TEXCOORD13", fitted, StringComparison.Ordinal);
+        Assert.Contains("pos0 : SV_Position", fitted, StringComparison.Ordinal);
+        Assert.Equal(fitted, StageLinker.FitMeshOutputs(fitted));
+    }
+
     private static PsvElement Element(string name, int index, int row)
     {
         return new PsvElement(name, index, 1, row, 4, 0, true, PsvSemanticKind.Arbitrary, 3, 2);
