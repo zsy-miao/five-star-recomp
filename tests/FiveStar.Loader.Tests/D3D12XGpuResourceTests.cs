@@ -36,7 +36,8 @@ public sealed unsafe class D3D12XGpuResourceTests
     private const int GenericRead = 0xAC3;
 
     /// <summary>The texture uploader's slots (GpuTextureUploader).</summary>
-    private const int UploadSlots = 16;
+    /// <summary>The upload slots a game thread's fills take (the test's thread is one).</summary>
+    private const int UploadSlots = GpuTextureUploader.GameSlots;
 
     [Fact]
     public void A_texture_whose_memory_went_to_another_is_released_after_its_grace_period()
@@ -558,7 +559,7 @@ public sealed unsafe class D3D12XGpuResourceTests
         uint[] texels = probe.Read(Size, Size, 0, textures.Uploader.OrderBefore);
         Assert.Equal(linear[0], texels.SelectMany(BitConverter.GetBytes).ToArray());
 
-        // Each of the 16 slots holds the texture its last copy wrote until it is reused: a texture retired and released
+        // Each of the game thread's slots holds the texture its last copy wrote until it is reused: a texture retired and released
         // right after a fill stays alive under the copy.
         Assert.Equal(references + UploadSlots, References(texture.Desktop));
     }

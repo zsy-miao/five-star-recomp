@@ -57,6 +57,14 @@ internal static unsafe class XgCopier
     private static void CopySlice(in XgPlane plane, int mipIndex, int slice, byte* resource, byte* linear, uint rowPitch, bool into)
     {
         ref readonly XgMip mip = ref plane.Mips[mipIndex];
+
+        if (!into && plane.BlockBytes != 0 && !plane.Thick && mip.InTail == 0)
+        {
+            XgDetile.Rows(plane, mipIndex, slice, resource, linear, rowPitch);
+
+            return;
+        }
+
         uint elementBytes = (uint)plane.BytesPerElement;
 
         for (uint y = 0; y < mip.HeightElements; y++)

@@ -114,7 +114,13 @@ flowchart LR
   desktop's copyable footprint, copied on a private direct queue between transitions out of and back into the
   texture's state. The CPU does not wait: an upload takes one of 16 slots (list, allocator, upload buffer, a reference
   to the texture) and waits only for that slot's previous upload, and every game ExecuteCommandLists first has its
-  queue wait on the GPU for the uploads before it. A slot keeps its texture alive until its copy is done, so a texture
+  queue wait on the GPU for the uploads before it. A fill on a game thread (a texture made, filled before the game's
+  call returns) takes one of 4 slots of its own, on a second, high-priority queue, so it no longer waits for a slot
+  behind the refresh worker's uploads (11 s of a load's game-thread time); a later copy of the same texture on the
+  shared queue waits on the GPU for that queue's copy (`GpuTexture.GameCopy`), so the two never write it out of order.
+  A block-swizzled mip is detiled run by run (`XgDetile`: the elements the swizzle's low x bits keep side by side are
+  one copy, each block and row addressed once), split over the thread pool from 4 MiB of rows; element by element it
+  took 2 to 3 times as long, seconds for a 5808x5808 atlas. A slot keeps its texture alive until its copy is done, so a texture
   retired and released right after a fill is not freed under the copy. Only taking a slot and submitting its copy hold the uploader's lock: the wait for the slot's previous copy, the detile into its upload buffer and the recording of its list run on the filling thread (a game thread spent a tenth of its samples waiting for the lock while another fill waited for a GPU copy under it), so fills from several threads (the refresh worker's settle, the frame's check of CPU-mapped textures) detile at once, and a slot being filled is busy for the others. Waiting for each upload on the game's threads
   cost a fifth of a frame after the story load. The upload buffer is system memory, the GPU's non-local segment, whose
   budget is half the machine's physical memory (16.3 GB on a 32 GB machine), and the heaps over the game's XMem
@@ -250,6 +256,24 @@ Upload work a frame (sum over the refresh threads; frames by bucket, `TextureUpl
 same prompt: without the option 254 of 1,571 frames had 256 ms or more and the worst 6.8 s; with it 291 of 1,578
 (worst 9.6 s), and 294 with held refreshes spread at 32 MiB a frame, so spreading is not the cure; the
 difference is within what one boot a side can tell. Presents at 183 s: 1,570 without, 1,576 and 1,610 with.
+
+Where a fill's time goes (`TextureUploadProfile` on the sample line, by kind of thread and stage; `--texture-upload-profile
+<csv>` writes one row a frame), prologue save to Move around and a walk, same build otherwise (RTX 4090):
+
+| thread time, s | game threads before | after | refresh worker before | after |
+|---|---|---|---|---|
+| read and hash | 3.4 | 3.4 | 7.1 | 7.5 |
+| waiting for a slot | 10.8 | 0.1 | 252.9 | 29.8 |
+| waiting for the slot's previous GPU copy | 14.4 | 32.5 | 132.3 | 187.4 |
+| detile | 11.8 | 3.9 | 13.4 | 5.6 |
+| record and submit | 6.0 | 6.1 | 18.5 | 22.6 |
+
+The game threads fill 17.7 GB whole in a load (textures made for views, and placed ones), the worker refreshes about
+21 GB. What is left on the game threads is the GPU: a fill's slot comes free only when its copy has run, and the copies
+of a load wait behind the game's own work on the graphics engine, at normal or high priority and on the shared or a
+queue of their own alike. Frames past 100 ms had 42.9 s of game-thread fills of 173 s before and 42.7 s of 171 s after.
+A copy queue would run them beside the game's work, but takes the textures out of their shader-resource state (a copy
+queue transitions nothing), which needs the view textures to rest in COMMON; not done.
 
 The CPU-mapped textures still cost 9.6 GB of uploads: the video planes are rewritten every frame, so they are given
 up (6,649 textures polled for `CpuWrites`) and checked every frame as before.
@@ -417,6 +441,7 @@ below its class (user SGPR 10), the ceiling is 1.0, and the game's bounds are pu
 |---|---|---|
 | `--no-texture-convert-once` | on | read-only textures over XMem pages are read and hashed at every view again, instead of converted when made and when their memory is written ([Converted once](#converted-once)) |
 | `--no-gpu-detile` | on | CPU-mapped textures that change every frame (video planes) are detiled and uploaded by the CPU again, instead of by the GPU from game memory |
+| `--texture-upload-profile <csv>` | off | one row a frame: the texture fills' time by kind of thread and stage, the bytes, the game submissions that waited on the GPU for uploads |
 | `--no-typed-image-views` | on | integer views read as `float4` again; by default loads, gathers and stores of integer views go through `uint4`/`int4` declarations chosen by the class each view's record carries in dword 3 ([shader-translation.md](shader-translation.md#resources)); part of the program cache identity |
 | `--shared-exponent-programs <text,...>` | `indirect_diffuse_lighting~` | the programs whose 2D samples decode and filter R9G9B9E5 light in R32_UINT themselves; a boot that sees another program sample such a record lists it in `shared-exponent-programs.txt` in the program cache for the next boot |
 | `--trace-shadows` | off | `[shadows]`: each R9G9B9E5 shadow's first 6 copies with source, list, states and what asked for it (`SharedExponentAliases`) |

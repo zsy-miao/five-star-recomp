@@ -30,6 +30,7 @@ internal static class TextureRefreshStats
     {
         Interlocked.Add(ref _readTicks, Stopwatch.GetTimestamp() - start);
         Interlocked.Add(ref _bytesRead, (long)bytes);
+        TextureUploadProfile.AddRead(start);
     }
 
     /// <summary>An upload (detile, record and submit) that started at <paramref name="start"/>, of <paramref name="bytes"/> bytes of memory.</summary>

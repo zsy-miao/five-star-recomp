@@ -274,6 +274,7 @@ internal static class HostUsage
           --no-gpu-detile        CPU-mapped textures that change every frame (video planes) are read, detiled and
                                  uploaded by the CPU again; by default the GPU detiles them from game memory
           --texture-state-dump <file>@<present>  every texture's state (converted, or why polled) at that present
+          --texture-upload-profile <csv>  texture fill time by thread and stage, one row a frame
           --bar-graphics-memory  graphics memory the game commits write-combined (its 2.2 GiB graphics heap) lives in
                                  video memory the CPU writes through the resizable BAR, mapped at the game's address
           --bar-graphics-memory-mib <n>  the same for only the first n MiB of each such allocation, the rest system

@@ -93,7 +93,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
 
         if (Volatile.Read(ref _queued) > 0)
         {
-            Parallel.ForEach(_marked.Keys, new ParallelOptions { MaxDegreeOfParallelism = SettleThreads }, texture => Take(device, texture));
+            Parallel.ForEach(_marked.Keys, new ParallelOptions { MaxDegreeOfParallelism = SettleThreads }, texture => TextureUploadProfile.As(TextureUploadProfile.Submission, () => Take(device, texture)));
         }
 
         // The event can be set a moment before another refresh begins; the count decides.
@@ -219,7 +219,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
     private void Drain(nint device)
     {
         // On SettleThreads threads: reading, hashing and detiling run outside the uploader's lock.
-        Parallel.ForEach(_marked.Keys, new ParallelOptions { MaxDegreeOfParallelism = SettleThreads }, texture => TakeOrDefer(device, texture));
+        Parallel.ForEach(_marked.Keys, new ParallelOptions { MaxDegreeOfParallelism = SettleThreads }, texture => TextureUploadProfile.As(TextureUploadProfile.Worker, () => TakeOrDefer(device, texture)));
     }
 
     /// <summary>
@@ -425,6 +425,7 @@ internal sealed unsafe class TextureRefreshWorker : IDisposable
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
         bool uploaded = _textures.Uploader.Upload(device, texture, buffer, affected);
         TextureRefreshStats.AddUpload(start, UploadedBytes(texture, affected));
+        TextureUploadProfile.Filled(start, UploadedBytes(texture, affected));
 
         if (uploaded)
         {

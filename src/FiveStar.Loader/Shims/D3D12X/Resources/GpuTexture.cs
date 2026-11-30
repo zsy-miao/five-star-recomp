@@ -98,6 +98,12 @@ internal sealed class GpuTexture
     /// <summary>Fills submitted for it, from the CPU or detiled on the GPU (<see cref="GpuTextureUploader"/>).</summary>
     public int Uploads;
 
+    /// <summary>
+    /// The uploader's game-queue fence value of its last fill on a game thread (0 for none): a later copy on the shared
+    /// queue waits for it, so the two queues never write it out of order.
+    /// </summary>
+    public ulong GameCopy;
+
     /// <summary>The frame checks in a row that found its bytes changed and uploaded them (<see cref="GpuDetiles"/>).</summary>
     public int ChangedChecks;
 
