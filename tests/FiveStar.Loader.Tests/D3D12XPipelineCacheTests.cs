@@ -411,6 +411,42 @@ public sealed unsafe class D3D12XPipelineCacheTests
     }
 
     [Fact]
+    public void A_segment_of_this_build_with_other_root_signature_options_is_kept_and_one_of_another_format_deleted()
+    {
+        // A warm-up whose root signature was not the boots' (--user-data-constants, --mesh-launch) deleted all 302
+        // segments the boots of the same build loaded, and the next boot built 3,183 pipelines again.
+        var folder = Directory.CreateTempSubdirectory("fivestar-psoopts-");
+
+        try
+        {
+            bool userConstants = Shims.D3D12X.Binding.UserDataConstants.Enabled;
+            bool meshLaunch = Shims.D3D12X.MeshLaunch.Enabled;
+            var boots = Segment(folder.FullName, "boots", PipelineLibraryCache.Salt(!userConstants, meshLaunch)!);
+            var launch = Segment(folder.FullName, "launch", PipelineLibraryCache.Salt(userConstants, !meshLaunch)!);
+            var stale = Segment(folder.FullName, "stale", System.Security.Cryptography.SHA256.HashData("fivestar pipeline cache 1"u8));
+
+            using var device = GpuDevice.CreateWarp(debugLayer: false);
+            var (device2, root) = DesktopObjects(device.Device.NativePointer);
+            var log = new StringWriter();
+
+            using (PipelineLibraryCache.Open(folder.FullName, device2, new LoaderLog(log, null, false)))
+            {
+                Assert.True(File.Exists(boots));
+                Assert.True(File.Exists(launch));
+                Assert.False(File.Exists(stale));
+            }
+
+            Assert.Contains("2 segment(s) of this build made with other root-signature options", log.ToString(), StringComparison.Ordinal);
+            DesktopDevice.Release(root);
+            DesktopDevice.Release(device2);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void A_segments_blob_stays_mapped_until_the_last_load_on_it_is_done()
     {
         // The cache's disposal at the end of a boot unmapped a segment under a build thread's load (issue #64).
@@ -543,6 +579,19 @@ public sealed unsafe class D3D12XPipelineCacheTests
         recipe.Stream.Dispose();
 
         return key;
+    }
+
+    /// <summary>An empty segment file made with <paramref name="salt"/> (header: FSPL, version 1, salt, no names, no blob).</summary>
+    private static string Segment(string folder, string name, byte[] salt)
+    {
+        var bytes = new byte[0x100];
+        "FSPL"u8.CopyTo(bytes);
+        bytes[4] = 1;
+        salt.CopyTo(bytes, 8);
+        var path = Path.Combine(folder, name + PipelineLibraryFile.Extension);
+        File.WriteAllBytes(path, bytes);
+
+        return path;
     }
 
     private static (nint Device2, nint Root) DesktopObjects(nint device)
