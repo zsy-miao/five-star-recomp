@@ -75,7 +75,7 @@ the game.
 ```
 fivestar-loader --warm-pipelines <shaders.rpf | cache blob> --shader-dir <fssm> [--translated-dir <dxil>]
     [--program-cache <dir>] [--pipeline-cache <dir>] [--warm-used-only] [--warm-load-cached]
-    [--warm-jobs N] [--warm-processes N] [--warm-step K] [--warm-match text]
+    [--warm-retry-failures] [--warm-jobs N] [--warm-processes N] [--warm-step K] [--warm-match text]
 ```
 
 It runs no game. It first takes the journal's pipelines in the order the game first asked, then (unless
@@ -88,6 +88,7 @@ same factory as the game. Programs both the translation and the program cache la
 |---|---|---|
 | `--warm-used-only` | off | only the journal's pipelines |
 | `--warm-load-cached` | off | loads each pipeline the disk cache already holds instead of skipping it, so the driver's own shader cache has its machine code; matters on a cold driver cache |
+| `--warm-retry-failures` | off | tries every pipeline an earlier run recorded as refused (Failures, below) |
 | `--warm-jobs <n>` | 4 | build threads, split over the processes |
 | `--warm-processes <n>` | one per 16 GB of RAM, 1 to 4 | processes (`WarmShards`), each building every n-th pipeline into the same cache: one process admits one compile of more than 2 MB at a time, n processes admit n |
 | `--warm-step <k>`, `--warm-match <text>` | all | every k-th record; only records with a program whose name holds the text |
@@ -98,7 +99,7 @@ same factory as the game. Programs both the translation and the program cache la
 | 4 MiB of DXIL or more | built alone, in a last pass of the parent, and only with 40 GB of commit available; else left out and logged |
 | Order | compute pipelines first, the largest code first |
 | Resume | a pipeline whose key is cached is skipped; Ctrl+C finishes the running builds and writes the cache |
-| Failures | pipelines the driver refuses are listed in `warm-failures.txt` and not retried while their key stays the same; `--d3d12-debug` logs the runtime's reason |
+| Failures | pipelines the driver refuses are listed in `warm-failures.txt` with the day and a stamp of the loader build, `--host-pipelines`, the driver and the root signature (`WarmFailures`); a later run skips one only while its stamp is the same, for 7 days, and never for E_OUTOFMEMORY, which depends on the machine's state. Lines without a stamp (older builds) are tried again, and stamped lines past the 7 days leave the file at the next run. `--warm-retry-failures` tries all; the summary counts `skipped for a refusal an earlier run recorded` apart from the cached, repeated and held ones, and a held pipeline (`--skip-pipelines`, ray tracing) is no longer recorded. `--d3d12-debug` logs the runtime's reason |
 | Log | builds over 20 s are named; counts every 30 s; with several processes a `warm-up shards` line with the time left |
 
 **Warm with the boot's modes.** The warm-up takes the translation and pipeline modes from its own options, and a

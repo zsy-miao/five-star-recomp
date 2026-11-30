@@ -109,6 +109,8 @@ internal static class HostUsage
           --warm-used-only       warm-up: only the pipelines earlier boots asked for
           --warm-load-cached     warm-up: load the pipelines the cache holds too, so the driver's own shader cache has
                                  them (the next boots then load them at once)
+          --warm-retry-failures  warm-up: try the pipelines earlier runs recorded as refused (by default only those
+                                 refused out of memory, by another build or driver, or over 7 days ago)
           --warm-jobs <n>        pipelines the warm-up builds at once (default 4; split over the processes)
           --warm-processes <n>   warm-up processes, each building every n-th pipeline into the same cache, pipelines of
                                  4 MiB of DXIL or more left to a last pass (default one per 16 GB of RAM, 1 to 4)

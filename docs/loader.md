@@ -261,7 +261,7 @@ One line per option; the page in the last column has the mechanism. `fivestar-lo
 | `--no-typed-image-views` | on | integer views read as `float4` again; part of the cache identity | [GPU resources](gpu-resources.md#options) |
 | `--shared-exponent-programs <text,...>` | `indirect_diffuse_lighting~` | programs that filter R9G9B9E5 light in R32_UINT themselves | [GPU resources](gpu-resources.md#options) |
 | `--pipeline-cache <dir>`, `--no-pipeline-cache` | `<work-dir>\pipeline-cache` | the disk cache of built pipelines | [disk cache](pipeline-disk-cache.md) |
-| `--warm-pipelines <rpf>` with `--warm-used-only`, `--warm-load-cached`, `--warm-jobs`, `--warm-processes`, `--warm-step`, `--warm-match` | - | no game: builds pipelines into the disk cache | [warm-up](pipeline-disk-cache.md#warm-up) |
+| `--warm-pipelines <rpf>` with `--warm-used-only`, `--warm-load-cached`, `--warm-retry-failures`, `--warm-jobs`, `--warm-processes`, `--warm-step`, `--warm-match` | - | no game: builds pipelines into the disk cache | [warm-up](pipeline-disk-cache.md#warm-up) |
 | `--prebuild-jobs <n>` | 0 | threads that build earlier boots' uncached pipelines from device creation | [pipelines](d3d12x-pipelines.md) |
 | `--max-driver-compiles <n>`, `--compile-ceiling <GB>` | by RAM; none | how many large driver compiles run at once and under what memory | [pipelines](d3d12x-pipelines.md#stand-ins) |
 | `--host-pipelines` | off | pipelines over 2 MB of DXIL are built first in a limited child process | [pipelines](d3d12x-pipelines.md#stand-ins) |

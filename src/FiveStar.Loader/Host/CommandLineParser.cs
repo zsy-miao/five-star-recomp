@@ -194,7 +194,7 @@ internal sealed class CommandLineParser
                 return SetWarmSplit(option);
             case "--warm-match":
                 return Add(_options.WarmMatches);
-            case "--warm-used-only" or "--warm-load-cached":
+            case "--warm-used-only" or "--warm-load-cached" or "--warm-retry-failures":
                 return SetWarmFlag(option);
             case "--program-cache" or "--shader-overrides":
                 return SetProgramFolder(option);
@@ -371,12 +371,16 @@ internal sealed class CommandLineParser
         return true;
     }
 
-    /// <summary>--warm-used-only or --warm-load-cached.</summary>
+    /// <summary>--warm-used-only, --warm-retry-failures or --warm-load-cached.</summary>
     private bool SetWarmFlag(string option)
     {
         if (option == "--warm-used-only")
         {
             _options.WarmUsedOnly = true;
+        }
+        else if (option == "--warm-retry-failures")
+        {
+            _options.WarmRetryFailures = true;
         }
         else
         {
