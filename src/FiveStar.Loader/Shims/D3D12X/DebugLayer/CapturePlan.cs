@@ -22,10 +22,13 @@ internal sealed class CapturePlan
 
     public string Pipeline { get; }
 
-    /// <summary>The 128 compute user-data dwords.</summary>
+    /// <summary>The 128 user-data dwords of the bind point: compute, or graphics for a mesh draw.</summary>
     public uint[] UserData { get; }
 
     public bool UserConstants { get; }
+
+    /// <summary>A mesh draw (its program the mesh half of the pipeline, replayed in its compute form).</summary>
+    public bool Mesh { get; init; }
 
     public uint WindowBytes { get; }
 
@@ -52,7 +55,7 @@ internal sealed class CapturePlan
 
     public List<string> Notes { get; } = [];
 
-    /// <summary>The group counts of a Dispatch; null for an ExecuteIndirect.</summary>
+    /// <summary>The group counts of a Dispatch or DispatchMesh; null for an ExecuteIndirect.</summary>
     public CapturedDispatch? Direct { get; set; }
 
     public IndirectArguments? Indirect { get; set; }

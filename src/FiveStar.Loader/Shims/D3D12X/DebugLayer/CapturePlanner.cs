@@ -44,14 +44,28 @@ internal static unsafe class CapturePlanner
     private const int IncrementSlot = 15;
     private const int ViewHeapType = 0;
 
-    /// <summary>What a capture reaches from the user data of <paramref name="list"/>'s compute bind point.</summary>
-    public static CapturePlan Plan(XboxObject* list, string pipeline)
+    /// <summary>
+    /// What a capture reaches from the user data of <paramref name="list"/>'s compute bind point, or with
+    /// <paramref name="graphics"/> its graphics bind point (a mesh draw).
+    /// </summary>
+    public static CapturePlan Plan(XboxObject* list, string pipeline, bool graphics = false)
     {
         var d3d12x = ShimContext.Runtime.D3D12X;
         var window = d3d12x.Bindings.Window;
         var bindings = CommandListBindings.Of(list);
-        var userData = new ReadOnlySpan<uint>(bindings->Compute, CommandListBindings.UserDataDwords).ToArray();
-        var plan = new CapturePlan(pipeline, userData, UserDataConstants.Enabled, window.Bytes);
+        uint* dwords = bindings->Compute;
+        var layout = bindings->ComputeLayout;
+        uint first = UserData.ComputeBase;
+
+        if (graphics)
+        {
+            dwords = bindings->Graphics;
+            layout = bindings->GraphicsLayout;
+            first = UserData.GraphicsBase;
+        }
+
+        var userData = new ReadOnlySpan<uint>(dwords, CommandListBindings.UserDataDwords).ToArray();
+        var plan = new CapturePlan(pipeline, userData, UserDataConstants.Enabled, window.Bytes) { Mesh = graphics };
 
         if (window.Data == null || window.ViewHeap == 0)
         {
@@ -64,18 +78,18 @@ internal static unsafe class CapturePlanner
         uint increment = ((delegate* unmanaged<nint, int, uint>)ComObject.Slot(device, IncrementSlot))(device, ViewHeapType);
         var heap = (DesktopCalls.HeapCpuStart(window.ViewHeap), increment);
 
-        foreach (var (pointer, records) in Tables(plan, bindings->ComputeLayout))
+        foreach (var (pointer, records) in Tables(plan, layout, first))
         {
             Table(list, plan, window, heap, pointer, records);
         }
 
-        RootViews(plan, bindings->ComputeLayout);
+        RootViews(plan, layout, first);
 
         return plan;
     }
 
     /// <summary>The tables by window offset, with the records read past each: the programs' reach and the root's tables.</summary>
-    private static Dictionary<uint, uint> Tables(CapturePlan plan, RootLayout* layout)
+    private static Dictionary<uint, uint> Tables(CapturePlan plan, RootLayout* layout, uint first)
     {
         var tables = new Dictionary<uint, uint>();
 
@@ -89,7 +103,7 @@ internal static unsafe class CapturePlanner
 
         for (uint parameter = 0; layout != null && parameter < (uint)layout->Count; parameter++)
         {
-            uint sgpr = UserData.ComputeBase + layout->Offsets[parameter];
+            uint sgpr = first + layout->Offsets[parameter];
 
             if (layout->Kind(parameter) == RootParameterKind.Table && sgpr < plan.UserData.Length)
             {
@@ -159,15 +173,15 @@ internal static unsafe class CapturePlanner
     }
 
     /// <summary>
-    /// Each root CBV, SRV and UAV of the compute root: a range at its address; and each pair of root constants that
+    /// Each root CBV, SRV and UAV of the bind point's root: a range at its address; and each pair of root constants that
     /// holds a mapped console address (a pointer the game passes as constants).
     /// </summary>
-    private static void RootViews(CapturePlan plan, RootLayout* layout)
+    private static void RootViews(CapturePlan plan, RootLayout* layout, uint first)
     {
         for (uint parameter = 0; layout != null && parameter < (uint)layout->Count; parameter++)
         {
             var kind = layout->Kind(parameter);
-            uint sgpr = UserData.ComputeBase + layout->Offsets[parameter];
+            uint sgpr = first + layout->Offsets[parameter];
 
             if (kind == RootParameterKind.Constants)
             {

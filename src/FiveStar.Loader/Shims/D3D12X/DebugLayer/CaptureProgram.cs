@@ -14,7 +14,8 @@ namespace FiveStar.Loader.Shims.D3D12X.DebugLayer;
 /// A capture's program files under <c>program/</c>: the DXIL the pipeline was built from (<see cref="DispatchCaptures.NoteProgram"/>),
 /// the console program (FSSM, --shader-dir), the HLSL (the ahead-of-time translation's file when it is there, else the
 /// form made on demand: translated now with this process's options, after the defines its modes put before it) and
-/// the runtime headers it includes.
+/// the runtime headers it includes. For a mesh draw the program is the pipeline's mesh half (its name after the
+/// <c> + </c>), profile <c>ms</c>, with no DXIL: a replay compiles its HLSL in a compute form.
 /// </summary>
 internal static class CaptureProgram
 {
@@ -22,10 +23,12 @@ internal static class CaptureProgram
     private const string Includes = "program/includes";
     private const string NameSeparator = " + ";
     private const string ComputeProfile = "cs";
+    private const string MeshProfile = "ms";
 
-    public static CapturedProgram Write(CaptureFolder folder, string pipeline)
+    public static CapturedProgram Write(CaptureFolder folder, string pipeline, bool mesh = false)
     {
-        string name = pipeline.Split(NameSeparator)[0];
+        var parts = pipeline.Split(NameSeparator);
+        string name = mesh ? TableReaches.Source(parts[^1]) : parts[0];
         string? dxil = null;
         var code = DispatchCaptures.Dxil(name);
 
@@ -55,7 +58,9 @@ internal static class CaptureProgram
             kept = folder.WriteText(Folder + "program.hlsl", hlsl);
         }
 
-        return new CapturedProgram(name, ComputeProfile, dxil, kept, fssm, header) { Translation = OnDemandStart.Translation.ToString(), Includes = Includes };
+        string profile = mesh ? MeshProfile : ComputeProfile;
+
+        return new CapturedProgram(name, profile, dxil, kept, fssm, header) { Translation = OnDemandStart.Translation.ToString(), Includes = Includes };
     }
 
     /// <summary>The HLSL and the defines before it: the translation folder's file (no defines), else translated now.</summary>

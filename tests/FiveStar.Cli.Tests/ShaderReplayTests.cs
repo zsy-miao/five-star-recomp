@@ -58,7 +58,7 @@ public sealed class ShaderReplayTests : IDisposable
         using var device = GpuDevice.CreateWarp(debugLayer: false);
         var (folder, capture) = WriteCapture(device);
 
-        var report = ReplayCommand.Replay(device, folder, capture, ReplayCandidate.Captured(folder, capture), runs: 3, tolerance: null, shown: 4);
+        var report = ReplayCommand.Replay(device, folder, capture, ReplayCandidate.Captured(folder, capture, Compiler()), runs: 3, tolerance: null, shown: 4);
 
         Assert.Equal(3, report.Outcome.Milliseconds.Count);
         Assert.Equal(3, report.Differences.Count);
@@ -72,7 +72,7 @@ public sealed class ShaderReplayTests : IDisposable
         using var device = GpuDevice.CreateWarp(debugLayer: false);
         var (folder, capture) = WriteCapture(device, ConsoleAddress);
 
-        var report = ReplayCommand.Replay(device, folder, capture, ReplayCandidate.Captured(folder, capture), runs: 1, tolerance: null, shown: 4, importGameMemory: true);
+        var report = ReplayCommand.Replay(device, folder, capture, ReplayCandidate.Captured(folder, capture, Compiler()), runs: 1, tolerance: null, shown: 4, importGameMemory: true);
 
         Assert.Equal(3, report.Differences.Count);
         Assert.All(report.Differences, difference => Assert.True(difference.Same, $"{difference.Resource}: {difference.Differing} dwords differ"));

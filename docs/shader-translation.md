@@ -375,6 +375,12 @@ DispatchMesh(x, y, z) becomes: clear `u2` to {0, 1, 0, 0, 0, 0}; Dispatch(x, y, 
 DrawIndexed with arguments `u2` and index buffer `u1` (R32_UINT). A group that does not fit is dropped and its
 counted index range is made degenerate; culled primitives become degenerate triangles.
 
+The replay of a captured mesh draw (`fivestar shader replay`, [shader-commands.md](shader-commands.md#dispatch-replay))
+uses the same rewrite with fixed slots (`MeshComputeFallback.ReplayRewrite`): group g = x + X (y + Y z) writes its
+vertices from record g x max vertices, its triangles from index g x max triangles x 3 (group-relative indices plus that
+base) and {vertices, triangles} at byte g x 8 of `u2`. With no atomics deciding where a group lands, two forms of a
+program write the same words for the same draw, which is what a comparison on the game's inputs needs.
+
 GPUs without mesh shaders need the fallback for every mesh program (`--mesh-fallbacks`). All 8,765 build it (structured
 form). On an AMD iGPU without mesh-shader support the driver accepted every fallback pair of a 697-program sample; the
 largest compute halves need up to 16.6 GB of driver memory, so sweep them with `--jobs 1`.

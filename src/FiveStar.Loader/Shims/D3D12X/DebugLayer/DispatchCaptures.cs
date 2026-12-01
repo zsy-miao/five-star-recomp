@@ -11,7 +11,8 @@ namespace FiveStar.Loader.Shims.D3D12X.DebugLayer;
 
 /// <summary>
 /// <c>--capture-dispatch &lt;text&gt;[@n],...</c>: the n-th Dispatch or compute ExecuteIndirect (1 by default) of a
-/// compute pipeline whose name holds the text is captured into <c>--capture-dispatch-dir</c>, for
+/// compute pipeline whose name holds the text, or the n-th direct DispatchMesh of a mesh pipeline whose name holds it,
+/// is captured into <c>--capture-dispatch-dir</c>, for
 /// <c>fivestar shader replay</c> (<see cref="FiveStar.Graphics.Replay.DispatchCapture"/>). While the game records it, its
 /// reach is found (<see cref="CapturePlanner"/>) and every resource it reaches is copied into a readback buffer right
 /// before it and each it can write again right after it, in the game's list (<see cref="CaptureCopies"/>); once that
@@ -156,6 +157,28 @@ internal static unsafe class DispatchCaptures
         }
     }
 
+    /// <summary>
+    /// Before a direct DispatchMesh of <paramref name="list"/>: captured when it is an entry's occurrence, from the
+    /// graphics bind point, with the mesh program as the program (replayed in its compute form).
+    /// </summary>
+    public static void BeforeMesh(XboxObject* list, uint x, uint y, uint z)
+    {
+        try
+        {
+            var plan = Match(list, mesh: true);
+
+            if (plan is not null)
+            {
+                plan.Direct = new FiveStar.Graphics.Replay.CapturedDispatch(x, y, z);
+                Start(list, plan);
+            }
+        }
+        catch (Exception exception)
+        {
+            Fail(list, exception);
+        }
+    }
+
     /// <summary>Before a compute ExecuteIndirect (wrapped argument and count buffers): captured with its records.</summary>
     public static void BeforeIndirect(XboxObject* list, nint arguments, ulong argumentOffset, uint stride, uint maxCount, nint count, ulong countOffset)
     {
@@ -226,8 +249,8 @@ internal static unsafe class DispatchCaptures
         }
     }
 
-    /// <summary>The plan of the bound compute work when it is the occurrence an entry asks for; null otherwise.</summary>
-    private static CapturePlan? Match(XboxObject* list)
+    /// <summary>The plan of the bound work (compute, or with <paramref name="mesh"/> a mesh draw) when it is the occurrence an entry asks for; null otherwise.</summary>
+    private static CapturePlan? Match(XboxObject* list, bool mesh = false)
     {
         nint pipeline = ListActivity.Of(list)->Pipeline;
 
@@ -246,9 +269,10 @@ internal static unsafe class DispatchCaptures
 
             if (counted && Seen.AddOrUpdate(index, 1, static (_, count) => count + 1) == spec.Occurrence)
             {
-                ShimContext.Log?.Info($"[capture] {name}: dispatch {spec.Occurrence} from present {spec.FromPresent}, at present {Pipelines.StandInUse.Frame}");
+                string work = mesh ? "mesh draw" : "dispatch";
+                ShimContext.Log?.Info($"[capture] {name}: {work} {spec.Occurrence} from present {spec.FromPresent}, at present {Pipelines.StandInUse.Frame}");
 
-                var plan = CapturePlanner.Plan(list, name);
+                var plan = CapturePlanner.Plan(list, name, mesh);
                 EntryNames[plan] = EntryName(spec);
 
                 return plan;

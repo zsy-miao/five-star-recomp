@@ -563,7 +563,19 @@ internal static unsafe class CommandListBindingMethods
 
             nint pipeline = RectangleListState.Of(self)->Pipeline;
             bool bounds = Pipelines.ClassDepthBounds.Before(self, pipeline);
+
+            if (DispatchCaptures.Enabled)
+            {
+                DispatchCaptures.BeforeMesh(self, x, y, z);
+            }
+
             RunMesh(self, x, y, z);
+
+            if (DispatchCaptures.Enabled)
+            {
+                DispatchCaptures.After(self);
+            }
+
             AfterBounds(self, bounds);
             ShimContext.Runtime.D3D12X.DrawTrace?.AfterDraw(self);
             IndirectGather.AfterWork(self, false, pipeline);

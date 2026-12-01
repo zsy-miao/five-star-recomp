@@ -201,6 +201,7 @@ file per distinct output signature ([vtables](d3d12x-vtables.md#rectangle-lists)
 fivestar shader replay <capture> [--adapter hardware|warp|<index>] [--hlsl <file> | --translator current] [--runs N]
                        [--tolerance F] [--shown N] [--backend hlsl|dxil|dxil-only] [--dxc <path>] [--debug-layer]
                        [--group-wave] [--save-outputs <dir>] [--expected <dir>] [--game-memory video|system]
+                       [--bench N] [--mesh-form native|superstep]
 ```
 
 Runs a compute dispatch the loader captured (`--capture-dispatch`, [loader.md](loader.md)) on a fresh device: the
@@ -231,7 +232,23 @@ outside a typeless resource's family, mips or slices past it; creating one remov
 DXGI_ERROR_INVALID_CALL and no debug message) is written as a null view and listed as `skipped`. Not kept: sampler descriptors (linear clamp in the replay), window
 records past the tables found (a pointer the program builds itself reads null records), game memory reached only through
 pointers loaded from memory, pages the address map has no view of (zeros), multisampled textures and the stencil plane.
-Buffers are copied in the state the list left them in (no transition; the debug layer reports it).
-Graphics draws are not captured: they would
-need the pipeline's fixed-function state, the render and depth targets, vertex and index buffers and the vertex and
-pixel programs linked, all of which the draw trace (`--d3d12-trace-draws`) already reads.
+Buffers are copied in the state the list left them in (no transition; the debug layer reports it). Other graphics draws
+are not captured: they would need the pipeline's fixed-function state, the render and depth targets, vertex and index
+buffers and the vertex and pixel programs linked, all of which the draw trace (`--d3d12-trace-draws`) already reads.
+
+**Mesh draws.** `--capture-dispatch` also captures the n-th direct DispatchMesh of a mesh pipeline whose name holds
+the text (an ExecuteIndirect of mesh records is not captured yet): the graphics bind point's user data, tables and the
+memory they reach, the group counts, and the pipeline's mesh half as the program (profile `ms`, its FSSM and HLSL, no
+DXIL). A replay runs the mesh program in a compute form (`MeshComputeFallback.ReplayRewrite`) in which each group
+writes its vertex records, triangles and counts {vertices, triangles} to a slot of its own, the three buffers
+`mesh-vertices`, `mesh-indices` and `mesh-counts` bound as the mesh fallback table's UAVs. The geometry is the same
+words whatever order the groups ran in, so two forms of a program can be compared on the game's real inputs:
+
+```
+fivestar shader replay <capture> --translator current --save-outputs native
+fivestar shader replay <capture> --translator current --mesh-form superstep --expected native
+```
+
+The mesh outputs have no captured reference (the game's draw rasterized them): they are compared with `--expected`
+only, and every replay prints what the counts say (groups, vertices, triangles). `--bench` times the compute form,
+a stand-in for the mesh pipeline's own cost. The pixel stage does not run.

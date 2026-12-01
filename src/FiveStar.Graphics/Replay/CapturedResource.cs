@@ -37,5 +37,12 @@ public sealed record CapturedResource(
     /// <summary>The console GPU address of byte 0, for a range of game memory.</summary>
     public ulong? ConsoleAddress { get; init; }
 
+    /// <summary>
+    /// One of a mesh draw's outputs in its replay's compute form (vertex records, triangles, counts per group; zeros
+    /// before): read back after the replay with no captured reference, so it is compared with another form's saved
+    /// outputs (<c>--expected</c>) only.
+    /// </summary>
+    public bool MeshOutput { get; init; }
+
     public bool IsBuffer => Dimension == BufferDimension;
 }

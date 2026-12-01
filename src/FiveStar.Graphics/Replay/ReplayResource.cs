@@ -39,7 +39,7 @@ internal sealed unsafe class ReplayResource : IDisposable
         Fill(folder);
         _home = Home(captured);
 
-        if (captured.Output is not null)
+        if (captured.Output is not null || captured.MeshOutput)
         {
             _readback = device.CreateCommittedResource(new HeapProperties(HeapType.Readback), HeapFlags.None, ResourceDescription.Buffer(captured.Bytes), ResourceStates.CopyDest);
         }

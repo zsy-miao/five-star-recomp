@@ -25,6 +25,10 @@ internal static class CaptureOutput
     private const uint ArgumentY = 1;
     private const uint ArgumentZ = 2;
 
+    /// <summary>The most bytes a mesh draw's replay outputs may take (<see cref="MeshOutputs"/>).</summary>
+    private const ulong MaxMeshOutputBytes = 1UL << 30;
+    private const ulong BytesPerMebibyte = 1UL << 20;
+
     /// <summary>Writes the capture into <paramref name="folder"/> from the mapped readback buffer.</summary>
     public static DispatchCapture Write(CapturePlan plan, string folder, ReadOnlySpan<byte> readback)
     {
@@ -58,7 +62,12 @@ internal static class CaptureOutput
             writer.Note(note);
         }
 
-        var program = CaptureProgram.Write(writer.Folder, plan.Pipeline);
+        var program = CaptureProgram.Write(writer.Folder, plan.Pipeline, plan.Mesh);
+
+        if (plan.Mesh)
+        {
+            MeshOutputs(writer, plan, program);
+        }
 
         return writer.Finish(plan.Pipeline, program, plan.UserConstants, plan.UserData, Dispatches(plan, readback), DescriptorWindow.FallbackTableSlot);
     }
@@ -137,6 +146,42 @@ internal static class CaptureOutput
         foreach (string type in NullTextureSlots.Uavs)
         {
             writer.View(NullTextureSlots.For(type), CapturedViewKind.UnorderedAccess, null, CaptureViews.Bytes(NullTextureViews.UnorderedAccess(type)));
+        }
+    }
+
+    /// <summary>
+    /// A mesh draw's outputs in its replay's compute form (MeshComputeFallback.ReplayRewrite): three buffers, zeros
+    /// before, as the UAVs of the mesh fallback table, each group's slot sized from the program's shape and the draw's
+    /// group counts. None when the HLSL is not at hand or the outputs would pass <see cref="MaxMeshOutputBytes"/>.
+    /// </summary>
+    private static void MeshOutputs(CaptureWriter writer, CapturePlan plan, CapturedProgram program)
+    {
+        if (program.Hlsl is null || plan.Direct is null)
+        {
+            writer.Note("mesh outputs: no HLSL or no group counts, the replay has nowhere to write the geometry");
+
+            return;
+        }
+
+        var (_, maxVertices, maxPrimitives, stride) = MeshComputeFallback.Shape(File.ReadAllText(writer.Folder.PathOf(program.Hlsl)));
+        ulong groups = (ulong)plan.Direct.X * plan.Direct.Y * plan.Direct.Z;
+        var (vertices, indices, counts) = MeshReplayOutputs.Bytes(groups, maxVertices, maxPrimitives, stride);
+
+        if (vertices + indices + counts > MaxMeshOutputBytes)
+        {
+            writer.Note($"mesh outputs: {groups} groups need {(vertices + indices + counts) / BytesPerMebibyte} MiB, past the replay's cap");
+
+            return;
+        }
+
+        ulong[] sizes = [vertices, indices, counts];
+
+        for (var slot = 0; slot < sizes.Length; slot++)
+        {
+            string id = MeshReplayOutputs.Ids[slot];
+            var shape = new CapturedResource(id, "mesh output (replay form)", CapturedResource.BufferDimension, sizes[slot], 1, 1, 1, 0, 0, sizes[slot], null, null) { MeshOutput = true };
+            writer.Add(shape, [], []);
+            writer.View(DescriptorWindow.FallbackTableSlot + (uint)slot, CapturedViewKind.UnorderedAccess, id, CaptureViews.Bytes(BufferViewDescription.RawUnorderedAccess((uint)(sizes[slot] / DwordBytes))));
         }
     }
 

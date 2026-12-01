@@ -16,9 +16,40 @@ namespace FiveStar.Shaders.Translation;
 public static partial class MeshComputeFallback
 {
     private const int BytesPerComponent = 4;
+    private const int IndicesPerTriangle = 3;
 
     /// <summary>The compute shader and the vertex shader that replace a translated mesh shader.</summary>
     public static (string Compute, string Vertex) Rewrite(string meshHlsl)
+    {
+        return Rewrite(meshHlsl, null);
+    }
+
+    /// <summary>
+    /// The compute form of a translated mesh shader for a replay (<c>fivestar shader replay</c> of a captured mesh draw):
+    /// each group writes its vertex records and triangles to a slot of its own, group g at vertex g x max vertices and
+    /// index g x max triangles x 3, and its two counts {vertices, triangles} at byte g x 8 of the count buffer, so two
+    /// forms of a program can be compared word for word whatever order the groups ran in. Groups are numbered
+    /// x + <paramref name="groupsX"/> (y + <paramref name="groupsY"/> z) of the draw's group counts.
+    /// </summary>
+    public static string ReplayRewrite(string meshHlsl, uint groupsX, uint groupsY)
+    {
+        return Rewrite(meshHlsl, (groupsX, groupsY)).Compute;
+    }
+
+    /// <summary>Threads per group, the most vertices and triangles a group writes and the vertex record's bytes.</summary>
+    public static (int Threads, int MaxVertices, int MaxPrimitives, int Stride) Shape(string meshHlsl)
+    {
+        var entry = EntryPattern().Match(meshHlsl);
+
+        if (!entry.Success)
+        {
+            throw new UnsupportedProgramException("mesh entry point not found");
+        }
+
+        return (Number(entry.Groups["threads"].Value), Number(entry.Groups["verts"].Value), Number(entry.Groups["prims"].Value), OutLayout(meshHlsl).Stride);
+    }
+
+    private static (string Compute, string Vertex) Rewrite(string meshHlsl, (uint X, uint Y)? replay)
     {
         var layout = OutLayout(meshHlsl);
         var entry = EntryPattern().Match(meshHlsl);
@@ -51,9 +82,39 @@ public static partial class MeshComputeFallback
             + "  Out vo = (Out)0; uint3 to = uint3(0, 0, 0); bool tc = true;\n";
 
         var body = meshHlsl[bodyStart..].TrimEnd()[..^1];
-        var compute = head + RewriteBody(body, maxVertices, maxPrimitives) + StoreTail;
+        var allocation = replay is null ? Allocation(maxVertices, maxPrimitives) : ReplayAllocation(maxVertices, maxPrimitives, replay.Value.X, replay.Value.Y);
+        var compute = head + RewriteBody(body, allocation) + StoreTail;
 
         return (compute, VertexShader(layout));
+    }
+
+    /// <summary>
+    /// Lane 0 allocates the group's vertices and indices where SetMeshOutputCounts was; a group that does not fit is
+    /// dropped, but the triangles it counted stay in the draw arguments.
+    /// </summary>
+    private static string Allocation(int maxVertices, int maxPrimitives)
+    {
+        return "  if (in_gi == 0) {\n"
+            + $"    uint nv = min(g_ms_nv, {maxVertices}u), np = min(g_ms_np, {maxPrimitives}u), bv, bp, cap_v, cap_i;\n"
+            + "    g_msfb_vtx.GetDimensions(cap_v); g_msfb_idx.GetDimensions(cap_i);\n"
+            + "    g_msfb_cnt.InterlockedAdd(20, nv, bv); g_msfb_cnt.InterlockedAdd(0, np * 3u, bp);\n"
+            + "    g_ms_npr = np;   // triangles counted in the draw arguments, even if the group is dropped\n"
+            + "    if ((bv + nv) * MSFB_STRIDE > cap_v || (bp + np * 3u) * 4u > cap_i) { nv = 0; np = 0; }\n"
+            + "    g_ms_bv = bv; g_ms_bp = bp; g_ms_nv = nv; g_ms_np = np;\n"
+            + "  }\n"
+            + "  GroupMemoryBarrierWithGroupSync();";
+    }
+
+    /// <summary>The replay's allocation: the group's own slot (<see cref="ReplayRewrite"/>) and its counts.</summary>
+    private static string ReplayAllocation(int maxVertices, int maxPrimitives, uint groupsX, uint groupsY)
+    {
+        return "  if (in_gi == 0) {\n"
+            + $"    uint nv = min(g_ms_nv, {maxVertices}u), np = min(g_ms_np, {maxPrimitives}u);\n"
+            + $"    uint msfb_group = in_gid.x + {groupsX}u * (in_gid.y + {groupsY}u * in_gid.z);\n"
+            + "    g_msfb_cnt.Store2(msfb_group * 8u, uint2(nv, np));\n"
+            + $"    g_ms_npr = np; g_ms_bv = msfb_group * {maxVertices}u; g_ms_bp = msfb_group * {maxPrimitives * IndicesPerTriangle}u; g_ms_nv = nv; g_ms_np = np;\n"
+            + "  }\n"
+            + "  GroupMemoryBarrierWithGroupSync();";
     }
 
     private static OutLayout OutLayout(string hlsl)
@@ -103,20 +164,8 @@ public static partial class MeshComputeFallback
         return string.Join("\n", lines);
     }
 
-    private static string RewriteBody(string body, int maxVertices, int maxPrimitives)
+    private static string RewriteBody(string body, string allocation)
     {
-        // Lane 0 allocates the group's vertices and indices where SetMeshOutputCounts was; a group that does not fit is
-        // dropped, but the triangles it counted stay in the draw arguments.
-        var allocation = "  if (in_gi == 0) {\n"
-            + $"    uint nv = min(g_ms_nv, {maxVertices}u), np = min(g_ms_np, {maxPrimitives}u), bv, bp, cap_v, cap_i;\n"
-            + "    g_msfb_vtx.GetDimensions(cap_v); g_msfb_idx.GetDimensions(cap_i);\n"
-            + "    g_msfb_cnt.InterlockedAdd(20, nv, bv); g_msfb_cnt.InterlockedAdd(0, np * 3u, bp);\n"
-            + "    g_ms_npr = np;   // triangles counted in the draw arguments, even if the group is dropped\n"
-            + "    if ((bv + nv) * MSFB_STRIDE > cap_v || (bp + np * 3u) * 4u > cap_i) { nv = 0; np = 0; }\n"
-            + "    g_ms_bv = bv; g_ms_bp = bp; g_ms_nv = nv; g_ms_np = np;\n"
-            + "  }\n"
-            + "  GroupMemoryBarrierWithGroupSync();";
-
         if (!SetCountsPattern().IsMatch(body))
         {
             throw new UnsupportedProgramException("SetMeshOutputCounts not found");
