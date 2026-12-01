@@ -282,7 +282,9 @@ internal static class HostUsage
           --texture-state-dump <file>@<present>  every texture's state (converted, or why polled) at that present
           --texture-upload-profile <csv>  texture fill time by thread and stage, one row a frame
           --bar-graphics-memory  graphics memory the game commits write-combined (its 2.2 GiB graphics heap) lives in
-                                 video memory the CPU writes through the resizable BAR, mapped at the game's address
+                                 video memory the CPU writes through the resizable BAR, mapped at the game's address;
+                                 on by default, system memory where the device cannot (logged)
+          --no-bar-graphics-memory  that memory stays system memory
           --bar-graphics-memory-mib <n>  the same for only the first n MiB of each such allocation, the rest system
                                  memory right after it as before (a bisect by range)
           --d3d12-describe-views <index,...>  at each captured present, the view the trace saw written at these
