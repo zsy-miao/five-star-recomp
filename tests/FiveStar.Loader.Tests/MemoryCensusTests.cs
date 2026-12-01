@@ -10,6 +10,8 @@ using Xunit;
 namespace FiveStar.Loader.Tests;
 
 /// <summary>The memory census: its counts, its guard handler code and a real guard hit.</summary>
+/// <remarks>The guard ring and its range are shared with the plain-page guards' test: one collection, never at once.</remarks>
+[Collection(nameof(GpuUploadHeapsTests))]
 public sealed unsafe class MemoryCensusTests
 {
     private const int ContextBytes = 0x4D0;
@@ -170,7 +172,7 @@ public sealed unsafe class MemoryCensusTests
     }
 
     /// <summary>The census guards' entry code followed by <paramref name="rest"/>, in executable memory.</summary>
-    private static nint Emit(byte[] rest)
+    internal static nint Emit(byte[] rest)
     {
         CensusGuards.Enabled = true;
         byte[] code = [.. CensusGuards.EntryCode(), .. rest];

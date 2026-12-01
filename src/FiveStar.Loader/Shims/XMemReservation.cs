@@ -53,6 +53,29 @@ internal sealed unsafe class XMemReservation
     /// <summary>For a CPU reservation, the GPU-only reservation that aliases its pages (<see cref="CpuView"/> the other way).</summary>
     public XMemReservation? GpuAlias { get; set; }
 
+    /// <summary>
+    /// For a range in video memory (<see cref="XMemBarPages"/>), the GPU upload heap mapped over it: slots then only
+    /// record which frame's bytes they hold, no view is mapped, and the range is never coalesced or freed here.
+    /// </summary>
+    public XMemPageChunk? Bar { get; set; }
+
+    /// <summary>
+    /// For a range with a second home in plain video memory (<see cref="XMemPlainPages"/>), its default heap: a frame
+    /// mapped into the range (or its part with the home) is bound to a heap page; the views here stay as for any range.
+    /// </summary>
+    public XMemPageChunk? Plain { get; set; }
+
+    /// <summary>Records <paramref name="frame"/> (0 for none) at the slot holding <paramref name="address"/> of a range in video memory.</summary>
+    public void SetFrame(nint address, ulong frame)
+    {
+        if (frame == 0)
+        {
+            frame = Placeholder;
+        }
+
+        _slots[SlotOf(address)] = frame;
+    }
+
     public bool Overlaps(nint address, ulong size)
     {
         return (ulong)address < (ulong)Address + Size && (ulong)Address < (ulong)address + size;
@@ -135,6 +158,11 @@ internal sealed unsafe class XMemReservation
     /// <summary>Merges the split placeholders back into one when no slot is mapped.</summary>
     public void Coalesce()
     {
+        if (Bar is not null)
+        {
+            return;
+        }
+
         foreach (ulong state in _slots)
         {
             if (state != Unsplit && state != Placeholder)
@@ -152,6 +180,12 @@ internal sealed unsafe class XMemReservation
     /// <summary>Unmaps every slot and frees the range.</summary>
     public void Release()
     {
+        // The driver's mapping: Windows refuses to free it, and the heap stays while the GPU may reach it.
+        if (Bar is not null)
+        {
+            return;
+        }
+
         for (int slot = 0; slot < _slots.Length; slot++)
         {
             _ = Unmap(SlotAddress(slot));

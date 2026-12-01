@@ -545,6 +545,18 @@ internal sealed record HostOptions
     /// <summary>With it, only the first this many MiB of each such allocation are a GPU upload heap (<c>--bar-graphics-memory-mib</c>); 0 for all.</summary>
     public int BarGraphicsMebibytes { get; set; }
 
+    /// <summary>GPU-writable pieces of the game's placeholders live in GPU upload heaps at their address; on by default (<c>--no-bar-pool-pieces</c>).</summary>
+    public bool BarPoolPieces { get; set; } = true;
+
+    /// <summary>Write-combined, GPU-writable page ranges the game reserves anew have their GPU home in a default heap; on by default (<c>--no-plain-video-pages</c>).</summary>
+    public bool PlainVideoPages { get; set; } = true;
+
+    /// <summary>With it, only this part of each such range (offset and bytes) has the plain home (<c>--plain-video-pages-part</c>); 0 bytes for all.</summary>
+    public (ulong Offset, ulong Bytes) PlainVideoPagesPart { get; set; }
+
+    /// <summary>The GPU's local budget is read as at most this many MiB (<c>--local-memory-cap</c>, a card with less video memory); 0 for none.</summary>
+    public int LocalMemoryCapMebibytes { get; set; }
+
     /// <summary>The texture states are written to this file at this present (<c>--texture-state-dump &lt;file&gt;@&lt;present&gt;</c>); null when off.</summary>
     public (string Path, long Present)? TextureStateDump { get; set; }
 

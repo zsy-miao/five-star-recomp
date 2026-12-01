@@ -43,6 +43,8 @@ internal sealed unsafe class GameMemorySource : IConstantSource
             return null;
         }
 
+        _memory.NotePlainRead(cpu);
+
         return (byte*)cpu;
     }
 
@@ -73,9 +75,9 @@ internal sealed unsafe class GameMemorySource : IConstantSource
 
             // The frame through the store's view of its section, which is never unmapped or guarded (the memory census
             // guards the game's views); else through the kernel, as a page may be unmapped meanwhile.
-            if (source != 0 && _memory.TryLocate(source, out var chunk, out ulong offset))
+            if (source != 0 && _memory.TryLocateCpu(source, out var chunk, out ulong offset))
             {
-                Buffer.MemoryCopy((void*)(chunk.Window + (nint)offset), destination + done, length, length);
+                Copy(chunk, offset, destination + done, length);
                 copied++;
             }
             else if (source == 0 || Kernel32.ReadProcessMemory(process, source, destination + done, (nuint)length, &read) == 0 || read != (nuint)length)
@@ -108,7 +110,7 @@ internal sealed unsafe class GameMemorySource : IConstantSource
 
         nint mapped = MappedAt((nint)address);
 
-        if (mapped == 0 || !_memory.TryLocate(mapped, out var chunk, out ulong offset))
+        if (mapped == 0 || !_memory.TryLocateCpu(mapped, out var chunk, out ulong offset))
         {
             return false;
         }
@@ -166,9 +168,9 @@ internal sealed unsafe class GameMemorySource : IConstantSource
 
             nint source = MappedAt((nint)at);
 
-            if (source != 0 && _memory.TryLocate(source, out var chunk, out ulong offset))
+            if (source != 0 && _memory.TryLocateCpu(source, out var chunk, out ulong offset))
             {
-                Buffer.MemoryCopy((void*)(chunk.Window + (nint)offset), destination + done, length, length);
+                Copy(chunk, offset, destination + done, length);
             }
             else if (source == 0 || Kernel32.ReadProcessMemory(process, source, destination + done, (nuint)length, &read) == 0 || read != (nuint)length)
             {
@@ -179,6 +181,21 @@ internal sealed unsafe class GameMemorySource : IConstantSource
         }
 
         return true;
+    }
+
+    /// <summary>Bytes of a located page: from video memory (<see cref="XMemPageChunk.Heap"/>) with streaming loads, a plain read there runs at about 50 MB/s.</summary>
+    private static void Copy(XMemPageChunk chunk, ulong offset, byte* destination, ulong length)
+    {
+        byte* source = (byte*)(chunk.Window + (nint)offset);
+
+        if (chunk.Heap != 0)
+        {
+            WriteCombinedReads.Copy(source, destination, length);
+
+            return;
+        }
+
+        Buffer.MemoryCopy(source, destination, length, length);
     }
 
     /// <summary>Whether any 64 KiB page of the range at console GPU address <paramref name="address"/> is mapped, at its CPU range or the address.</summary>

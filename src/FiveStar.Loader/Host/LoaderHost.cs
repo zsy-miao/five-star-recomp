@@ -703,6 +703,7 @@ internal sealed class LoaderHost
             new MemoryLimit(_options.MinimumFreeMemory, _options.MaximumCommit, map, _log).Start();
         }
 
+        _runtime.XMemPhysical.PlainPages.IsGame = rip => _runtime.Images.FindByAddress((nint)rip) is not null;
         StartMemoryCensus();
     }
 
@@ -886,6 +887,7 @@ internal sealed class LoaderHost
             _summaries.Appended("texture creation fills", () => Shims.D3D12X.Resources.TextureCreationFills.Summary()),
             _summaries.Appended("texture upload slots", () => d3d12.Textures.Uploader.Summary()),
             _summaries.Appended("memory census", () => Memory.MemoryCensus.Summary()),
+            _summaries.Appended("plain video pages", () => _runtime.XMemPhysical.PlainPages.Summary),
         ];
     }
 

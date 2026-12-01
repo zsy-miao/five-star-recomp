@@ -8,4 +8,8 @@ namespace FiveStar.Loader.Shims;
 /// <param name="Window">A read-write view of the whole section, for zeroing freed pages and for the D3D12 shim.</param>
 /// <param name="FirstPage">The store's index of the section's first page.</param>
 /// <param name="Pages">How many pages the section holds.</param>
-internal sealed record XMemPageChunk(nint Section, nint Window, ulong FirstPage, ulong Pages);
+/// <param name="Heap">
+/// For a range in video memory (<see cref="XMemBarPages"/>), the GPU upload heap it is: <paramref name="Section"/> is
+/// then only a key, <paramref name="Window"/> the heap's CPU mapping and offsets are from the range's start. 0 otherwise.
+/// </param>
+internal sealed record XMemPageChunk(nint Section, nint Window, ulong FirstPage, ulong Pages, nint Heap);

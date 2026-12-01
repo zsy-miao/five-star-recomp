@@ -44,9 +44,17 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
         _log = log;
         _process = Kernel32.GetCurrentProcess();
         _pages = new XMemPageStore(_process);
+        BarPages = new XMemBarPages(_pages, _reservations, _process, log);
+        PlainPages = new XMemPlainPages(_pages, log) { HomeChanged = Refollow, MappedTwice = MappedTwice, FrameAt = FrameAt };
     }
 
     public long LivePages => _pages.LivePages;
+
+    /// <summary>Placeholder pieces in video memory (<c>--bar-pool-pieces</c>).</summary>
+    public XMemBarPages BarPages { get; }
+
+    /// <summary>Ranges with a home in plain video memory (<c>--plain-video-pages</c>).</summary>
+    public XMemPlainPages PlainPages { get; }
 
     /// <summary>
     /// The bases XMemVirtualAlloc gave out as plain VirtualAlloc memory, for the memory map (--memory-map); the game
@@ -145,6 +153,8 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
             return 0;
         }
 
+        BarPages.Freed(count, frames);
+        PlainPages.Freed(count, frames);
         _pages.Free(count, frames);
 
         return 1;
@@ -278,7 +288,9 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
 
     /// <summary>
     /// The section and byte offset of the page mapped at <paramref name="address"/>: what a GPU heap over the same
-    /// memory needs. False when nothing is mapped there.
+    /// memory needs. In a range behind the BAR (<see cref="XMemBarPages"/>) the range's heap and the offset in the range;
+    /// for a frame with a home in plain video memory (<see cref="XMemPlainPages"/>) that heap and the frame's page in it.
+    /// False when nothing is mapped there.
     /// </summary>
     public bool TryLocate(nint address, [NotNullWhen(true)] out XMemPageChunk? chunk, out ulong offset)
     {
@@ -286,6 +298,63 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
         offset = 0;
         address = CpuAddress(address);
         var reservation = _reservations.Find(address);
+
+        var bar = reservation?.Bar;
+
+        if (reservation is not null && bar is not null)
+        {
+            chunk = bar;
+            offset = (ulong)(address - bar.Window);
+
+            return reservation.FrameAt(address) != 0;
+        }
+
+        // A frame with a home in plain video memory is reached there at every address it is mapped at.
+        if (reservation is not null && PlainPages.TryFind(reservation.FrameAt(address), out var plain, out ulong plainOffset))
+        {
+            chunk = plain;
+            offset = plainOffset + ((ulong)(address - reservation.Address) % PageSize);
+
+            return true;
+        }
+
+        return TryLocateSection(reservation, address, out chunk, out offset);
+    }
+
+    /// <summary>
+    /// As <see cref="TryLocate"/>, for a CPU read through the chunk's <see cref="XMemPageChunk.Window"/>: for a frame with
+    /// a plain home (<see cref="XMemPlainPages"/>, no CPU mapping) the frame's section, and the read is counted.
+    /// </summary>
+    public bool TryLocateCpu(nint address, [NotNullWhen(true)] out XMemPageChunk? chunk, out ulong offset)
+    {
+        nint cpu = CpuAddress(address);
+        var reservation = _reservations.Find(cpu);
+
+        if (reservation is null || !PlainPages.CpuRead(reservation.FrameAt(cpu), cpu))
+        {
+            return TryLocate(address, out chunk, out offset);
+        }
+
+        return TryLocateSection(reservation, cpu, out chunk, out offset);
+    }
+
+    /// <summary>
+    /// A CPU pointer of the loader's into game memory at <paramref name="address"/> is handed out: counted when the page
+    /// has a plain home (<see cref="XMemPlainPages"/>), where the CPU's view lacks what the GPU wrote.
+    /// </summary>
+    [HotPath]
+    public void NotePlainRead(nint address)
+    {
+        if (XMemPlainPages.Enabled)
+        {
+            _ = PlainPages.CpuRead(FrameAt(address), address);
+        }
+    }
+
+    private bool TryLocateSection(XMemReservation? reservation, nint address, [NotNullWhen(true)] out XMemPageChunk? chunk, out ulong offset)
+    {
+        chunk = null;
+        offset = 0;
 
         if (reservation is null || !_pages.TryLocate(reservation.FrameAt(address), out chunk, out ulong pageOffset))
         {
@@ -309,13 +378,14 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
 
         while (!data.IsEmpty)
         {
-            if (!_pages.TryLocate(frames[index], out var chunk, out ulong pageOffset))
+            if (!TryFramePage(frames[index], out nint page))
             {
                 return false;
             }
 
             int length = (int)Math.Min((ulong)data.Length, PageSize - inPage);
-            data[..length].CopyTo(new Span<byte>((void*)(chunk.Window + (nint)(pageOffset + inPage)), length));
+            data[..length].CopyTo(new Span<byte>((void*)(page + (nint)inPage), length));
+            PlainPages.Written(frames[index], inPage, (ulong)length);
 
             if (ReportEveryMapping)
             {
@@ -330,6 +400,24 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
             inPage = 0;
             index++;
         }
+
+        return true;
+    }
+
+    /// <summary>Where <paramref name="frame"/>'s bytes are: its page in video memory when bound there, else the store's view of its section page.</summary>
+    private bool TryFramePage(ulong frame, out nint page)
+    {
+        if (BarPages.TryFind(frame, out page))
+        {
+            return true;
+        }
+
+        if (!_pages.TryLocate(frame, out var chunk, out ulong offset))
+        {
+            return false;
+        }
+
+        page = chunk.Window + (nint)offset;
 
         return true;
     }
@@ -504,22 +592,92 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
         ulong previous = reservation.FrameAt(address);
         bool mapped;
 
-        if (frame == 0)
+        if (reservation.Bar is not null)
+        {
+            mapped = BarPages.Map(reservation, address, frame);
+        }
+        else if (frame == 0)
         {
             mapped = reservation.Unmap(address);
         }
         else
         {
+            BarPages.BeforeView(frame);
             mapped = _pages.TryLocate(frame, address, reservation.Origin, out var chunk, out ulong offset) && reservation.Map(address, frame, chunk, offset);
         }
 
         if (mapped && previous != frame)
         {
             NoteFrame(address, previous, frame);
+            PlainHome(reservation, address, previous, frame);
             Volatile.Read(ref _pageChanged)?.Invoke(address, previous, frame);
         }
 
         return mapped;
+    }
+
+    /// <summary>
+    /// <c>--plain-video-pages</c>, before the address map hears of the mapping, so a view it makes reads the heap as it is
+    /// from now on: a frame mapped into a range with a plain home is bound to its heap page there; one mapped elsewhere is
+    /// counted when it is bound already.
+    /// </summary>
+    private void PlainHome(XMemReservation reservation, nint address, ulong previous, ulong frame)
+    {
+        if (reservation.Plain is not null)
+        {
+            PlainPages.Changed(reservation, address, previous, frame);
+        }
+        else
+        {
+            PlainPages.MappedAgain(frame);
+        }
+
+        GuardPlain(reservation, address, frame);
+    }
+
+    /// <summary>The CPU's view at <paramref name="address"/> of a frame with a plain home is guarded, so a touch is counted (<see cref="XMemPlainPages.Guarded"/>).</summary>
+    private void GuardPlain(XMemReservation reservation, nint address, ulong frame)
+    {
+        if (XMemPlainPages.Guarded && frame != 0 && reservation.Bar is null && PlainPages.TryFind(frame, out _, out _))
+        {
+            PlainPages.Guard((nint)((ulong)address & ~(PageSize - 1)), reservation.ViewProtection);
+        }
+    }
+
+    /// <summary>Whether <paramref name="frame"/> is mapped at more than one address now (known with <see cref="ReportEveryMapping"/>).</summary>
+    private bool MappedTwice(ulong frame)
+    {
+        lock (_mappings)
+        {
+            return _mappings.TryGetValue(frame, out var pages) && pages.Count > 1;
+        }
+    }
+
+    /// <summary>The home of <paramref name="frame"/> changed: every address it is mapped at is announced again, so the address map follows it.</summary>
+    private void Refollow(ulong frame)
+    {
+        nint[] pages = [];
+
+        lock (_mappings)
+        {
+            if (_mappings.TryGetValue(frame, out var mapped))
+            {
+                pages = [.. mapped];
+            }
+        }
+
+        var changed = Volatile.Read(ref _pageChanged);
+
+        foreach (nint page in pages)
+        {
+            changed?.Invoke(page, frame, frame);
+            var reservation = _reservations.Find(page);
+
+            if (reservation is not null)
+            {
+                GuardPlain(reservation, page, frame);
+            }
+        }
     }
 
     /// <summary>
@@ -723,9 +881,28 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
             result = ReservePlaceholder(address, size);
         }
 
+        // --bar-pool-pieces: a write-combined piece of a game placeholder becomes video memory at its address (not the
+        // ranges the game reserves anew, such as its 1.6 GiB one).
+        XMemPageChunk? bar = null;
+        bool piece = (allocationType & MemoryConstants.MemReplacePlaceholder) != 0;
+
+        if (piece && result != 0 && BarPages.Wants(size, allocationType, protect))
+        {
+            bar = BarPages.Reserve(result, size);
+        }
+
+        // --plain-video-pages: a write-combined, GPU-writable range the game reserves anew (its 1.6 GiB one) gets a
+        // default heap the GPU reaches its pages in.
+        XMemPageChunk? plain = null;
+
+        if (!piece && result != 0 && PlainPages.Wants(size, allocationType, protect))
+        {
+            plain = PlainPages.Reserve(result, size, out _);
+        }
+
         if (result != 0)
         {
-            var reservation = new XMemReservation(_process, result, size, ViewProtection(protect), OriginOf(result));
+            var reservation = new XMemReservation(_process, result, size, ViewProtection(protect), OriginOf(result)) { Bar = bar, Plain = plain };
             PairGpuAlias(reservation, protect);
             _reservations.Add(reservation);
         }

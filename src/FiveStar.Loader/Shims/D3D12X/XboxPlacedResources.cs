@@ -144,7 +144,7 @@ internal sealed unsafe class XboxPlacedResources
             _log.Detail($"  [d3d12_xs]   run +0x{run.Start:x} 0x{run.Length:x} bytes at section offset 0x{run.Offset:x} (section 0x{run.Chunk.Section:x})");
             var desktop = DesktopBuffer(description);
             desktop.Width = run.Length;
-            desktop.Flags |= AllowCrossAdapter;
+            desktop.Flags = SectionHeaps.BufferFlags(run.Chunk, desktop.Flags | AllowCrossAdapter);
             nint buffer = CreatePlaced(device, run, &desktop);
 
             if (buffer == 0)
@@ -153,6 +153,7 @@ internal sealed unsafe class XboxPlacedResources
             }
 
             Addresses.Add(new AddressRange(address + run.Start, run.Length, GpuAddress(buffer), buffer));
+            NotePlainHome(run, desktop.Flags);
 
             if (first == 0)
             {
@@ -165,6 +166,18 @@ internal sealed unsafe class XboxPlacedResources
         }
 
         return first;
+    }
+
+    /// <summary>
+    /// <c>--plain-video-pages</c> (<see cref="XMemPlainPages"/>): a GPU-writable run placed in a default heap is noted
+    /// there: a CPU read of its pages would miss the GPU's writes.
+    /// </summary>
+    private void NotePlainHome(PageRun run, int flags)
+    {
+        if (run.Chunk!.Heap != 0 && run.Chunk.Window == 0 && (flags & AllowUnorderedAccess) != 0)
+        {
+            _memory.PlainPages.NoteBuffer(run.Chunk, run.Offset, run.Length);
+        }
     }
 
     /// <summary>Splits the range into runs of pages that are consecutive in one section (or unmapped).</summary>

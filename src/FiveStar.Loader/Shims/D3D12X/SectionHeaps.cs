@@ -43,6 +43,9 @@ internal sealed unsafe class SectionHeaps
     /// <summary>ID3D12Device3::OpenExistingHeapFromAddress (d3d12.h).</summary>
     private const int OpenHeapFromAddressSlot = 48;
 
+    /// <summary>D3D12_RESOURCE_FLAG_ALLOW_CROSS_ADAPTER.</summary>
+    private const int CrossAdapterFlag = 0x10;
+
     private static readonly Guid Device3Iid = new("81dadc15-2bad-4392-93c5-101345c4aa98");
     private static readonly Guid HeapIid = new("6b3b2502-6e51-45b3-90ee-9884265e8df3");
 
@@ -86,6 +89,20 @@ internal sealed unsafe class SectionHeaps
         return 1UL << System.Numerics.BitOperations.Log2(bytes);
     }
 
+    /// <summary>
+    /// The resource flags of a buffer placed on <paramref name="chunk"/>'s heap: <paramref name="flags"/> less
+    /// ALLOW_CROSS_ADAPTER on a GPU upload heap (<see cref="XMemPageChunk.Heap"/>), which is no shared heap.
+    /// </summary>
+    public static int BufferFlags(XMemPageChunk chunk, int flags)
+    {
+        if (chunk.Heap != 0)
+        {
+            return flags & ~CrossAdapterFlag;
+        }
+
+        return flags;
+    }
+
     /// <summary>The most bytes of section heaps open at once (<c>--section-heap-budget</c>); unlimited by default.</summary>
     public ulong Cap { get; set; } = ulong.MaxValue;
 
@@ -115,6 +132,15 @@ internal sealed unsafe class SectionHeaps
     public nint Heap(nint device, XMemPageChunk chunk, ulong offset, SectionHeapUse use, out ulong heapOffset, out ulong heapBytes)
     {
         ulong sectionBytes = chunk.Pages * XMemPhysicalMemory.PageSize;
+
+        // A range in video memory is one GPU upload heap, open from the start and outside the budget.
+        if (chunk.Heap != 0)
+        {
+            (heapOffset, heapBytes) = (offset, sectionBytes);
+
+            return chunk.Heap;
+        }
+
         ulong start;
         nint heap;
 

@@ -304,6 +304,9 @@ One line per option; the page in the last column has the mechanism. `fivestar-lo
 | `--section-heap-budget <GB>`, `--in-place-window <MB>`, `--evict-windows` | GPU budget; 1024; off | how much game memory is opened to the GPU and how | [physical memory](physical-memory.md#gpu-visibility) |
 | `--reserve-gpu-system-memory <GB>` | 0 | holds GPU system memory to imitate a smaller machine | [physical memory](physical-memory.md#options) |
 | `--bar-graphics-memory`, `--no-bar-graphics-memory`, `--bar-graphics-memory-mib <n>` | on | the write-combined graphics heap in video memory at the game's address | [physical memory](physical-memory.md#options) |
+| `--bar-pool-pieces`, `--no-bar-pool-pieces` | on | the GPU-writable pieces of the game's placeholders the CPU writes and does not read back (the GPU pool's 100 MiB and 47 MiB ones) in video memory at their address | [physical memory](physical-memory.md#options) |
+| `--plain-video-pages`, `--no-plain-video-pages`, `--plain-video-pages-part <offset>:<bytes>` | on | the 1.6 GiB range the game's compute passes write in plain video memory | [physical memory](physical-memory.md#options) |
+| `--local-memory-cap <MiB>` | none | reads the GPU's local budget as a smaller card's (the video-memory homes' fallback) | [physical memory](physical-memory.md#options) |
 | `--gpu-upload-heaps`, `--vram-twin-ceiling ...` | off | measurements of video-memory homes | [physical memory](physical-memory.md#options) |
 | `--memory-census <file>`, `--memory-census-guards <n>` | off; 64 | who reads and writes each 64 KiB block of game memory | [physical memory](physical-memory.md) |
 | `--memory-map <s>` | off | logs the private memory by owner every s seconds | [debugging](debugging.md#memory-map) |

@@ -275,7 +275,9 @@ internal static class HostComposition
         // The census's sampled guards would take the texture write guards off their pages: one or the other.
         Shims.D3D12X.Resources.TextureConversion.Enabled = options.TextureConvertOnce;
         Memory.WriteGuards.Enabled = options.TextureConvertOnce;
-        Memory.CensusGuards.Enabled = options.MemoryCensus is not null && options.MemoryCensusGuards > 0 && !options.TextureConvertOnce;
+        // Without the census, its guard code counts the CPU's touches of pages whose GPU home is plain video memory.
+        Shims.XMemPlainPages.Guarded = options.PlainVideoPages && options.MemoryCensus is null;
+        Memory.CensusGuards.Enabled = (options.MemoryCensus is not null && options.MemoryCensusGuards > 0 && !options.TextureConvertOnce) || Shims.XMemPlainPages.Guarded;
         Memory.CensusGuards.Stride = Math.Max(1, options.MemoryCensusGuards);
         Shims.D3D12X.Resources.GpuTextures.StateDump = options.TextureStateDump;
 
@@ -285,8 +287,14 @@ internal static class HostComposition
         }
 
         Shims.D3D12X.Resources.GpuDetiles.Enabled = options.GpuDetile;
+
+        // The homes of game memory in video memory (docs/physical-memory.md).
         Shims.D3D12X.BarHeapMemory.Enabled = options.BarGraphicsMemory;
         Shims.D3D12X.BarHeapMemory.Limit(options.BarGraphicsMebibytes);
+        Shims.XMemBarPages.Enabled = options.BarPoolPieces;
+        Shims.XMemPlainPages.Enabled = options.PlainVideoPages;
+        Shims.XMemPlainPages.Part = options.PlainVideoPagesPart;
+        Shims.D3D12X.GpuMemoryBudget.CapLocal(options.LocalMemoryCapMebibytes);
     }
 
     /// <summary>
