@@ -54,6 +54,7 @@ internal sealed class ThreadSampler
             Thread.Sleep(interval);
             LogCounters(number);
             _steps.Run("calls since the last sample", LogCalls);
+            _steps.Run("sleep length", () => _log.Info($"{Prefix}{SleepProbe.Measure()}"));
             _steps.Run("thread stacks", () => _stacks.Log(_log, Prefix));
             _steps.Run("thread profile", () => _profiler?.Run(_stacks.Modules()));
         }

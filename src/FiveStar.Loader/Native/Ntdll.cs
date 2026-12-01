@@ -16,6 +16,10 @@ internal static unsafe class Ntdll
     [DllImport(Library)]
     public static extern byte RtlDeleteFunctionTable(nint functionTable);
 
+    /// <summary>NtQueryTimerResolution: the coarsest, finest and current timer intervals, in 100 ns units.</summary>
+    [DllImport(Library)]
+    public static extern int NtQueryTimerResolution(uint* maximum, uint* minimum, uint* current);
+
     [DllImport(Library)]
     public static extern nint RtlLookupFunctionEntry(ulong controlPc, ulong* imageBase, nint historyTable);
 
