@@ -8,9 +8,9 @@ The game starts and reaches its first moment of control; it is not playable yet 
 |---|---|---|
 | Boot | logo, intro, first-run screens, story load and the opening scenes run; at the first prompt the character answers the left stick and the camera follows (gamepad, or keyboard and mouse: [input](https://github.com/ThatRecompDev/five-star-recomp/blob/main/docs/input.md)) | longer boots past the opening |
 | Geometry, normals, depth | right | |
-| Surface colour | right for most surfaces; characters and clothing draw when the skinned passes run; every mesh and pixel pair links (17 pairs over the desktop output limits used to stay skipped); the print on a character's shirt is steady (some draws read a stale sampler table) | vehicle bodies, some odd colours |
+| Surface colour | right for most surfaces; characters and clothing draw when the skinned passes run; every mesh and pixel pair links (17 pairs over the desktop output limits used to stay skipped); the print on a character's shirt is steady (some draws read a stale sampler table); textures the GPU copied into follow their memory again once its pages are remapped (black walls and shop fronts fixed) | vehicle bodies, some odd colours |
 | Lighting | sun with cascade shadows, sky and a stand-in ambient term reach the frame | ray-traced distant shadows, some ped shadow casters skipped at first use |
-| Hair | drawn; passes no longer read half-written memory since memory waits hold until their write lands | detached clumps |
+| Hair | drawn; passes no longer read half-written memory since memory waits hold until their write lands | strands flung for a frame in some runs (a program running past its step cap; being traced) |
 | Post-processing | posterized rings, smear and the orange motion-blur tiles are gone | |
 | Frame stability | consecutive frames at the first prompt pass the gate (`fivestar stability`: invariant rows, frame-to-frame and one-frame checks); the one-frame bright sliver is gone (draws read their indirect records after the pass that writes them), and so are the pale blocks on glass (with ray tracing off, two passes gave untraced reflection rays the sky's light; they are held now) | views of memory mapped late can stay empty in some boots |
 | Device loss (NVIDIA) | gone in a 14-minute boot since the driver's background recompiles are off (`--driver-background-work` turns them on) | may need Windows developer mode; an RTX 5090 report (#64) loses the device another way |
@@ -28,7 +28,6 @@ before the boot.
 | Character depth pass (LinearDepthSkin) too slow to run | held; 333 of its mesh programs run native, the rest need fewer exchanges |
 | GPU reads of game memory in system RAM are slow | video-memory homes by allocation attributes: the graphics heap, the GPU-written range and the GPU pool's read-write pieces are there by default (`--no-bar-graphics-memory`, `--no-plain-video-pages`, `--no-bar-pool-pieces` to compare); one pool piece our own code reads on the CPU is next |
 | Teal patches seen once on people through a lit window in the opening cutscene | seen in 1 of 6 runs with the new video-memory homes, never reproduced; every counted path for stale data was zero. If it shows again, `--no-plain-video-pages` and `--no-bar-pool-pieces` split it |
-| Some interior walls drawn black in most runs (white in one) | the walls' base-colour texture reads black in the G-buffer; a fix is being tested |
 | Magenta lines in the yard | the game's own fill of a decoration atlas that never receives real tiles; not traced further yet |
 | Ray tracing | off by default: those passes are held and stand-ins fill some outputs; with `--raytracing` the game's ray programs run, and work is on giving them structures they can read (#34) |
 
