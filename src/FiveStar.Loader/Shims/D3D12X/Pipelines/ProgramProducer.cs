@@ -105,6 +105,12 @@ internal sealed class ProgramProducer
     /// </summary>
     public ProgramContentStore? ContentStore { get; init; }
 
+    /// <summary>
+    /// The translator choices (the loader's <see cref="OnDemandStart.Translation"/> when made; the loader's, sent with the
+    /// make, in the compile host, whose own process never parsed the command line).
+    /// </summary>
+    public TranslationOptions Translation { get; init; } = OnDemandStart.Translation;
+
     /// <summary>Programs made by copying their DXIL from <see cref="ContentStore"/> (here or in the compile host) rather than compiling them.</summary>
     public int Restored => Volatile.Read(ref _restored);
 
@@ -177,7 +183,7 @@ internal sealed class ProgramProducer
             return new ProgramForm(name, null, DxilReplacement);
         }
 
-        var program = CorpusTranslator.TranslateFile(_loader, path, null, OnDemandStart.Translation);
+        var program = CorpusTranslator.TranslateFile(_loader, path, null, Translation);
 
         if (program.Hlsl is null || program.Stage is null)
         {
@@ -311,7 +317,7 @@ internal sealed class ProgramProducer
             return HostedMake.Here;
         }
 
-        var answer = Hosting.Host.Make(new MakeRequest(name, _programs, _folder, Hosting.Adapter, Header), out bool hostEnded);
+        var answer = Hosting.Host.Make(new MakeRequest(name, _programs, _folder, Hosting.Adapter, Header, Translation), out bool hostEnded);
 
         if (answer is null || answer.Kind == HostAnswerKind.Failed)
         {
