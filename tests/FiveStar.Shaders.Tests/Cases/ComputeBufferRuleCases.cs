@@ -25,6 +25,8 @@ public static class ComputeBufferRuleCases
     /// <summary>GFX10 unified buffer formats (prelude FMT_UNIFIED).</summary>
     private const uint Format16Uint = 11;
     private const uint Format16Float = 13;
+    private const uint Format32Float = 22;
+    private const uint Format16x2Float = 29;
     private const uint Format16x4Float = 71;
     private const uint Format32x4Uint = 75;
     private const uint Format8x4Uint = 60;
@@ -40,7 +42,7 @@ public static class ComputeBufferRuleCases
 
     public static IEnumerable<ComputeCase> All()
     {
-        return [Structured(), Unchecked(), FormatElements(), FormatSelects(), HalfData(), AtomicPastEnd(), VectorPastEnd()];
+        return [Structured(), Unchecked(), FormatElements(), FormatSelects(), HalfData(), HalfRounding(), AtomicPastEnd(), VectorPastEnd()];
     }
 
     // A dwordx4 load and a dwordx3 store across a raw buffer's end (24 and 20 bytes): the dwords inside move, the others
@@ -208,6 +210,41 @@ public static class ComputeBufferRuleCases
             SecondDescriptor = Descriptor(DataHeap, 2, 2 * Threads, 1, Format16Float),
             User = Descriptor(DataHeap, 8, Threads, 1, Format16x4Float),
             Buffers = [new BufferResource(DataHeap, Halves, Writable: false), new BufferResource(WrittenHeap, new uint[2 * Threads], Writable: true)],
+            Check = buffers => Differences($"heap{WrittenHeap}", stored, buffers[WrittenHeap]),
+        };
+    }
+
+    // f32 to f16 in formatted accesses rounds to nearest even, as the console: buffer_store_format_xy to a 16_16_FLOAT
+    // buffer of a tie (1 + a half's last place and a half, odd and even in turn) and of a value above the halfway point,
+    // and buffer_load_format_d16_x of a 32_FLOAT element that is a tie. Truncating (an RTX 4090's f32tof16) gets every
+    // odd tie and every value above halfway one last place too low.
+    private static ComputeCase HalfRounding()
+    {
+        const string Program = """
+            v_lshlrev_b32_e32 v20, 13, v41
+            v_add_nc_u32_e32 v21, 0x40001800, v20
+            v_add_nc_u32_e32 v20, 0x3f801000, v20
+            buffer_store_format_xy v[20:21], v41, s[4:7], 0 idxen
+            v_mov_b32 v22, 0
+            buffer_load_format_d16_x v22, v41, s[8:11], 0 idxen
+            s_waitcnt vmcnt(0)
+            """;
+
+        static uint Tie(int index) => 0x3F801000u + ((uint)index << 13);
+
+        static uint Above(int index) => 0x40001800u + ((uint)index << 13);
+
+        static uint HalfBits(uint bits) => BitConverter.HalfToUInt16Bits((Half)BitConverter.UInt32BitsToSingle(bits));
+
+        uint[] ties = [.. Enumerable.Range(0, Threads).Select(index => Tie(index + 1))];
+        uint[] stored = [.. Enumerable.Range(0, Threads).Select(index => HalfBits(Tie(index)) | (HalfBits(Above(index)) << 16))];
+
+        return new ComputeCase("cs_buffer_rule_half_rounding", Program, 3, thread =>
+            [Expected.Exact(Tie(thread.Id)), Expected.Exact(Above(thread.Id)), Expected.Exact(HalfBits(ties[thread.Id]))])
+        {
+            SecondDescriptor = Descriptor(WrittenHeap, 4, Threads, 1, Format16x2Float),
+            User = Descriptor(DataHeap, 4, Threads, 1, Format32Float),
+            Buffers = [new BufferResource(DataHeap, ties, Writable: false), new BufferResource(WrittenHeap, new uint[Threads], Writable: true)],
             Check = buffers => Differences($"heap{WrittenHeap}", stored, buffers[WrittenHeap]),
         };
     }

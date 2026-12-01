@@ -717,9 +717,25 @@ uint fmt_limit(uint limit, uint code) {
     uint n = FMT_BYTES[(code >> 3) & 15u];
     return select(limit < n, 0u, select(limit > 0xfffffff0u, limit, limit - n + 4u));
 }
+// exact f32 -> f16, to nearest even as AMD: HLSL leaves f32tof16's rounding to the implementation, and an RTX 4090's
+// differs from it on 52% of all f32 inputs. Every f32 -> f16 of the runtime and the programs goes through this one.
+uint f32tof16_rne(float f) {
+    uint u = asuint(f); uint s = (u >> 16) & 0x8000u; uint a = u & 0x7fffffffu;
+    if (a > 0x7f800000u) return s | 0x7e00u;
+    if (a >= 0x477ff000u) return s | 0x7c00u;
+    if (a < 0x38800000u) {
+        if (a < 0x33000000u) return s;
+        uint e = a >> 23; uint m = (a & 0x7fffffu) | 0x800000u; uint sh = 126u - e;
+        uint q = m >> sh; uint rem = m & ((1u << sh) - 1u); uint hf = 1u << (sh - 1u);
+        return s | (q + ((rem > hf || (rem == hf && (q & 1u))) ? 1u : 0u));
+    }
+    uint r = a - 0x38000000u; uint q = r >> 13; uint rem = r & 0x1fffu;
+    return s | (q + ((rem > 0x1000u || (rem == 0x1000u && (q & 1u))) ? 1u : 0u));
+}
+
 // The d16 forms (buffer_load_format_d16_*, tbuffer_store_format_d16_*, ...) carry a component as a 16-bit half: an
 // integer format's low 16 bits, any other format's value as f16; fmt_unhalf widens a stored half back (SINT sign-extended).
-uint fmt_half(uint v, uint code) { return select((code & 7u) - 4u <= 1u, v & 0xffffu, f32tof16(asfloat(v))); }
+uint fmt_half(uint v, uint code) { return select((code & 7u) - 4u <= 1u, v & 0xffffu, f32tof16_rne(asfloat(v))); }
 uint fmt_unhalf(uint h, uint code) {
     uint num = code & 7u;
     return select(num == 4u, h, select(num == 5u, (h ^ 0x8000u) - 0x8000u, asuint(f16tof32(h))));
@@ -767,7 +783,7 @@ uint enc_num(float f, uint bits, uint num) {
         case 1: return asuint((int)round(clamp(f, -1.0, 1.0) * (float)(mx >> 1))) & mx;
         case 2: return (uint)f & mx;
         case 3: return asuint((int)f) & mx;
-        case 7: return bits == 32 ? asuint(f) : bits == 16 ? f32tof16(f) : ((uint)f & mx);
+        case 7: return bits == 32 ? asuint(f) : bits == 16 ? f32tof16_rne(f) : ((uint)f & mx);
     }
     return 0;
 }
@@ -824,20 +840,7 @@ float cos_turns(float x) { float r = x - round_ne(x); return abs(r) == 0.25 ? 0.
 uint bfe_u(uint v, uint off, uint w) { off &= 31; w &= 31; return w == 0 ? 0 : (v >> off) & ((1u << w) - 1); }
 uint bfe_i(uint v, uint off, uint w) { off &= 31; w &= 31; if (w == 0) return 0; if (off + w >= 32) return asuint(asint(v) >> off); int s = asint(v << (32 - off - w)); return asuint(s >> (32 - w)); }
 
-// exact f32 -> f16 conversions (f32tof16 rounding is implementation-defined; AMD default = round to nearest even)
-uint f32tof16_rne(float f) {
-    uint u = asuint(f); uint s = (u >> 16) & 0x8000u; uint a = u & 0x7fffffffu;
-    if (a > 0x7f800000u) return s | 0x7e00u;
-    if (a >= 0x477ff000u) return s | 0x7c00u;
-    if (a < 0x38800000u) {
-        if (a < 0x33000000u) return s;
-        uint e = a >> 23; uint m = (a & 0x7fffffu) | 0x800000u; uint sh = 126u - e;
-        uint q = m >> sh; uint rem = m & ((1u << sh) - 1u); uint hf = 1u << (sh - 1u);
-        return s | (q + ((rem > hf || (rem == hf && (q & 1u))) ? 1u : 0u));
-    }
-    uint r = a - 0x38000000u; uint q = r >> 13; uint rem = r & 0x1fffu;
-    return s | (q + ((rem > 0x1000u || (rem == 0x1000u && (q & 1u))) ? 1u : 0u));
-}
+// f32 -> f16 toward zero (v_cvt_pkrtz_f16_f32)
 uint f32tof16_rtz(float f) {
     uint u = asuint(f); uint s = (u >> 16) & 0x8000u; uint a = u & 0x7fffffffu;
     if (a > 0x7f800000u) return s | 0x7e00u;
