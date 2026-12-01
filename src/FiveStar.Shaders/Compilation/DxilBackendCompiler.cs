@@ -1,8 +1,6 @@
 // Copyright (c) 2026 Five Star Recomp contributors.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-using FiveStar.Shaders.Dxil;
-
 namespace FiveStar.Shaders.Compilation;
 
 /// <summary>
@@ -141,12 +139,16 @@ public sealed class DxilBackendCompiler : IShaderCompiler
         }
     }
 
-    /// <summary>This build of the backend (its module version id, a hash of the deterministic build), whether it validates, and the fallback's identity.</summary>
+    /// <summary>
+    /// The sources the backend is built from (<see cref="Cache.ProgramContentStore.CompilerSources"/>, and
+    /// <see cref="TranslationCache.TranslatorSources"/> for the translator types it uses; together every source of this
+    /// assembly but the acceleration-structure builder), whether it validates, and the fallback's identity. Keyed by
+    /// this assembly's build instead, a builder change made the loader make every program again.
+    /// </summary>
     private string ComputeIdentity()
     {
-        var assembly = typeof(DxilBackend).Assembly.ManifestModule.ModuleVersionId.ToString();
         var validated = _backend.Validates ? "validated" : string.Empty;
 
-        return ContentHash.OfText(["dxil-backend", assembly, validated, .. PostPassMark, _fallback?.Identity ?? string.Empty]);
+        return ContentHash.OfText(["dxil-backend", Cache.ProgramContentStore.CompilerSources, TranslationCache.TranslatorSources, validated, .. PostPassMark, _fallback?.Identity ?? string.Empty]);
     }
 }

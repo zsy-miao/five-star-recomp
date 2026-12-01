@@ -25,7 +25,6 @@ internal sealed class OnDemandStart
 
     private const string DxcVariable = "FIVESTAR_DXC";
     private const string SdkFolder = @"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64";
-    private const string ShadersAssembly = "FiveStar.Shaders.dll";
     private const int IdentityLength = 16;
     private const int ProcessorsPerJob = 4;
     private const int HostProcessorsPerJob = 2;
@@ -313,17 +312,16 @@ internal sealed class OnDemandStart
         }
     }
 
-    /// <summary>The translator build: FiveStar.Shaders.dll beside the loader, or the loader itself when published as one file.</summary>
+    /// <summary>
+    /// The translator build: the hash of the sources translations depend on (<see cref="TranslationCache.TranslatorSources"/>:
+    /// FiveStar.Shaders but its DXIL backend, cache readers and acceleration-structure builder), which with the
+    /// compiler's identity (the backend's sources, <see cref="ProgramContentStore.CompilerSources"/>) covers every
+    /// source a program is made from. Keyed by FiveStar.Shaders.dll's bytes instead, a change to the CPU structure
+    /// builder alone made every program again (18,000 pipelines, about 80 minutes of warm-up).
+    /// </summary>
     private static string ShadersIdentity()
     {
-        var assembly = Path.Combine(AppContext.BaseDirectory, ShadersAssembly);
-
-        if (File.Exists(assembly))
-        {
-            return ContentHash.OfFiles([assembly]);
-        }
-
-        return ContentHash.OfFiles([Environment.ProcessPath ?? string.Empty]);
+        return TranslationCache.TranslatorSources;
     }
 
     private static string? FindLibrary(string? dxc)
