@@ -113,10 +113,10 @@ internal sealed unsafe class BarHeapMemory : IDisposable
     /// <summary>Whether the device's adapter has unified memory (<see cref="AdapterMemory"/>): no video-memory home applies there. Replaced in tests.</summary>
     public Func<nint, bool> Unified { get; set; } = AdapterMemory.Unified;
 
-    /// <summary>Makes this the active one when the option is on.</summary>
+    /// <summary>Makes this the active one when an option is on (<c>--bar-graphics-memory</c>, <c>--bar-pool-pieces</c>).</summary>
     public void Activate()
     {
-        if (Enabled)
+        if (Enabled || XMemBarPages.Enabled)
         {
             Active = this;
         }
@@ -432,6 +432,48 @@ internal sealed unsafe class BarHeapMemory : IDisposable
             _log.Info($"  [d3d12_xs] --bar-graphics-memory: {bytes >> MebibyteShift} of {whole >> MebibyteShift} MiB of write-combined graphics memory at 0x{target:x} live in video memory (a GPU upload heap mapped there; {holds} holds, {watch.ElapsedMilliseconds} ms; device 0x{device:x})");
 
             return target;
+        }
+    }
+
+    /// <summary>
+    /// <c>--bar-pool-pieces</c> (<see cref="XMemBarPages"/>): a GPU upload heap of <paramref name="bytes"/> at
+    /// <paramref name="address"/>, which the caller has just freed: its mapping and the heap, or (0, 0) when the device
+    /// cannot (<see cref="Usable"/>, logged) or the mapping lands elsewhere.
+    /// </summary>
+    public (nint Mapped, nint Heap) AllocateAt(nint address, ulong bytes)
+    {
+        nint device = 0;
+
+        if (bytes >= MinimumBytes && bytes % Alignment == 0)
+        {
+            device = Usable(bytes);
+        }
+
+        if (device == 0)
+        {
+            return (0, 0);
+        }
+
+        lock (_gate)
+        {
+            var held = AddressSpaceHolds.Take(address, bytes);
+            int holds = held.Count;
+            nint mapped = Create(device, bytes, out nint heap, out nint buffer);
+            AddressSpaceHolds.Release(held);
+
+            if (mapped != address)
+            {
+                Discard(mapped, buffer, heap, bytes, address, holds);
+
+                return (0, 0);
+            }
+
+            _heaps[address] = (buffer, bytes);
+            Volatile.Write(ref _ranges, [.. _heaps.Select(h => (h.Key, h.Value.Bytes))]);
+            Volatile.Write(ref _buffers, [.. _heaps.Values.Select(h => h.Buffer)]);
+            Interlocked.Add(ref _bytes, (long)bytes);
+
+            return (mapped, heap);
         }
     }
 

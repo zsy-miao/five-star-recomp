@@ -1112,6 +1112,10 @@ internal sealed class CommandLineParser
                 _options.BarGraphicsMemory = false;
 
                 return true;
+            case "--bar-pool-pieces":
+                _options.BarPoolPieces = true;
+
+                return true;
             case "--bar-graphics-memory-mib":
                 _options.BarGraphicsMemory = true;
                 _options.BarGraphicsMebibytes = int.Parse(Next(), CultureInfo.InvariantCulture);

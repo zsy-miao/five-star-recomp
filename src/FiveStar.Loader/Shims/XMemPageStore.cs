@@ -340,7 +340,7 @@ internal sealed unsafe class XMemPageStore : IDisposable
         }
 
         Array.Resize(ref _freed, _freed.Length + (int)pages);
-        var chunk = new XMemPageChunk(section, window, _backedPages, pages);
+        var chunk = new XMemPageChunk(section, window, _backedPages, pages, 0);
 
         for (int slot = index; slot < index + slots; slot++)
         {

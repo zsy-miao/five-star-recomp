@@ -301,7 +301,11 @@ little. Not yet confirmed: which pool's frames the big range takes (the 0x380 st
 A trial built the steps above for the GPU pool's write-combined pieces (the 47 MiB 0x2404 one and, sharing its heap,
 the 27 MiB 0x8404 one) and lost: the loader's descriptor mirroring reads the table records in those pieces on the CPU,
 and through the BAR that runs at about 50 MB/s ([Measured](#measured)). The pieces can go to video memory once the
-mirror stops reading them there (a system-memory copy of the records, or no CPU read).
+mirror stops reading them there (a system-memory copy of the records, or no CPU read). A later census named the
+readers: the mirror reads the 0x8404 piece (1,549 loader accesses through the game's views, none to the others), and
+the game's only CPU access to the 0x2004 piece is a cache-line write-back loop (CLWB, 0x144e4b680 in 0x144e4b670), no
+read of GPU results. So `--bar-pool-pieces` takes the 0x2004 and 0x2404 pieces (GPU read-write, at least 32 MiB) and
+leaves 0x8404 out.
 
 **Where the GPU's accesses land.** Accesses the shim records (a view, copy or argument naming a range, not bytes),
 by allocation, same census:
@@ -321,8 +325,30 @@ Where each block belongs, by who touches it:
 | Use | Home |
 |---|---|
 | GPU writes, CPU never reads (the 1.6 GiB range; GPU outputs) | plain video memory (a default heap): the GPU is fastest there, writes included |
-| CPU writes, GPU reads, no CPU reads back (the graphics heap) | video memory behind the BAR, at the game's address |
-| The CPU reads it, the loader included (the 0x2004 piece, streaming pages; the table records the descriptor mirror reads in the 0x8404 and 0x2404 pieces) | shared system memory: a CPU read through the BAR runs at about 50 MB/s |
+| CPU writes, GPU reads, no CPU reads back (the graphics heap, the 0x2004 and 0x2404 pieces) | video memory behind the BAR, at the game's address |
+| The CPU reads it, the loader included (streaming pages; the table records the descriptor mirror reads in the 0x8404 piece) | shared system memory: a CPU read through the BAR runs at about 50 MB/s |
+
+Where two hot programs' buffers live (`--trace-views`, one dispatch each): CS_PedStandardSkinning_5 reads its large
+streams (895,654, 2,400 and 1,050 records) from the 0x2004 piece and its bone matrices and a 4.9-million-record buffer
+from the graphics heap; CS_MatMulAlignedOperation reads a 99,000-record buffer in the streaming pool (through its GPU
+alias) and a 3.1-million-record buffer in the 1.6 GiB range.
+
+**Design, not built: the 1.6 GiB range in plain video memory.** The CPU never touches the range (census: no CPU access,
+no DirectStorage write, each page mapped once), so it needs no CPU mapping and no BAR: a default heap of the
+reservation's size holds it. What the rest of the loader would need:
+
+| Part | Needs |
+|---|---|
+| The reservation | stays the game's placeholder: the game computes addresses in it, and a CPU touch must fault so it is noticed (logged once; the census saw none) |
+| Mapping a frame | binds it to its page of the default heap as `--bar-pool-pieces` does, but the bytes go in by a GPU copy from an upload buffer, recorded before the next submission that can read the page |
+| Unmap, remap, free | copying back needs a GPU copy to a readback buffer and a wait (the census saw none); free only unbinds |
+| `TryLocate`, the address map, placed buffers | unchanged: they place buffers on `XMemPageChunk.Heap` at an offset and never need a CPU address (no ALLOW_CROSS_ADAPTER); the chunk's `Window` is 0 |
+| Everything that reads game memory on the CPU | must not reach the range: texture fills and refresh (`GameMemorySource`, `TextureRefreshWorker`), constant copies, the descriptor mirror and draw probes; textures over it would be filled by a GPU copy from the heap instead |
+| `WriteFrames` | a DirectStorage write into a bound frame would go through an upload buffer and a copy (the census saw none) |
+| Budget | 1.6 GiB of local memory; without room, the range stays system memory |
+
+The gain to expect is small: the range's recorded GPU reads are few (6,519), and the matrix multiply that reads it costs
+about 1.2 ms per run in the frame against 0.005 ms replayed alone in either memory, so its time is not the memory's.
 
 `--memory-census` also writes `<census>.passes.txt` (`CensusPasses`): the accesses a list names with its pipeline
 bound (root addresses, vertex and index buffers, indirect arguments) by pipeline and allocation, and with
@@ -371,6 +397,7 @@ two to three times their time.
 | `--evict-windows` | prototype, off: section windows as a cache over the budget ([GPU visibility](#gpu-visibility)) |
 | `--reserve-gpu-system-memory <GB>` | debugging: upload buffers of this size held from device creation, so the budget is as tight as on a machine with less RAM; they take that much RAM |
 | `--bar-graphics-memory`, `--no-bar-graphics-memory`, `--bar-graphics-memory-mib <n>` | on (the second turns it off): the game's committed write-combined graphics memory (at least 32 MiB, address left to the system) is a GPU upload heap at the game's address; the third puts only the first n MiB of each such allocation there (a bisect by range). `FIVESTAR_BAR_PROBE=1` adds the probe ([Homes by attribute](#homes-by-attribute)) |
+| `--bar-pool-pieces` | off, an A/B: the GPU pool's placeholder pieces the GPU writes and the CPU writes without reading back (the 100 MiB 0x2004 one, whose only CPU access is a cache-line write-back, and the 47 MiB 0x2404 one) are GPU upload heaps at their address; pages are copied in when mapped and back to their section when unmapped or remapped; the 0x8404 piece, whose table records the descriptor mirror reads, stays system memory ([Homes by attribute](#homes-by-attribute)) |
 | `--gpu-upload-heaps` | an A/B, off: the descriptor window, address map and user-data ring in GPU upload heaps where the device has them (D3D12 options 16; `GpuUploadHeaps`, after Kelvaroq's patches 0022 and 0039) |
 | `--vram-twin-ceiling <presents>[,pool][,<MiB>]` | a measurement, not for play: twins in video memory ([the ceiling](#the-ceiling-twins-that-are-never-synced), `VramTwins`) |
 | `--memory-census <file>`, `--memory-census-guards <n>` | the census ([Memory census](#memory-census)) |

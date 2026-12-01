@@ -545,6 +545,9 @@ internal sealed record HostOptions
     /// <summary>With it, only the first this many MiB of each such allocation are a GPU upload heap (<c>--bar-graphics-memory-mib</c>); 0 for all.</summary>
     public int BarGraphicsMebibytes { get; set; }
 
+    /// <summary>Write-combined pieces of the game's placeholders live in GPU upload heaps at their address (<c>--bar-pool-pieces</c>).</summary>
+    public bool BarPoolPieces { get; set; }
+
     /// <summary>The texture states are written to this file at this present (<c>--texture-state-dump &lt;file&gt;@&lt;present&gt;</c>); null when off.</summary>
     public (string Path, long Present)? TextureStateDump { get; set; }
 

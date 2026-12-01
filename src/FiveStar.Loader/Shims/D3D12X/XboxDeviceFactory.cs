@@ -69,12 +69,7 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
         Binding.VramTwins.Log = log;
         PlacedResources = new XboxPlacedResources(memory, SectionHeaps, Objects, Textures, log);
         BarHeaps = new BarHeapMemory(EarlyDevice, log);
-        BarHeaps.Activate();
-
-        if (BarHeapMemory.Enabled)
-        {
-            memory.WriteCombinedGraphicsMemory = BarHeaps.Allocate;
-        }
+        HomeInVideoMemory(memory);
 
         GameMemory = new XboxGameMemoryBuffers(Objects, PlacedResources.Addresses, memory.Graphics, BarHeaps, log);
         PlacedResources.GameMemory = GameMemory;
@@ -106,6 +101,22 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
         BindDeviceSlots();
         BindObjectSlots();
         XboxBindings.Register(Objects);
+    }
+
+    /// <summary>The game memory that lives in GPU upload heaps: <c>--bar-graphics-memory</c>, <c>--bar-pool-pieces</c>.</summary>
+    private void HomeInVideoMemory(XMemPhysicalMemory memory)
+    {
+        BarHeaps.Activate();
+
+        if (BarHeapMemory.Enabled)
+        {
+            memory.WriteCombinedGraphicsMemory = BarHeaps.Allocate;
+        }
+
+        if (XMemBarPages.Enabled)
+        {
+            memory.BarPages.Heaps = (address, bytes) => BarHeaps.AllocateAt(address, bytes);
+        }
     }
 
     /// <summary>Nsight Aftermath GPU crash dumps (<c>--aftermath</c>), enabled before the device; null when off.</summary>

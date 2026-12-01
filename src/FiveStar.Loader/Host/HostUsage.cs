@@ -292,6 +292,9 @@ internal static class HostUsage
           --no-bar-graphics-memory  that memory stays system memory
           --bar-graphics-memory-mib <n>  the same for only the first n MiB of each such allocation, the rest system
                                  memory right after it as before (a bisect by range)
+          --bar-pool-pieces      GPU-writable pieces of the game's placeholders (the GPU pool's 100 MiB and 47 MiB ones)
+                                 live in video memory at their address; pages are copied in when mapped, back when
+                                 unmapped
           --d3d12-describe-views <index,...>  at each captured present, the view the trace saw written at these
                                  desktop heap indices (decimal or 0x hex): resource, size, format
           --d3d12-watch-target WxH:format  with the draw trace, every pass that renders into a target of this shape

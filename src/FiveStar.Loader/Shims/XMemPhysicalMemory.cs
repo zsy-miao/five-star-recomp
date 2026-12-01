@@ -44,9 +44,13 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
         _log = log;
         _process = Kernel32.GetCurrentProcess();
         _pages = new XMemPageStore(_process);
+        BarPages = new XMemBarPages(_pages, _reservations, _process, log);
     }
 
     public long LivePages => _pages.LivePages;
+
+    /// <summary>Placeholder pieces in video memory (<c>--bar-pool-pieces</c>).</summary>
+    public XMemBarPages BarPages { get; }
 
     /// <summary>
     /// The bases XMemVirtualAlloc gave out as plain VirtualAlloc memory, for the memory map (--memory-map); the game
@@ -145,6 +149,7 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
             return 0;
         }
 
+        BarPages.Freed(count, frames);
         _pages.Free(count, frames);
 
         return 1;
@@ -287,6 +292,16 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
         address = CpuAddress(address);
         var reservation = _reservations.Find(address);
 
+        var bar = reservation?.Bar;
+
+        if (reservation is not null && bar is not null)
+        {
+            chunk = bar;
+            offset = (ulong)(address - bar.Window);
+
+            return reservation.FrameAt(address) != 0;
+        }
+
         if (reservation is null || !_pages.TryLocate(reservation.FrameAt(address), out chunk, out ulong pageOffset))
         {
             return false;
@@ -309,13 +324,13 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
 
         while (!data.IsEmpty)
         {
-            if (!_pages.TryLocate(frames[index], out var chunk, out ulong pageOffset))
+            if (!TryFramePage(frames[index], out nint page))
             {
                 return false;
             }
 
             int length = (int)Math.Min((ulong)data.Length, PageSize - inPage);
-            data[..length].CopyTo(new Span<byte>((void*)(chunk.Window + (nint)(pageOffset + inPage)), length));
+            data[..length].CopyTo(new Span<byte>((void*)(page + (nint)inPage), length));
 
             if (ReportEveryMapping)
             {
@@ -330,6 +345,24 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
             inPage = 0;
             index++;
         }
+
+        return true;
+    }
+
+    /// <summary>Where <paramref name="frame"/>'s bytes are: its page in video memory when bound there, else the store's view of its section page.</summary>
+    private bool TryFramePage(ulong frame, out nint page)
+    {
+        if (BarPages.TryFind(frame, out page))
+        {
+            return true;
+        }
+
+        if (!_pages.TryLocate(frame, out var chunk, out ulong offset))
+        {
+            return false;
+        }
+
+        page = chunk.Window + (nint)offset;
 
         return true;
     }
@@ -504,12 +537,17 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
         ulong previous = reservation.FrameAt(address);
         bool mapped;
 
-        if (frame == 0)
+        if (reservation.Bar is not null)
+        {
+            mapped = BarPages.Map(reservation, address, frame);
+        }
+        else if (frame == 0)
         {
             mapped = reservation.Unmap(address);
         }
         else
         {
+            BarPages.BeforeView(frame);
             mapped = _pages.TryLocate(frame, address, reservation.Origin, out var chunk, out ulong offset) && reservation.Map(address, frame, chunk, offset);
         }
 
@@ -723,9 +761,19 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
             result = ReservePlaceholder(address, size);
         }
 
+        // --bar-pool-pieces: a write-combined piece of a game placeholder becomes video memory at its address (not the
+        // ranges the game reserves anew, such as its 1.6 GiB one).
+        XMemPageChunk? bar = null;
+        bool piece = (allocationType & MemoryConstants.MemReplacePlaceholder) != 0;
+
+        if (piece && result != 0 && BarPages.Wants(size, allocationType, protect))
+        {
+            bar = BarPages.Reserve(result, size);
+        }
+
         if (result != 0)
         {
-            var reservation = new XMemReservation(_process, result, size, ViewProtection(protect), OriginOf(result));
+            var reservation = new XMemReservation(_process, result, size, ViewProtection(protect), OriginOf(result)) { Bar = bar };
             PairGpuAlias(reservation, protect);
             _reservations.Add(reservation);
         }

@@ -375,7 +375,8 @@ internal sealed unsafe class GameMemoryViews
         }
 
         ulong bytes = Math.Min(ViewBytes, heapBytes - viewOffset);
-        nint buffer = DesktopCalls.CreatePlacedBuffer(_device, heap, viewOffset, bytes, SectionBufferFlags, CommonState);
+        int flags = SectionHeaps.BufferFlags(chunk, SectionBufferFlags);
+        nint buffer = DesktopCalls.CreatePlacedBuffer(_device, heap, viewOffset, bytes, flags, CommonState);
         pair = DescriptorWindow.UnmappedSlot;
 
         if (buffer == 0 || (!_pairs.ContainsKey(key) && _next + PairSize > _end))
@@ -394,7 +395,7 @@ internal sealed unsafe class GameMemoryViews
 
             _buffers[key] = buffer;
             WriteViews(buffer, 0, bytes, pair, true);
-            ReadTwin(window, heap, heapBytes, viewOffset, bytes, pair);
+            ReadTwin(window, heap, heapBytes, viewOffset, bytes, pair, flags);
         }
 
         _sectionViews[key] = pair;
@@ -404,7 +405,7 @@ internal sealed unsafe class GameMemoryViews
     }
 
     /// <summary><c>--vram-twin-ceiling</c>: the pair's SRV reads the twin of its heap window in video memory (<see cref="VramTwins"/>).</summary>
-    private void ReadTwin((nint Section, ulong Start) window, nint heap, ulong heapBytes, ulong viewOffset, ulong bytes, uint pair)
+    private void ReadTwin((nint Section, ulong Start) window, nint heap, ulong heapBytes, ulong viewOffset, ulong bytes, uint pair, int flags)
     {
         if (!VramTwins.Enabled || (VramTwins.PoolOnly && heapBytes == VramTwins.GpuPoolWindow))
         {
@@ -413,7 +414,7 @@ internal sealed unsafe class GameMemoryViews
 
         if (!_twinSources.TryGetValue(window, out nint source))
         {
-            source = DesktopCalls.CreatePlacedBuffer(_device, heap, 0, heapBytes, SectionBufferFlags, CommonState);
+            source = DesktopCalls.CreatePlacedBuffer(_device, heap, 0, heapBytes, flags, CommonState);
             _twinSources[window] = source;
         }
 
