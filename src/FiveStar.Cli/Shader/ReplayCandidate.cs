@@ -119,7 +119,7 @@ internal sealed record ReplayCandidate(string Source, byte[] Dxil, double? Compi
         if (IsMesh(capture))
         {
             var groups = capture.Dispatches.Count == 0 ? new CapturedDispatch(1, 1, 1) : capture.Dispatches[0];
-            hlsl = MeshComputeFallback.ReplayRewrite(hlsl, groups.X, groups.Y);
+            hlsl = MeshComputeFallback.ReplayRewrite(hlsl, groups.X, groups.Y, capture.FallbackTable);
             profile = ComputeProfile;
             source += ", compute form";
         }

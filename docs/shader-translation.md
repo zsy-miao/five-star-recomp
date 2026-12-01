@@ -378,7 +378,8 @@ counted index range is made degenerate; culled primitives become degenerate tria
 The replay of a captured mesh draw (`fivestar shader replay`, [shader-commands.md](shader-commands.md#dispatch-replay))
 uses the same rewrite with fixed slots (`MeshComputeFallback.ReplayRewrite`): group g = x + X (y + Y z) writes its
 vertices from record g x max vertices, its triangles from index g x max triangles x 3 (group-relative indices plus that
-base) and {vertices, triangles} at byte g x 8 of `u2`. With no atomics deciding where a group lands, two forms of a
+base) and {vertices, triangles} at byte g x 8 of `u2`, the three buffers read from the descriptor heap at the fallback
+table's indices instead of `space9` registers. With no atomics deciding where a group lands, two forms of a
 program write the same words for the same draw, which is what a comparison on the game's inputs needs.
 
 GPUs without mesh shaders need the fallback for every mesh program (`--mesh-fallbacks`). All 8,765 build it (structured

@@ -18,6 +18,10 @@ public static partial class MeshComputeFallback
     private const int BytesPerComponent = 4;
     private const int IndicesPerTriangle = 3;
 
+    /// <summary>The replay form's buffers after the vertex records' (the fallback table's UAV order).</summary>
+    private const uint IndexSlot = 1;
+    private const uint CountSlot = 2;
+
     /// <summary>The compute shader and the vertex shader that replace a translated mesh shader.</summary>
     public static (string Compute, string Vertex) Rewrite(string meshHlsl)
     {
@@ -29,11 +33,13 @@ public static partial class MeshComputeFallback
     /// each group writes its vertex records and triangles to a slot of its own, group g at vertex g x max vertices and
     /// index g x max triangles x 3, and its two counts {vertices, triangles} at byte g x 8 of the count buffer, so two
     /// forms of a program can be compared word for word whatever order the groups ran in. Groups are numbered
-    /// x + <paramref name="groupsX"/> (y + <paramref name="groupsY"/> z) of the draw's group counts.
+    /// x + <paramref name="groupsX"/> (y + <paramref name="groupsY"/> z) of the draw's group counts. The three buffers
+    /// are read from the descriptor heap at <paramref name="heap"/>, + 1 and + 2 (the mesh fallback table's UAVs), not
+    /// bound by register, so the DXIL backend, which takes no bound resources, compiles this form too.
     /// </summary>
-    public static string ReplayRewrite(string meshHlsl, uint groupsX, uint groupsY)
+    public static string ReplayRewrite(string meshHlsl, uint groupsX, uint groupsY, uint heap)
     {
-        return Rewrite(meshHlsl, (groupsX, groupsY)).Compute;
+        return Rewrite(meshHlsl, new ReplaySlots(groupsX, groupsY, heap)).Compute;
     }
 
     /// <summary>Threads per group, the most vertices and triangles a group writes and the vertex record's bytes.</summary>
@@ -49,7 +55,7 @@ public static partial class MeshComputeFallback
         return (Number(entry.Groups["threads"].Value), Number(entry.Groups["verts"].Value), Number(entry.Groups["prims"].Value), OutLayout(meshHlsl).Stride);
     }
 
-    private static (string Compute, string Vertex) Rewrite(string meshHlsl, (uint X, uint Y)? replay)
+    private static (string Compute, string Vertex) Rewrite(string meshHlsl, ReplaySlots? replay)
     {
         var layout = OutLayout(meshHlsl);
         var entry = EntryPattern().Match(meshHlsl);
@@ -76,16 +82,31 @@ public static partial class MeshComputeFallback
 
         var head = meshHlsl[..entry.Index];
         var structIndex = head.IndexOf(layout.StructText, StringComparison.Ordinal);
-        head = head[..structIndex] + layout.StructText + "\n" + Declarations(layout, maxVertices, maxPrimitives)
+        head = head[..structIndex] + layout.StructText + "\n" + Declarations(layout, maxVertices, maxPrimitives, replay)
             + head[(structIndex + layout.StructText.Length)..];
         head += $"[numthreads({threads}, 1, 1)]\nvoid main(uint3 in_gid : SV_GroupID, uint in_gi : SV_GroupIndex) {{\n"
             + "  Out vo = (Out)0; uint3 to = uint3(0, 0, 0); bool tc = true;\n";
-
         var body = meshHlsl[bodyStart..].TrimEnd()[..^1];
-        var allocation = replay is null ? Allocation(maxVertices, maxPrimitives) : ReplayAllocation(maxVertices, maxPrimitives, replay.Value.X, replay.Value.Y);
-        var compute = head + RewriteBody(body, allocation) + StoreTail;
 
-        return (compute, VertexShader(layout));
+        if (replay is null)
+        {
+            return (head + RewriteBody(body, Allocation(maxVertices, maxPrimitives)) + StoreTail, VertexShader(layout));
+        }
+
+        head += $"  RWByteAddressBuffer g_msfb_vtx = ResourceDescriptorHeap[{replay.Heap}u];\n"
+            + $"  RWByteAddressBuffer g_msfb_idx = ResourceDescriptorHeap[{replay.Heap + IndexSlot}u];\n"
+            + $"  RWByteAddressBuffer g_msfb_cnt = ResourceDescriptorHeap[{replay.Heap + CountSlot}u];\n";
+        var tail = StoreTail.Replace(StoreCall, ReplayStore(layout), StringComparison.Ordinal);
+
+        return (head + RewriteBody(body, ReplayAllocation(maxVertices, maxPrimitives, replay.X, replay.Y)) + tail, VertexShader(layout));
+    }
+
+    /// <summary>The replay form's vertex store, inline (its buffer is a local of main).</summary>
+    private static string ReplayStore(OutLayout layout)
+    {
+        var stores = layout.Members.Select(member => $" g_msfb_vtx.Store{Suffix(member.Width)}(a + {member.Offset}u, asuint(vo.{member.Name}));");
+
+        return "{ uint a = (g_ms_bv + in_gi) * MSFB_STRIDE;" + string.Concat(stores) + " }";
     }
 
     /// <summary>
@@ -146,8 +167,13 @@ public static partial class MeshComputeFallback
         return new OutLayout(match.Value, members, offset);
     }
 
-    private static string Declarations(OutLayout layout, int maxVertices, int maxPrimitives)
+    private static string Declarations(OutLayout layout, int maxVertices, int maxPrimitives, ReplaySlots? replay)
     {
+        if (replay is not null)
+        {
+            return string.Join("\n", $"// mesh->compute replay form: vertex record stride {layout.Stride} B, max {maxVertices} vertices / {maxPrimitives} triangles per group, a slot per group", "groupshared uint g_ms_bv, g_ms_bp, g_ms_npr;", $"#define MSFB_STRIDE {layout.Stride}u");
+        }
+
         var lines = new List<string>
         {
             $"// mesh->compute fallback: vertex record stride {layout.Stride} B, max {maxVertices} vertices / {maxPrimitives} triangles per group",
@@ -184,8 +210,10 @@ public static partial class MeshComputeFallback
         return body;
     }
 
+    private const string StoreCall = "msfb_store((g_ms_bv + in_gi) * MSFB_STRIDE, vo);";
+
     private const string StoreTail =
-        "  if (in_gi < g_ms_nv) msfb_store((g_ms_bv + in_gi) * MSFB_STRIDE, vo);\n"
+        "  if (in_gi < g_ms_nv) " + StoreCall + "\n"
         + "  if (in_gi < g_ms_np) {\n"
         + "    uint3 t = (tc ? uint3(0, 0, 0) : min(to, uint3(g_ms_nv - 1, g_ms_nv - 1, g_ms_nv - 1))) + g_ms_bv;\n"
         + "    g_msfb_idx.Store3((g_ms_bp + in_gi * 3u) * 4u, t);\n"
@@ -241,6 +269,9 @@ public static partial class MeshComputeFallback
     {
         return int.Parse(text, CultureInfo.InvariantCulture);
     }
+
+    /// <summary>The replay form's group numbering (counts x and y of the draw) and the heap index of its first buffer.</summary>
+    private sealed record ReplaySlots(uint X, uint Y, uint Heap);
 
     [GeneratedRegex(@"^struct Out \{\n(.*?)\n\};", RegexOptions.Singleline | RegexOptions.Multiline)]
     private static partial Regex OutStructPattern();

@@ -201,7 +201,7 @@ file per distinct output signature ([vtables](d3d12x-vtables.md#rectangle-lists)
 fivestar shader replay <capture> [--adapter hardware|warp|<index>] [--hlsl <file> | --translator current] [--runs N]
                        [--tolerance F] [--shown N] [--backend hlsl|dxil|dxil-only] [--dxc <path>] [--debug-layer]
                        [--group-wave] [--save-outputs <dir>] [--expected <dir>] [--game-memory video|system]
-                       [--bench N] [--mesh-form native|superstep]
+                       [--bench N] [--mesh-form native|superstep] [--repeat N]
 ```
 
 Runs a compute dispatch the loader captured (`--capture-dispatch`, [loader.md](loader.md)) on a fresh device: the
@@ -251,4 +251,10 @@ fivestar shader replay <capture> --translator current --mesh-form superstep --ex
 
 The mesh outputs have no captured reference (the game's draw rasterized them): they are compared with `--expected`
 only, and every replay prints what the counts say (groups, vertices, triangles). `--bench` times the compute form,
-a stand-in for the mesh pipeline's own cost. The pixel stage does not run.
+a stand-in for the mesh pipeline's own cost. The pixel stage does not run. The replay form reads its three buffers
+from the descriptor heap (the fallback table's indices), so `--backend dxil-only` compiles it with the DXIL backend as
+the loader compiles its programs.
+
+`--repeat N` replays N times on fresh bindings and prints, for each run, whether its outputs equal the first run's and
+the window guard's cap table as the program left it (per program: threads past the block cap, groups past the round
+bound, waves past the loop cap), for a program suspected of running differently from run to run.

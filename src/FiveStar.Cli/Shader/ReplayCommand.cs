@@ -39,7 +39,7 @@ internal static class ReplayCommand
 
         if (arguments.Positional.Count != 1)
         {
-            throw new ArgumentException("replay <capture folder> [--adapter hardware|warp|<index>] [--hlsl <file> | --translator current] [--runs N] [--tolerance F] [--shown N] [--backend hlsl|dxil|dxil-only] [--debug-layer] [--group-wave] [--save-outputs <dir>] [--expected <dir>] [--game-memory video|system] [--bench N] [--mesh-form native|superstep]");
+            throw new ArgumentException("replay <capture folder> [--adapter hardware|warp|<index>] [--hlsl <file> | --translator current] [--runs N] [--tolerance F] [--shown N] [--backend hlsl|dxil|dxil-only] [--debug-layer] [--group-wave] [--save-outputs <dir>] [--expected <dir>] [--game-memory video|system] [--bench N] [--mesh-form native|superstep] [--repeat N]");
         }
 
         var folder = new CaptureFolder(arguments.Positional[0]);
@@ -65,6 +65,17 @@ internal static class ReplayCommand
         var tolerance = Tolerance(arguments.Option("tolerance"));
         var import = ImportGameMemory(arguments.Option("game-memory"));
         var bench = arguments.IntegerOption("bench");
+        var repeat = arguments.IntegerOption("repeat");
+
+        if (repeat is not null && ReplayRepeat.Run(device, folder, capture, candidate, repeat.Value, import))
+        {
+            return Success;
+        }
+
+        if (repeat is not null)
+        {
+            return Different;
+        }
 
         if (bench is not null)
         {
