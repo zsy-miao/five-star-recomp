@@ -133,7 +133,11 @@ CPU (`RehydrateRaytracingAccelerationStructureX`, CPU addresses only, no device 
 and R16_UINT indices only and takes any other index format as unindexed (vertices 3p, 3p + 1, 3p + 2 for primitive
 p), and uses the vertex stride as it stands, bit 15 included (0x8008 and 0x800C on some meshlet geometries). So with
 `--raytracing` a meshlet geometry (index format 53) reaches it as an R32_UINT list the loader expands from the meshlet
-buffer, and one with stride bit 15 set is skipped.
+buffer, and one with stride bit 15 set is skipped. A geometry of vertex format R32G32_FLOAT (16) with stride 8 is
+packed positions (models.md), with their header in the 32 bytes before the stream, not two floats as the DLL reads
+it: in one boot all 3,737 rehydrated BLASes had such geometry, and their positions decoded as packed matched the
+bounds in the serialized header (dwords 4 to 9) every time, read as two floats never (NaN). The loader decodes them
+into a float3 stream of its own for both builders.
 
 ## PC design
 
