@@ -3,7 +3,7 @@
 
 // Follows VIctory (fork https://github.com/fxceless/victory-fork, crates/victory-shader/src/emit/bitcode/opt.rs, the
 // FACTS pass: Module::learn and Module::merge, commit 1684989): Copyright (c) the VIctory contributors,
-// GPL-3.0-or-later. See THIRD_PARTY_NOTICES.md.
+// GPL-3.0-or-later.
 
 namespace FiveStar.Shaders.Dxil.Ir;
 
