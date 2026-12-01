@@ -676,9 +676,9 @@ internal static unsafe class CommandListBindingMethods
             var indirect = new IndirectCall(signature, kind, stride, maxCount, ArgumentAddress(arguments, argumentOffset), BufferCopies.GameAddress(count, countOffset));
             NoteReads(indirect.ArgumentsAt, (ulong)stride * maxCount, indirect.CountAt, ListActivity.Of(self)->Pipeline);
 
-            if (dispatch && DispatchCaptures.Enabled)
+            if ((dispatch || kind == IndirectClamp.MeshKind) && DispatchCaptures.Enabled)
             {
-                DispatchCaptures.BeforeIndirect(self, arguments, argumentOffset, stride, maxCount, count, countOffset);
+                DispatchCaptures.BeforeIndirect(self, arguments, argumentOffset, stride, maxCount, count, countOffset, mesh: !dispatch);
             }
 
             bool bounds = !dispatch && Pipelines.ClassDepthBounds.Before(self, RectangleListState.Of(self)->Pipeline);
@@ -687,7 +687,7 @@ internal static unsafe class CommandListBindingMethods
             AfterBounds(self, bounds);
             ShimContext.Runtime.D3D12X.DrawTrace?.AfterIndirect(self);
 
-            if (dispatch && DispatchCaptures.Enabled)
+            if ((dispatch || kind == IndirectClamp.MeshKind) && DispatchCaptures.Enabled)
             {
                 DispatchCaptures.After(self);
             }

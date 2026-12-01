@@ -18,24 +18,56 @@ internal static class CaptureMemory
 
     private const ulong PageMask = PageBytes - 1;
     private const ulong BeforeAndAfter = 2;
+    private const int KeptParts = 2;
+    private const string HexPrefix = "0x";
 
     /// <summary>Descriptors of a range's view pair: a raw SRV, then its raw UAV.</summary>
     public const uint PairSize = 2;
+
+    /// <summary>
+    /// Console address ranges every capture keeps, whatever the cap and whether or not the planner found them
+    /// (<c>--capture-dispatch-keep</c>): a pool range of instance records or a constant buffer the program reaches
+    /// through a pointer it builds itself, which a replay would otherwise read as zeros.
+    /// </summary>
+    public static IReadOnlyList<(ulong Start, ulong Bytes)> Kept { get; set; } = [];
+
+    /// <summary><c>&lt;hex address&gt;+&lt;hex bytes&gt;,...</c> (0x optional); null when an entry does not parse.</summary>
+    public static IReadOnlyList<(ulong Start, ulong Bytes)>? ParseKept(string text)
+    {
+        var ranges = new List<(ulong Start, ulong Bytes)>();
+
+        foreach (var entry in text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var parts = entry.Split('+');
+
+            if (parts.Length != KeptParts || !Hex(parts[0], out ulong start) || !Hex(parts[1], out ulong bytes) || bytes == 0)
+            {
+                return null;
+            }
+
+            ranges.Add((start, bytes));
+        }
+
+        return ranges;
+    }
 
     /// <summary>Makes a source of each merged range and gives it a view pair in the replay heap, from <paramref name="firstPair"/>.</summary>
     public static void Map(CapturePlan plan, GameMemoryViews views, uint firstPair)
     {
         uint pair = firstPair;
 
-        // The ranges the tables name come first: the cap then cuts what was only found through a buffer.
+        // The kept ranges come first and pass the cap; then the ranges the tables name: the cap then cuts what was only
+        // found through a buffer.
         var named = Merged(plan.Memory);
-        var all = Merged(plan.Memory.Concat(plan.Pointed));
+        var all = Merged(plan.Memory.Concat(plan.Pointed).Concat(Kept));
+        var kept = Merged(Kept);
 
-        foreach (var (start, end) in all.OrderBy(range => !named.Exists(known => known.Start < range.End && range.Start < known.End)).ThenBy(range => range.Start))
+        foreach (var (start, end) in all.OrderBy(range => !Overlaps(kept, range)).ThenBy(range => !Overlaps(named, range)).ThenBy(range => range.Start))
         {
             ulong bytes = end - start;
+            bool keep = Overlaps(kept, (start, end));
 
-            if (plan.SourceBytes + (BeforeAndAfter * bytes) > CaptureViews.MaxSourceBytes)
+            if (!keep && plan.SourceBytes + (BeforeAndAfter * bytes) > CaptureViews.MaxSourceBytes)
             {
                 plan.Notes.Add($"game memory 0x{start:x} + 0x{bytes:x} not kept: past the capture's cap");
 
@@ -55,6 +87,11 @@ internal static class CaptureMemory
                 plan.Notes.Add($"game memory 0x{start:x} + 0x{bytes:x}: {missing} pages without a view in the address map, kept as zeros");
             }
 
+            if (keep)
+            {
+                plan.Notes.Add($"game memory 0x{start:x} + 0x{bytes:x} kept whatever the cap (--capture-dispatch-keep)");
+            }
+
             var shape = new CapturedResource($"memory-{plan.Mapped.Count}", $"game memory 0x{start:x} + 0x{bytes:x}", CapturedResource.BufferDimension, bytes, 1, 1, 1, 0, 0, bytes, null, null)
             {
                 ConsoleAddress = start,
@@ -65,6 +102,18 @@ internal static class CaptureMemory
             plan.Mapped.Add((source, pair));
             pair += PairSize;
         }
+    }
+
+    private static bool Overlaps(List<(ulong Start, ulong End)> ranges, (ulong Start, ulong End) range)
+    {
+        return ranges.Exists(known => known.Start < range.End && range.Start < known.End);
+    }
+
+    private static bool Hex(string text, out ulong value)
+    {
+        var digits = text.StartsWith(HexPrefix, StringComparison.OrdinalIgnoreCase) ? text[HexPrefix.Length..] : text;
+
+        return ulong.TryParse(digits, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out value);
     }
 
     /// <summary>The ranges in whole pages, sorted, those that overlap or touch joined.</summary>
