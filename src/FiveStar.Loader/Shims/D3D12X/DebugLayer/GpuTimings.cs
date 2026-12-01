@@ -77,7 +77,11 @@ internal static unsafe class GpuTimings
     private const int NoBlockYet = -1;
     private const int NoBlock = -2;
 
-    private const int TakeTries = 16;
+    /// <summary>
+    /// Blocks a new recording looks at. With 16, a boot left 5 of 378,076 recordings without a block once the loader's
+    /// own lists took blocks too: lists not reset for a while hold theirs in a row.
+    /// </summary>
+    private const int TakeTries = 64;
     private const int CollectMilliseconds = 50;
     private const int PassesShown = 10;
 
@@ -129,9 +133,15 @@ internal static unsafe class GpuTimings
 
     private const int FirstOwnPass = 4;
 
-    private static readonly string[] OwnPasses = ["loader:texture-upload", "loader:texture-detile", "loader:map-readback", "loader:depth-twin-prelude"];
+    private static readonly string[] OwnPasses = ["loader:texture-upload", "loader:texture-detile", "loader:map-readback", "loader:depth-twin-prelude", "(copies)"];
+
+    /// <summary>The pipeline slot of a recording's copies before its first draw or dispatch (<see cref="Copy"/>).</summary>
+    private static readonly nint CopiesPass = -8;
 
     private static readonly ConcurrentDictionary<nint, bool> EachPipelines = new();
+
+    /// <summary>Per first pipeline, the recordings that found no block (<see cref="NoteUntimed"/>).</summary>
+    private static readonly ConcurrentDictionary<nint, int> UntimedFirst = new();
 
     private static readonly ConcurrentDictionary<nint, ListTimes> Lists = new();
     private static readonly ConcurrentQueue<Submission> Submitted = new();
@@ -204,7 +214,9 @@ internal static unsafe class GpuTimings
                 return null;
             }
 
-            return string.Create(CultureInfo.InvariantCulture, $"[gpu] timings incomplete: {missed} recordings got no timings ({Timed} did): no free block, a block reused before it was read, or timestamps out of order. Every GPU time of this boot is a lower bound, and the missing work reads as idle time");
+            string first = string.Join(", ", UntimedFirst.OrderByDescending(entry => entry.Value).Take(PassesShown).Select(entry => $"{Named(entry.Key)} x{entry.Value}"));
+
+            return string.Create(CultureInfo.InvariantCulture, $"[gpu] timings incomplete: {missed} recordings got no timings ({Timed} did): no free block, a block reused before it was read, or timestamps out of order. Every GPU time of this boot is a lower bound, and the missing work reads as idle time. Without a block, by first pipeline: {first}");
         }
     }
 
@@ -295,6 +307,7 @@ internal static unsafe class GpuTimings
 
         Array.Clear(Owners);
         Array.Clear(LastUse);
+        UntimedFirst.Clear();
 
         _untimed = 0;
         _stale = 0;
@@ -381,6 +394,43 @@ internal static unsafe class GpuTimings
         Executed(number, queue, fence, value, new ReadOnlySpan<nint>(in list));
     }
 
+    /// <summary>
+    /// Before a copy recorded into <paramref name="desktop"/>: in a recording without work so far the copies are a pass
+    /// of their own, "(copies)", up to its first draw or dispatch or its Close. A list of copies only had no timestamp
+    /// at all, and its GPU time showed nowhere but in the passes other queues had open.
+    /// </summary>
+    [HotPath]
+    public static void Copy(nint list, nint desktop)
+    {
+        if (_heap is null)
+        {
+            return;
+        }
+
+        var times = Times(list);
+
+        if (times.Used == 1 && times.Pipelines[0] == CopiesPass && times.Kind == Waiting)
+        {
+            times.Works[0]++;
+
+            return;
+        }
+
+        if (times.Used != 0 || times.Block == NoBlock || (times.Block < 0 && !Take(times)))
+        {
+            NoteUntimed(times, CopiesPass);
+
+            return;
+        }
+
+        EndQuery(desktop, times.Block * _perBlock);
+        times.Pipelines[0] = CopiesPass;
+        times.Works[0] = 1;
+        times.Used = 1;
+        times.Kind = Waiting;
+        times.Boundary = true;
+    }
+
     /// <summary>OMSetRenderTargets: the next work begins a pass.</summary>
     [HotPath]
     public static void Targets(nint list)
@@ -403,9 +453,11 @@ internal static unsafe class GpuTimings
         var times = Times(list);
         int kind = compute ? Compute : Graphics;
 
-        // A recording that found no block is counted once and stays untimed as a whole.
+        // A recording that found no block is counted once, with its first pipeline, and stays untimed as a whole.
         if (times.Block < 0 && (times.Block == NoBlock || !Take(times)))
         {
+            NoteUntimed(times, pipeline);
+
             return;
         }
 
@@ -455,6 +507,16 @@ internal static unsafe class GpuTimings
         times.Used++;
         times.Kind = Waiting;
         times.Boundary = true;
+    }
+
+    /// <summary>The first pipeline of a recording that just found no block, for <see cref="Incomplete"/>: once a recording.</summary>
+    private static void NoteUntimed(ListTimes times, nint pipeline)
+    {
+        if (times.Block == NoBlock && !times.Noted)
+        {
+            times.Noted = true;
+            UntimedFirst.AddOrUpdate(pipeline, 1, static (_, count) => count + 1);
+        }
     }
 
     /// <summary>Whether <paramref name="pipeline"/>'s name holds <see cref="Each"/>.</summary>
@@ -988,6 +1050,7 @@ internal static unsafe class GpuTimings
     {
         public int Block = NoBlockYet;
         public long Owner;
+        public bool Noted;
         public int Used;
         public int Kind;
         public bool Boundary;
@@ -1004,6 +1067,7 @@ internal static unsafe class GpuTimings
         {
             Block = NoBlockYet;
             Owner = 0;
+            Noted = false;
 
             Used = 0;
             Kind = 0;

@@ -246,6 +246,47 @@ public sealed class GpuTimingsTests
         }
     }
 
+    /// <summary>
+    /// A recording of copies only is a "(copies)" pass: without a timestamp its GPU time showed nowhere but in the
+    /// passes other queues had open. Copies before the first work are that pass too; later ones stay in their pass.
+    /// </summary>
+    [WarpFact]
+    public void Copies_before_a_recordings_first_work_are_a_pass_of_their_own()
+    {
+        using var gpu = GpuDevice.CreateWarp(debugLayer: false);
+        using var context = new CommandContext(gpu.Device);
+        using var queue = gpu.Device.CreateCommandQueue(new CommandQueueDescription(CommandListType.Direct));
+        using var fence = gpu.Device.CreateFence(1);
+
+        try
+        {
+            GpuTimings.Detach();
+            GpuTimings.Enable(true);
+            GpuTimings.Attach(gpu.Device.NativePointer, null);
+            GpuTimings.Name = Name;
+            nint list = context.List.NativePointer;
+
+            GpuTimings.Copy(List, list);
+            GpuTimings.Copy(List, list);
+            GpuTimings.Work(List, list, compute: true, Culling);
+            GpuTimings.Copy(List, list);
+            GpuTimings.BeforeClose(List, list);
+            context.ExecuteAndWait();
+
+            GpuTimings.Executed(1, queue.NativePointer, fence.NativePointer, 1, [List]);
+            GpuTimings.CollectNow();
+            string report = GpuTimings.Report(1);
+
+            Assert.Contains("(copies) ", report, StringComparison.Ordinal);
+            Assert.Contains("meshlet_culling~CS_Cull ", report, StringComparison.Ordinal);
+        }
+        finally
+        {
+            GpuTimings.Detach();
+            GpuTimings.Name = Shims.D3D12X.QueueProgress.PipelineName;
+        }
+    }
+
     private const int HeavyFrames = 5;
     private const int RecordingsPerFrame = 5000;
     private const int RecycledLists = 64;

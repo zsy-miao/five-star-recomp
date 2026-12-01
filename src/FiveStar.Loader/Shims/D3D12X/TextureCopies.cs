@@ -82,6 +82,7 @@ internal static unsafe class TextureCopies
         {
             ListSegments.Of(self)->Commands++;
             IndirectGather.Wrote(self, IndirectGatherMiss.AfterCopy);
+            DebugLayer.GpuTimings.Copy((nint)self, self->Inner);
 
             if (destination == null || source == null)
             {
@@ -138,6 +139,7 @@ internal static unsafe class TextureCopies
         {
             ListSegments.Of(self)->Commands++;
             IndirectGather.Wrote(self, IndirectGatherMiss.AfterCopy);
+            DebugLayer.GpuTimings.Copy((nint)self, self->Inner);
 
             var states = D3D12X.ListStates.For(self);
             var to = new TextureCopyLocation { Resource = destination };
