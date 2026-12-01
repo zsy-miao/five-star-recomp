@@ -6,9 +6,10 @@
     <!-- DxcLibraryCompiler and the DXIL validator wrapper call DXC and dxil.dll through COM vtables. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!--
-      The loader's program cache is keyed by a hash of this assembly's bytes (docs/d3d12x-pipelines.md). With the
-      commit id in the informational version and in the source link (whose hash the PDB id carries) every commit
-      started an empty cache, so the build asks source control nothing and programs stay keyed by code only.
+      The loader's program cache is keyed by the TranslatorSources and CompilerSources hashes below, and other tools
+      by this assembly's bytes. With the commit id in the informational version and in the source link (whose hash the
+      PDB id carries) every commit started an empty cache, so the build asks source control nothing and programs stay
+      keyed by code only.
     -->
     <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
   </PropertyGroup>
@@ -18,18 +19,40 @@
   </ItemGroup>
 
   <!--
-    The hash of every source of this assembly but the translator's (Translation/), as assembly metadata
-    "CompilerSources": the program content store (Cache/ProgramContentStore) keys DXIL by the HLSL it was compiled from
-    and this, so a translator change recompiles only the programs whose HLSL it changed.
+    What both hashes take besides the files: the defined constants, the SDK (so the compiler), the target framework and
+    the language version, which the assembly's bytes carried before the hashes keyed the caches.
   -->
-  <Target Name="HashCompilerSources" BeforeTargets="GetAssemblyAttributes">
+  <Target Name="BuildInputs">
     <ItemGroup>
-      <_CompilerSource Include="@(Compile)" Exclude="Translation\**" />
+      <_BuildInput Include="constants=$(DefineConstants.Replace(';', ','))" />
+      <_BuildInput Include="sdk=$(NETCoreSdkVersion)" />
+      <_BuildInput Include="framework=$(TargetFramework)" />
+      <_BuildInput Include="language=$(LangVersion)" />
+    </ItemGroup>
+  </Target>
+
+  <!--
+    The hash of every source of this assembly but the translator's (Translation/) and the acceleration-structure
+    builder's (Bvh/, which no compile reaches), with the one part of the translator the compilers use (RuntimeIncludes
+    and the runtime headers it reads; TranslatorSourcesTests checks that the DXIL backend uses nothing else), as
+    assembly metadata "CompilerSources": the program content store
+    (Cache/ProgramContentStore) keys DXIL by the HLSL it was compiled from and this, and the DXIL backend's identity is
+    this with TranslatorSources, so a translator change recompiles only the programs whose HLSL it changed and a
+    builder change none.
+  -->
+  <Target Name="HashCompilerSources" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="BuildInputs">
+    <ItemGroup>
+      <_CompilerSource Include="@(Compile)" Exclude="Translation\**;Bvh\**" />
+      <_CompilerSource Include="Translation\RuntimeIncludes.cs;@(EmbeddedResource)" />
     </ItemGroup>
     <GetFileHash Files="@(_CompilerSource)" Algorithm="SHA256">
       <Output TaskParameter="Items" ItemName="_CompilerSourceHash" />
     </GetFileHash>
-    <Hash ItemsToHash="@(_CompilerSourceHash->'%(RecursiveDir)%(Filename)%(Extension)=%(FileHash)')">
+    <ItemGroup>
+      <_CompilerInput Include="@(_CompilerSourceHash->'%(RecursiveDir)%(Filename)%(Extension)=%(FileHash)')" />
+      <_CompilerInput Include="@(_BuildInput)" />
+    </ItemGroup>
+    <Hash ItemsToHash="@(_CompilerInput)">
       <Output TaskParameter="HashResult" PropertyName="_CompilerSources" />
     </Hash>
     <ItemGroup>
@@ -42,22 +65,21 @@
 
   <!--
     The hash of what translations depend on, as assembly metadata "TranslatorSources": every source of this assembly but
-    the DXIL backend's (Dxil/) and the pipeline cache readers' (Cache/), which no translation reaches
-    (TranslatorSourcesTests checks that), with the runtime headers, the defined constants and the SDK that builds it.
-    The translation cache (Compilation/TranslationCache) is keyed by it instead of the assembly's bytes, so a change
-    to the backend or the cache readers no longer translates every program again.
+    the DXIL backend's (Dxil/), the pipeline cache readers' (Cache/) and the acceleration-structure builder's (Bvh/),
+    which no translation reaches (TranslatorSourcesTests checks that), with the runtime headers and the build inputs. The translation cache (Compilation/TranslationCache) and the loader's program cache are
+    keyed by it instead of the assembly's bytes, so a change to the backend, the cache readers or the builder no longer
+    translates every program again.
   -->
-  <Target Name="HashTranslatorSources" BeforeTargets="GetAssemblyAttributes">
+  <Target Name="HashTranslatorSources" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="BuildInputs">
     <ItemGroup>
-      <_TranslatorSource Include="@(Compile);@(EmbeddedResource)" Exclude="Dxil\**;Cache\**" />
+      <_TranslatorSource Include="@(Compile);@(EmbeddedResource)" Exclude="Dxil\**;Cache\**;Bvh\**" />
     </ItemGroup>
     <GetFileHash Files="@(_TranslatorSource)" Algorithm="SHA256">
       <Output TaskParameter="Items" ItemName="_TranslatorSourceHash" />
     </GetFileHash>
     <ItemGroup>
       <_TranslatorInput Include="@(_TranslatorSourceHash->'%(RecursiveDir)%(Filename)%(Extension)=%(FileHash)')" />
-      <_TranslatorInput Include="constants=$(DefineConstants.Replace(';', ','))" />
-      <_TranslatorInput Include="sdk=$(NETCoreSdkVersion)" />
+      <_TranslatorInput Include="@(_BuildInput)" />
     </ItemGroup>
     <Hash ItemsToHash="@(_TranslatorInput)">
       <Output TaskParameter="HashResult" PropertyName="_TranslatorSources" />
