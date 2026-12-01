@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Runtime.InteropServices;
+using FiveStar.Formats.Models;
 using FiveStar.Loader.Shims.D3D12X.Resources;
 using FiveStar.Shaders.Bvh;
 
@@ -40,27 +41,111 @@ internal static unsafe class TriangleGeometry
     private const ulong WideIndex = 4;
     private const ulong NarrowIndex = 2;
 
+    /// <summary>DXGI_FORMAT_R16_TYPELESS as an index format: the index buffer is a meshlet buffer (<see cref="Meshlets"/>).</summary>
+    private const uint MeshletBuffer = 53;
+
+    /// <summary>A meshlet buffer larger than this is not believed (64 MiB; one holds at most 65,535 meshlets).</summary>
+    private const long LargestMeshletBuffer = 64L << 20;
+
+    /// <summary>
+    /// The title sets bit 15 of some meshlet geometries' strides (0x8008, 0x800C); the DLL's CPU rehydration uses the
+    /// stride as it stands, so such a geometry is not handed to it.
+    /// </summary>
+    private const ulong FlaggedStride = 0x8000;
+
     /// <summary><see cref="State"/> of a geometry whose vertex stream is all zero, and of one that holds data.</summary>
     public const string Blank = "vertex stream blank";
     public const string Holds = "vertex stream holds data";
 
-    /// <summary>Copies <paramref name="geometry"/> to <paramref name="copy"/> with CPU addresses; false when a range is unreadable.</summary>
-    public static bool TryTranslate(byte* geometry, byte* copy, GameMemorySource memory)
+    /// <summary>
+    /// Copies <paramref name="geometry"/> to <paramref name="copy"/> with CPU addresses, ready for the DLL's CPU
+    /// rehydration; null when done, else why not (a range unreadable, a stride or meshlet buffer it cannot take). An
+    /// index list made for a meshlet geometry is added to <paramref name="owned"/>; the caller frees it after the call.
+    /// </summary>
+    public static string? Translate(byte* geometry, byte* copy, GameMemorySource memory, List<nint> owned)
     {
         new ReadOnlySpan<byte>(geometry, Size).CopyTo(new Span<byte>(copy, Size));
 
         if (*(uint*)(geometry + TypeOffset) != Triangles)
         {
-            return false;
+            return "not a triangle geometry";
         }
 
         ulong stride = *(ulong*)(geometry + VertexStrideOffset);
+
+        if (stride >= FlaggedStride)
+        {
+            return "vertex stride with bit 15 set";
+        }
+
         ulong vertices = stride * *(uint*)(geometry + VertexCountOffset);
         ulong indices = IndexSize(*(uint*)(geometry + IndexFormatOffset)) * *(uint*)(geometry + IndexCountOffset);
 
-        return Translate(copy + VertexStartOffset, vertices, memory)
+        if (*(uint*)(geometry + IndexFormatOffset) == MeshletBuffer)
+        {
+            return TranslateMeshlets(copy, stride, memory, owned);
+        }
+
+        bool mapped = Translate(copy + VertexStartOffset, vertices, memory)
             && Translate(copy + IndexBufferOffset, indices, memory)
             && Translate(copy + TransformOffset, TransformSize, memory);
+
+        if (!mapped)
+        {
+            return "geometry buffers not mapped";
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The same for a geometry whose index buffer is a meshlet buffer (<see cref="Meshlets"/>). The DLL's CPU
+    /// rehydration reads indices of R32_UINT and R16_UINT only and takes any other format as no indices (vertices 3p,
+    /// 3p + 1, 3p + 2 for primitive p): on a meshlet geometry it read vertices that are not the triangle's, past the
+    /// stream's end into a page not mapped, and ended the process (issue #64, xboxbvhbuilder.dll RVA 0x16485). The
+    /// meshlet buffer (its size from its header) is expanded into an R32_UINT list of ours, which the copy names, and
+    /// the vertex stream is checked up to the highest vertex that list names.
+    /// </summary>
+    private static string? TranslateMeshlets(byte* copy, ulong stride, GameMemorySource memory, List<nint> owned)
+    {
+        ulong address = *(ulong*)(copy + IndexBufferOffset);
+        byte* header = memory.Find(address, Meshlets.HeaderBytes);
+        long size = header == null ? 0 : Meshlets.Size(new ReadOnlySpan<byte>(header, Meshlets.HeaderBytes));
+        byte* buffer = size > 0 && size <= LargestMeshletBuffer ? memory.Find(address, (ulong)size) : null;
+
+        if (buffer == null)
+        {
+            return "meshlet buffer unreadable";
+        }
+
+        int[] list;
+
+        try
+        {
+            list = Meshlets.Triangles(new ReadOnlySpan<byte>(buffer, (int)size), int.MaxValue);
+        }
+        catch (ModelFormatException)
+        {
+            return "meshlet buffer malformed";
+        }
+
+        ulong reach = list.Length == 0 ? 0 : (ulong)list.Max() + 1;
+
+        if (!Translate(copy + VertexStartOffset, stride * reach, memory) || !Translate(copy + TransformOffset, TransformSize, memory))
+        {
+            return "geometry buffers not mapped";
+        }
+
+        nint expanded = (nint)NativeMemory.Alloc((nuint)Math.Max(list.Length, 1), sizeof(uint));
+        owned.Add(expanded);
+        list.AsSpan().CopyTo(new Span<int>((void*)expanded, list.Length));
+
+        *(uint*)(copy + IndexFormatOffset) = IndexR32;
+        *(uint*)(copy + IndexCountOffset) = (uint)list.Length;
+        *(uint*)(copy + VertexCountOffset) = (uint)reach;
+        *(ulong*)(copy + IndexBufferOffset) = (ulong)expanded;
+
+        return null;
     }
 
     /// <summary>

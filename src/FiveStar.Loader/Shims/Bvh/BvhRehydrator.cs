@@ -39,6 +39,7 @@ internal sealed unsafe class BvhRehydrator
     private readonly OnceLog _once;
     private readonly BvhCounters _counters;
     private readonly object _gate = new();
+    private readonly List<nint> _owned = [];
     private byte* _desc;
     private byte* _geometries;
     private uint _geometryCapacity;
@@ -98,15 +99,23 @@ internal sealed unsafe class BvhRehydrator
             return Skip("source or destination not mapped", HResult.Ok);
         }
 
-        byte* geometries = TranslateGeometries(desc);
+        string? refused = TranslateGeometries(desc);
+        int result = HResult.Ok;
 
-        if (geometries == null)
+        try
         {
-            return Skip("geometry buffers not mapped", HResult.Ok);
-        }
+            if (refused != null)
+            {
+                return Skip(refused, HResult.Ok);
+            }
 
-        PrepareDesc(desc, dest, source, geometries);
-        int result = _module.Rehydrate(_desc);
+            PrepareDesc(desc, dest, source, _geometries);
+            result = _module.Rehydrate(_desc);
+        }
+        finally
+        {
+            FreeOwned();
+        }
 
         if (HResult.Failed(result))
         {
@@ -133,8 +142,11 @@ internal sealed unsafe class BvhRehydrator
         *(ulong*)(_desc + SourceOffset) = (ulong)source;
     }
 
-    /// <summary>The desc's geometry array with CPU addresses, as one contiguous array; null when a buffer is unreadable.</summary>
-    private byte* TranslateGeometries(byte* desc)
+    /// <summary>
+    /// Fills <see cref="_geometries"/> with the desc's geometry array with CPU addresses, as one contiguous array (reserved
+    /// before the first copy, so nothing moves while the DLL holds it); null when done, else why not.
+    /// </summary>
+    private string? TranslateGeometries(byte* desc)
     {
         uint count = *(uint*)(desc + CountOffset);
         bool pointers = *(uint*)(desc + LayoutOffset) == ArrayOfPointers;
@@ -145,14 +157,26 @@ internal sealed unsafe class BvhRehydrator
         {
             byte* geometry = pointers ? ((byte**)array)[i] : array + ((nint)i * TriangleGeometry.Size);
             byte* copy = _geometries + ((nint)i * TriangleGeometry.Size);
+            string? refused = TriangleGeometry.Translate(geometry, copy, _memory, _owned);
 
-            if (!TriangleGeometry.TryTranslate(geometry, copy, _memory))
+            if (refused != null)
             {
-                return null;
+                return refused;
             }
         }
 
-        return _geometries;
+        return null;
+    }
+
+    /// <summary>Frees the index lists made for meshlet geometries once the DLL is done with them.</summary>
+    private void FreeOwned()
+    {
+        foreach (nint block in _owned)
+        {
+            NativeMemory.Free((void*)block);
+        }
+
+        _owned.Clear();
     }
 
     private void Reserve(uint count)

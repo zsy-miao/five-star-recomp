@@ -24,7 +24,9 @@ public static class Meshlets
     // Bits 16-30 are flags: vehicles set 29 and 30.
     private const uint CountMask = 0xFFFF;
 
-    private const int HeaderBytes = 12;
+    /// <summary>Bytes of the header: the flagged meshlet count, the triangle count and the remap table's length.</summary>
+    public const int HeaderBytes = 12;
+
     private const int DescriptorBytes = 16;
     private const int TriangleCountOffset = 4;
     private const int RemapCountOffset = 8;
@@ -40,6 +42,23 @@ public static class Meshlets
     public static int Count(ReadOnlySpan<byte> data)
     {
         return (int)(BinaryPrimitives.ReadUInt32LittleEndian(data) & CountMask);
+    }
+
+    /// <summary>
+    /// The bytes a meshlet buffer spans, from its header alone (the descriptors, the triangles and the remap table
+    /// follow it); 0 when the header lacks the meshlet flag.
+    /// </summary>
+    public static long Size(ReadOnlySpan<byte> header)
+    {
+        if ((BinaryPrimitives.ReadUInt32LittleEndian(header) & Flag) == 0)
+        {
+            return 0;
+        }
+
+        long triangles = BinaryPrimitives.ReadUInt32LittleEndian(header[TriangleCountOffset..]);
+        long remapCount = BinaryPrimitives.ReadUInt32LittleEndian(header[RemapCountOffset..]);
+
+        return HeaderBytes + ((long)Count(header) * DescriptorBytes) + (triangles * sizeof(uint)) + (remapCount * sizeof(ushort));
     }
 
     /// <summary>A triangle list over the vertex buffer; throws when an index leaves its meshlet or the buffer.</summary>
