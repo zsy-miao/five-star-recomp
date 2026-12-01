@@ -27,7 +27,7 @@ Share of each archive that is recovered from zlib streams (sampled):
 
 ## PSO metadata
 
-Most recovered blobs are RAGE PSO files (magic `PSIN`), the binary form of the engine's metadata, or paged
+Most recovered blobs are PSO files (magic `PSIN`), the binary form of the engine's metadata, or paged
 resources (`PRD0`) that embed the same schema. Each file carries its own structure and enum definitions, so every
 field's offset and type is known without outside information. Names are joaat hashes; the string tables are encrypted.
 

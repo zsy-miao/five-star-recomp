@@ -6,7 +6,7 @@ Goal: the 3D world on screen and looking right, then 30 fps, then 60. Current re
 
 | Step | State | Next |
 |---|---|---|
-| Boot to the world | done; startup freeze fixed | longer boots past the prologue card |
+| Boot to the world | done; startup freeze fixed | longer boots past the opening card |
 | Device loss | gone in a 14-minute boot on NVIDIA | new areas add shaders to the driver's table; the RTX 5090 report (#64) |
 | Surface colour | right for most surfaces; characters draw again | clothing, vehicles, hair |
 | Lighting | sun, cascade shadows, sky and a stand-in ambient term | ray-traced shadows and ambient |

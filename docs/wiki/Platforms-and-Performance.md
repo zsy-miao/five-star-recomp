@@ -2,7 +2,7 @@
 
 ## Why C# is fast enough
 
-The console's CPU is x86-64, so GTA VI's own code runs as native machine code at full speed. C# only hosts it: the
+The console's CPU is x86-64, so the game's own code runs as native machine code at full speed. C# only hosts it: the
 loader, the console runtime and the graphics translation layer. What has to stay fast are the calls from the game
 into that layer, thousands per frame.
 
