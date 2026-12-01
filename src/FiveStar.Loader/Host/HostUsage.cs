@@ -377,6 +377,8 @@ internal static class HostUsage
                                  way every WinHTTP, Winsock and libHttpClient connection fails inside the process
           --network-level <l>    connectivity level reported instead: 0..4 or Unknown, None, LocalAccess,
                                  InternetAccess, ConstrainedInternetAccess
+          --console-mode <c>     series-s | series-x: the console the game reads from the registry's OEM
+                                 ConsoleMode (a Series S has smaller textures, half-resolution targets and pools)
           --patches <path>       code patch file, or folder of *.fspatch files (repeatable, applied in order)
           --mods <dir>           mod folder laid over the package root (repeatable, first has priority)
           --manual <a.dll,b.dll> map these modules with this loader instead of LoadLibrary (repeatable)
