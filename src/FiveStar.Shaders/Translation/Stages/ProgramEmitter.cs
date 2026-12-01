@@ -430,6 +430,10 @@ internal sealed partial class ProgramEmitter
     /// program): a pixel wave the desktop fills partly leaves lanes unlaunched, which the console runs with what the
     /// program gives a lane without a pixel. A compute group whose size is no multiple of 32 (avgLuminanceCompute's
     /// one-thread LuminanceFromHDRBinkCS) takes them too; other groups fill their waves and keep <c>vw_read</c> as it is.
+    /// A pixel program's reads whose lane follows from the reader's (DPP, permlane, swizzle: the steps of a compiled wave
+    /// reduction) take <c>vw_read_live_fold</c>: an unlaunched lane that carries a partial result on the console is read
+    /// from a running lane of its block. A lane read into an SGPR (v_readlane) and a permute through LDS addresses keep
+    /// the reader's own value.
     /// </summary>
     private void ReadLiveLanes(List<string> lines)
     {
@@ -450,7 +454,7 @@ internal sealed partial class ProgramEmitter
                 continue;
             }
 
-            lines[i] = lines[i].Replace("vw_read_fill(", "vw_read_fill_live(", StringComparison.Ordinal).Replace("vw_read(", "vw_read_live(", StringComparison.Ordinal);
+            lines[i] = string.Join('\n', lines[i].Split('\n').Select(LiveRead));
             reads = true;
         }
 
@@ -458,6 +462,19 @@ internal sealed partial class ProgramEmitter
         {
             lines[0] += "\n" + RuntimeIncludes.Read(LiveLanesHeader).TrimEnd('\n');
         }
+    }
+
+    /// <summary>One line with its lane reads as reads of running lanes (<see cref="ReadLiveLanes"/>).</summary>
+    private string LiveRead(string line)
+    {
+        var (read, fill) = ("vw_read_live(", "vw_read_fill_live(");
+
+        if (_state.Stage == ShaderStage.Pixel && !FixedLaneReadPattern().IsMatch(line))
+        {
+            (read, fill) = ("vw_read_live_fold(", "vw_read_fill_live_fold(");
+        }
+
+        return line.Replace("vw_read_fill(", fill, StringComparison.Ordinal).Replace("vw_read(", read, StringComparison.Ordinal);
     }
 
     private string Finish(string text)
@@ -624,6 +641,10 @@ internal sealed partial class ProgramEmitter
 
     [GeneratedRegex(@"\bf32tof16\(")]
     private static partial Regex F32ToF16Pattern();
+
+    // A read of a lane that does not follow from the reader's: v_readlane into an SGPR, ds_bpermute and ds_permute.
+    [GeneratedRegex(@"^\s*s\w+ = vw_read(?:_fill)?\(|\bvw_read(?:_fill)?\(active \? |\bfor \(uint _i = 0;")]
+    private static partial Regex FixedLaneReadPattern();
 
     /// <summary>
     /// A compute program that talks across groups (memory atomics, glc loads, cache invalidations) declares its writable

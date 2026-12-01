@@ -68,6 +68,16 @@ keeps the floor. When the floor stays above 4, the second header line names why 
 (readlane 32) to 16; floor 8 needs the exact lanes of DPP and permlane patterns, which the analysis approximates by
 their aligned group.
 
+**Part-full pixel waves** (`rdna_live_lanes.hlsli`, written into the pixel programs that read across lanes). A pixel
+wave the desktop fills with fewer quads than it has lanes leaves the rest unlaunched; the console runs those lanes in
+whole-wave mode with the identity of the reduction. A read of an unlaunched lane into an SGPR (`v_readlane`) takes the
+reader's own value (`vw_read_live`). A read whose lane follows from the reader's (DPP, permlane, swizzle: a step of a
+compiled reduction, which folds aligned blocks of lanes) takes a running lane of the block that step folds in
+(`vw_read_live_fold`), since on the console an unlaunched lane carries its block's partial result: with three quads in
+lanes 0-11 the quad in lanes 8-11 reaches lane 0 only through lanes 12-15. An RTX 4090 packs a draw's quads from lane
+0, so 3 or 7 quads in a 32-lane wave lost one quad from the tiled-lighting minimum and maximum (the light range of
+`TL_PS_*`) before this; `whole_wave_networks` shows it with `FIVESTAR_TEST_ADAPTER=hardware` (WARP's waves are one quad).
+
 **Mesh windows** (`Translation/Waves/WindowAnalysis`). The other lanes of a mesh console wave are live threads in
 other hardware waves, so a narrower hardware wave (a window) sees only its part of every mask. The analysis runs over
 the translated blocks and tracks, per variable, which bits are the console's; the floor is the whole wave unless every

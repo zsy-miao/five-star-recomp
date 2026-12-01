@@ -28,6 +28,31 @@ public sealed record PixelCase(string Name, string Program, int Outputs, Func<Pi
     public bool HalfCoverage { get; init; }
 
     /// <summary>
+    /// Drawn with the corner triangle (x + y &lt;= 2): three quads, which a GPU with 32-lane waves shades as one
+    /// part-full wave (lanes without a pixel are not launched).
+    /// </summary>
+    public bool CornerCoverage { get; init; }
+
+    /// <summary>The largest x + y of a covered pixel; null for the fullscreen triangle.</summary>
+    public int? CoveredSum
+    {
+        get
+        {
+            if (CornerCoverage)
+            {
+                return 2;
+            }
+
+            if (HalfCoverage)
+            {
+                return 6;
+            }
+
+            return null;
+        }
+    }
+
+    /// <summary>
     /// DB_SHADER_CONTROL of the program (a pixel block with the default input layout: persp_center, pos_x..pos_w); the
     /// draw then has a depth buffer (<see cref="Warp.Framebuffer.Depth"/>). Null: no pixel block, no depth.
     /// </summary>
