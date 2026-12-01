@@ -44,6 +44,7 @@ internal static class HostComposition
         Shims.D3D12X.DebugLayer.DispatchCaptures.TranslatedFolder = options.TranslatedDirectory;
 
         Shims.D3D12X.Resources.GpuTextureRegistry.RetireUnreferenced = !options.KeepUnmappedTextures;
+        Shims.D3D12X.Resources.DeferredTextureViews.Enabled = options.DeferredViews;
     }
 
     /// <summary>

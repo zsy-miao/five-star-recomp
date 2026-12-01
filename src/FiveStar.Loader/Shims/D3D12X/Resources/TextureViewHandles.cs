@@ -23,6 +23,9 @@ internal sealed unsafe class TextureViewHandles
     private readonly ConcurrentDictionary<GpuTexture, ConcurrentDictionary<nint, byte>> _byTexture = new();
     private volatile bool _any;
 
+    /// <summary>The handles that hold a null view until the memory of the game's view is mapped; they follow the same writes and copies.</summary>
+    public DeferredTextureViews Deferred { get; } = new();
+
     /// <summary>An SRV of <paramref name="texture"/> of SRV dimension <paramref name="dimension"/> was written at <paramref name="handle"/>, without a desc kept.</summary>
     public void Written(nint handle, GpuTexture texture, int dimension)
     {
@@ -71,6 +74,8 @@ internal sealed unsafe class TextureViewHandles
     [HotPath]
     public void Forget(nint handle)
     {
+        Deferred.Forget(handle);
+
         // A lookup reads without a lock; TryRemove takes its bucket's lock even for a handle it does not hold.
         if (!_any || !_byHandle.ContainsKey(handle) || !_byHandle.TryRemove(handle, out var held))
         {
@@ -87,7 +92,7 @@ internal sealed unsafe class TextureViewHandles
     [HotPath]
     public void Copied(nint destination, nint source, uint count, uint increment)
     {
-        if (!_any)
+        if (!_any && Deferred.Count == 0)
         {
             return;
         }
@@ -104,6 +109,7 @@ internal sealed unsafe class TextureViewHandles
             else
             {
                 Forget(to);
+                Deferred.Copied(to, from);
             }
         }
     }

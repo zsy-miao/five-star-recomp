@@ -279,7 +279,7 @@ One line per option; the page in the last column has the mechanism. `fivestar-lo
 | `--no-class-depth-bounds` | on | the tiled lighting keeps its depth EQUAL class test | [GPU resources](gpu-resources.md#depth-twins) |
 | `--typeless-targets` | off | GPU-written 8-bit UNORM textures made typeless | [GPU resources](gpu-resources.md) |
 | `--no-texture-convert-once`, `--no-gpu-detile`, `--texture-refresh-wait` | on, on, off | how textures over game memory are refreshed | [GPU resources](gpu-resources.md#options) |
-| `--keep-unmapped-textures`, `--kept-aliases <n>`, `--unmapped-view-budget <MiB>` | off, 1, 1024 | lifetime of textures over unmapped or reused memory | [GPU resources](gpu-resources.md) |
+| `--keep-unmapped-textures`, `--kept-aliases <n>`, `--unmapped-view-budget <MiB>`, `--no-deferred-views` | off, 1, 1024, on | lifetime of textures over unmapped or reused memory; views past the budget written once their memory is mapped | [GPU resources](gpu-resources.md) |
 | `--no-map-readback` | on | a Map of a small GPU-written target leaves the game's memory as it is | [GPU resources](gpu-resources.md) |
 | `--trace-shadows` | off | logs each R9G9B9E5 shadow's first copies | [GPU resources](gpu-resources.md#options) |
 | `--mirror-table-records full\|<n>`, `--no-mirror-table-reach`, `--no-mirror-at-submission`, `--mirror-whole-heap` | 64, reach on, on, off | how descriptor-table records are mirrored | [binding](d3d12x-binding.md#options) |

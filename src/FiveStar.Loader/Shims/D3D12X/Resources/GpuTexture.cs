@@ -47,6 +47,9 @@ internal sealed class GpuTexture
     /// <summary>Bytes the texture spans in console memory.</summary>
     public ulong Size => Layout.Size;
 
+    /// <summary>Its place among the textures <see cref="GpuTextures"/> registered, counted from 1; 0 for one registered otherwise.</summary>
+    public long Order { get; set; }
+
     /// <summary>Whether the CPU maps the texture's memory, so it is checked for new bytes every frame (<see cref="GpuTextures.Watch"/>).</summary>
     public bool Watched { get; set; }
 

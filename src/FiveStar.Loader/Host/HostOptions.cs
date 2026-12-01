@@ -404,6 +404,9 @@ internal sealed record HostOptions
     /// <summary>Keep textures over unmapped memory no view record names (<c>--keep-unmapped-textures</c>); off: they are retired.</summary>
     public bool KeepUnmappedTextures { get; set; }
 
+    /// <summary>A view past <c>--unmapped-view-budget</c> is written once a page under it is mapped; <c>--no-deferred-views</c>: it stays null.</summary>
+    public bool DeferredViews { get; set; } = true;
+
     /// <summary>Check the game's transient-memory pool for corrupted nodes (<c>--watch-transient</c>).</summary>
     public bool WatchTransient { get; set; }
 

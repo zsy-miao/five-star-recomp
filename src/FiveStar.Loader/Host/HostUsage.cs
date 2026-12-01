@@ -94,7 +94,9 @@ internal static class HostUsage
                                  the refresh worker does it off the submitting threads, up to a frame later)
           --kept-aliases <n>     textures retired over exactly one reused range kept alive for older descriptors (default 1)
           --unmapped-view-budget <MiB>  textures slot-70 views make over reserved memory no page of which is mapped yet,
-                                 at most this much (default 1024); past it such views are null descriptors
+                                 at most this much (default 1024); past it such a view is a null descriptor until
+                                 a page under it is mapped
+          --no-deferred-views    such a view stays a null descriptor when its pages are mapped (a comparison)
           --max-driver-compiles <n>  driver pipeline compiles of 256 KB of DXIL or more at once (default one per 5 GB of RAM, 2 to 12)
           --compile-ceiling <GB> no such compile starts while private bytes and the running ones' expected arenas
                                  would pass this (default none: free RAM less the game's growth decides); one
@@ -203,7 +205,8 @@ internal static class HostUsage
                                  those holding NaN or Inf
           --d3d12-nan-scan-dwords <offset>:<n>  also show n floats of every scanned buffer and CBV from that byte offset
           --trace-exposure <n>   every n presents log the values the game reads from the exposure targets it maps
-          --trace-views <t>      log what each table record of draws whose pipeline contains t resolves to (CPU only)
+          --trace-views <t>      log what each table record of draws whose pipeline contains t resolves to (CPU only),
+                                 and each view deferred for its unmapped memory with the draws that read it meanwhile
           --capture-dispatch <t>[@n|@pN[:n]],...  capture the n-th dispatch (1st by default; @pN: counted from present N)
                                  of a compute pipeline whose name contains t, with what it reads and writes,
                                  for fivestar shader replay

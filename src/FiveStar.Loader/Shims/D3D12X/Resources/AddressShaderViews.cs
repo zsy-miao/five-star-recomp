@@ -33,6 +33,7 @@ internal sealed unsafe class AddressShaderViews
         _buffers = buffers;
         _warnings = warnings;
         _log = log;
+        textures.Deferrals.Writer = Replay;
     }
 
     /// <summary>Writes the view into <paramref name="handle"/>, a desktop CPU descriptor handle; returns its texture, null for a null view.</summary>
@@ -56,25 +57,17 @@ internal sealed unsafe class AddressShaderViews
 
         var desktop = *view;
         var before = DebugLayer.ViewCensus.Enabled ? _textures.Registry.Find(view->Address) : null;
-        var texture = Resolve(device, resource, &desktop);
+        long order = _textures.Registered;
+        var texture = Resolve(device, resource, &desktop, null, out ulong deferred);
         Census(resource, view, before, texture, views);
-        int viewFormat = DepthFormats.ShaderView(view->Format);
-        nint target = 0;
 
-        if (texture is not null)
+        if (deferred != 0)
         {
-            desktop.Format = ViewFormats.ForView(texture.DesktopFormat, viewFormat);
-            desktop.ComponentMapping = TargetFormats.ComponentMapping(viewFormat, desktop.ComponentMapping);
-            target = texture.Desktop;
-
-            // The screen-probe light stand-in fills this R32_UINT texture's UAVs as shared-exponent light (RtStandIns).
-            if (Binding.RtStandIns.Enabled && Binding.ImageViewClasses.SharedExponentRead(viewFormat, desktop.Format))
-            {
-                Binding.UavViews.NoteSharedExponent(target);
-            }
-
-            target = Aliased(device, texture, viewFormat, ref desktop);
+            reason = GpuResourceEvent.ViewDeferred;
         }
+
+        int viewFormat = DepthFormats.ShaderView(view->Format);
+        nint target = Target(device, texture, viewFormat, &desktop);
 
         if (target == 0 || desktop.Format == ViewFormats.Unknown)
         {
@@ -85,13 +78,85 @@ internal sealed unsafe class AddressShaderViews
             texture = null;
         }
 
-        // A stencil-plane view reads plane 1 and a depth-plane view plane 0, whatever the desc names.
-        DepthViewDescriptions.SetPlane((int*)&desktop);
-        var create = (delegate* unmanaged<nint, nint, AddressViewDescription*, nint, void>)ComObject.Slot(device, DesktopShaderResourceViewSlot);
-        create(device, target, &desktop, handle);
-        Noted(handle, texture, target, &desktop);
+        Write(device, target, &desktop, handle, texture);
+
+        // Null only until a page of its memory is mapped: remembered at its descriptor.
+        if (deferred != 0)
+        {
+            _textures.Deferrals.Defer(handle, resource, view, deferred, order);
+        }
 
         return texture;
+    }
+
+    /// <summary>
+    /// The descriptor at <paramref name="handle"/> of the view <paramref name="deferred"/>, which the game made before
+    /// any page of its memory was mapped and past the budget of textures over such memory, written as the game's call
+    /// would write it now that memory under it is mapped (the console's descriptor reads that memory). Only over a
+    /// texture read from memory: its record was written for one. A texture made since at its address that is no texture
+    /// of its levels means the game gave the memory to something else, and the view stays null.
+    /// </summary>
+    public DeferredViewOutcome Replay(nint device, nint handle, DeferredTextureView deferred)
+    {
+        var resource = deferred.Resource;
+        var desktop = deferred.View;
+        var texture = Resolve(device, &resource, &desktop, deferred, out ulong waiting);
+
+        if (texture is null && waiting != 0)
+        {
+            return DeferredViewOutcome.Waiting;
+        }
+
+        if (texture is null || texture.GpuWritten)
+        {
+            return DeferredViewOutcome.Dropped;
+        }
+
+        int viewFormat = DepthFormats.ShaderView(deferred.View.Format);
+        nint target = Target(device, texture, viewFormat, &desktop);
+
+        // No view of it can be written, or the game wrote the descriptor anew while its texture was made.
+        if (target == 0 || desktop.Format == ViewFormats.Unknown || !_textures.Views.Deferred.Remove(handle, deferred))
+        {
+            return DeferredViewOutcome.Dropped;
+        }
+
+        Write(device, target, &desktop, handle, texture);
+
+        return DeferredViewOutcome.Written;
+    }
+
+    /// <summary>
+    /// The desktop resource a view in <paramref name="viewFormat"/> of <paramref name="texture"/> reads, with
+    /// <paramref name="desktop"/>'s format and component mapping set for it; 0 without a texture.
+    /// </summary>
+    private nint Target(nint device, GpuTexture? texture, int viewFormat, AddressViewDescription* desktop)
+    {
+        if (texture is null)
+        {
+            return 0;
+        }
+
+        desktop->Format = ViewFormats.ForView(texture.DesktopFormat, viewFormat);
+        desktop->ComponentMapping = TargetFormats.ComponentMapping(viewFormat, desktop->ComponentMapping);
+
+        // The screen-probe light stand-in fills this R32_UINT texture's UAVs as shared-exponent light (RtStandIns).
+        if (Binding.RtStandIns.Enabled && Binding.ImageViewClasses.SharedExponentRead(viewFormat, desktop->Format))
+        {
+            Binding.UavViews.NoteSharedExponent(texture.Desktop);
+        }
+
+        return Aliased(device, texture, viewFormat, ref *desktop);
+    }
+
+    /// <summary>Writes the SRV <paramref name="desktop"/> of <paramref name="target"/> (0: a null view) at <paramref name="handle"/> and notes it.</summary>
+    private void Write(nint device, nint target, AddressViewDescription* desktop, nint handle, GpuTexture? texture)
+    {
+        // A stencil-plane view reads plane 1 and a depth-plane view plane 0, whatever the desc names.
+        DepthViewDescriptions.SetPlane((int*)desktop);
+        var create = (delegate* unmanaged<nint, nint, AddressViewDescription*, nint, void>)ComObject.Slot(device, DesktopShaderResourceViewSlot);
+        create(device, target, desktop, handle);
+        Noted(handle, texture, target, desktop);
     }
 
     /// <summary>--trace-views: the view counted by its levels and what it read (<see cref="DebugLayer.ViewCensus"/>).</summary>
@@ -266,6 +331,7 @@ internal sealed unsafe class AddressShaderViews
             GpuResourceEvent.ViewNullBufferRange => "off its buffer's element size, past its end or a raw view off 16 bytes",
             GpuResourceEvent.ViewNullInsideWritten => "inside a GPU-written texture whose extent it does not match",
             GpuResourceEvent.ViewNullDepth => "a typed depth texture takes no SRV",
+            GpuResourceEvent.ViewDeferred => "no page of its memory is mapped yet and the textures over such memory are at their budget; remembered at its descriptor until a page is",
             _ => "no texture there, and none could be made from its memory",
         };
     }
@@ -326,9 +392,15 @@ internal sealed unsafe class AddressShaderViews
         return _textures.Registry.FindReplaced(address, *resource);
     }
 
-    private GpuTexture? Resolve(nint device, ResourceDescription* resource, AddressViewDescription* view)
+    /// <summary>
+    /// The texture the view reads, made when none is registered for it; null for none. <paramref name="replay"/> is the
+    /// deferred view written late (null for the game's call); <paramref name="deferred"/> the bytes of a texture refused
+    /// only because no page under it is mapped (<see cref="GpuTextures.CreateForView(nint, ulong, ResourceDescription*, int, bool, out ulong)"/>).
+    /// </summary>
+    private GpuTexture? Resolve(nint device, ResourceDescription* resource, AddressViewDescription* view, DeferredTextureView? replay, out ulong deferred)
     {
         ulong address = view->Address;
+        deferred = 0;
 
         if (resource == null || address == 0)
         {
@@ -367,15 +439,23 @@ internal sealed unsafe class AddressShaderViews
             return null;
         }
 
-        return Made(device, texture, resource, view);
+        // Written late: a texture made since at its address that is no texture of its levels took the memory.
+        if (replay is not null && texture is not null && texture.Address == address && texture.Order > replay.Order && !DeferredViewWrites.Related(replay, texture))
+        {
+            return null;
+        }
+
+        return Made(device, texture, resource, view, replay is not null, out deferred);
     }
 
     /// <summary>
     /// The read-only texture of the levels the view reads (<see cref="ResidentLevels"/>, which renumbers
-    /// <paramref name="view"/>'s): <paramref name="registered"/> when it is that one, else one made from the memory.
+    /// <paramref name="view"/>'s): <paramref name="registered"/> when it is that one, else one made from the memory
+    /// (<paramref name="deferred"/>: the bytes of one refused for now), filled by the refresh worker when <paramref name="later"/>.
     /// </summary>
-    private GpuTexture? Made(nint device, GpuTexture? registered, ResourceDescription* resource, AddressViewDescription* view)
+    private GpuTexture? Made(nint device, GpuTexture? registered, ResourceDescription* resource, AddressViewDescription* view, bool later, out ulong deferred)
     {
+        deferred = 0;
         var levels = *resource;
 
         // Another view of the same texture made one that holds this view's levels: both read it.
@@ -403,7 +483,7 @@ internal sealed unsafe class AddressShaderViews
             return registered;
         }
 
-        var texture = _textures.CreateForView(device, view->Address, &levels, view->Format);
+        var texture = _textures.CreateForView(device, view->Address, &levels, view->Format, later, out deferred);
 
         if (texture is not null)
         {

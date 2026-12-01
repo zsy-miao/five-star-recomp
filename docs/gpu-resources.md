@@ -168,15 +168,48 @@ flowchart LR
   upload buffers.
 - **Views over memory never mapped** (`ViewCreatedUnmapped`) make textures only within `--unmapped-view-budget` (MiB,
   default 1024) of live such textures: a texture stops counting when a page under it is mapped or it is released.
-  Past the budget such a view is a null descriptor (`ViewUnmappedOverBudget`). They count as over unmapped memory in
-  the summary. Boots made 134k-227k of them; the placed heaps
+  They count as over unmapped memory in the summary. Boots made 134k-227k of them; the placed heaps
   grew to 12 GB against the game's 7 GB of physical pages. The texture counters line ends with their live bytes, the
-  bytes of the retired textures kept over their range, and the uploader's upload buffers (one past 32 MiB is not kept).
+  deferred views, the bytes of the retired textures kept over their range, and the uploader's upload buffers (one past
+  32 MiB is not kept).
+- **Deferred views** (`DeferredTextureViews`, `DeferredViewWrites`). Past the budget a view gets no texture
+  (`ViewUnmappedOverBudget`) and its descriptor is a null view, which reads the zeros unmapped memory reads on the
+  console. It is remembered at its descriptor with the game's descs (`ViewDeferred`); memory mapped or written under it
+  makes it due, and the next submission writes the descriptor as the game's call would then
+  (`AddressShaderViews.Replay`, `ViewDeferredWritten`): the texture is made, or the one another view made of the same
+  memory is taken. A texture made so holds zeros and has every page marked for the refresh worker, which fills it as it
+  fills a texture whose pages were just mapped (at most a frame later; filled on the spot, the views of a load that
+  wait at once would be uploaded one after another on the submitting thread). Before this such a view stayed null for
+  as long as the game kept the descriptor: 0 to 1,007 views of one load, by the timing of its view creation against its
+  page mapping.
+
+  | Event | What happens to the deferred view |
+  |---|---|
+  | The game writes the descriptor anew | forgotten |
+  | The descriptor is copied (CopyDescriptors) | the copy waits too, and is written with it |
+  | A texture is made at another address whose range reaches it | that texture leaves the memory from the view on (`ViewFitted`), as for a texture whose views are held |
+  | A texture of another shape is registered at its address | given up (`ViewDeferredDropped`): the memory went to something else |
+  | The memory is unmapped again before the submission | it keeps waiting |
+
+  The counters line shows `deferred views: N made, W descriptors waiting (M left null with a page mapped, ...), X
+  written once mapped, R written anew by the game first, D given up`; M is 0 unless `--no-deferred-views` (the views
+  stay null, for a comparison) is given.
+
+  Measured with the budget at 0 and `--no-deferred-views` (every view over unmapped memory a null view for good;
+  prologue save to the Move around prompt, one boot): 16,939 such views of 4x4 to 1024x1024 BC1, BC7, BC5, BC3, BC4
+  and BC6H textures (3.0 GB in all), written at 321 descriptors. The game wrote 16,843 of those descriptors anew in
+  the same present, before any page was mapped; 96 had memory mapped under them while they waited and stayed null for
+  0 to 8 presents more (one 43, one 381) until the game wrote them anew; 2 lost their address to another texture. The
+  trace saw no draw read one of them while null, and the prompt's picture and the stability gate were as with the
+  textures. So the views the budget refused were not a picture fault there; the deferred write covers the few that
+  outlive their mapping. `--trace-views` logs every step of every deferred view (`[deferred view] #n`: its address, bytes, descs and
+  present, the page mapped, the write) and the pipelines whose draws read one while it is null, through a table their
+  programs reach or, for the deferred-shading draws, through their material (`DeferredViewReads`).
 - **Textures in XMem reservations** are read page by page (`GameMemorySource.Gather`, `UploadGathered`): each 64 KiB
   page from its CPU range or, when the game mapped it at the GPU-only alias itself, from there; zeros for a page mapped
   nowhere (a mip not streamed in). The whole-range read refused every streamed texture with one unmapped page
   (`UploadUnreadable` 32,415 after 28,366 refreshes in one boot). A slot-70 view over such memory gets its texture even before a
-  page is mapped (`ViewCreatedUnmapped`) instead of a null descriptor that stayed null.
+  page is mapped (`ViewCreatedUnmapped`), or once one is (a deferred view), instead of a null descriptor that stayed null.
 - **CPU-mapped textures** (`GpuTextures.Watch`): a slot-133 texture the game maps (resource Map returns its memory)
   is written by the CPU whenever it likes; Bink decodes every video frame into its Y, Cr and Cb planes (1920x1080
   and 3840x2160 R8, mapped once). Such textures are checked once a frame, at the first ExecuteCommandLists after a

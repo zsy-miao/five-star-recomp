@@ -878,6 +878,118 @@ public sealed unsafe class D3D12XGpuResourceTests
         }
     }
 
+    /// <summary>
+    /// A view the budget refuses is a null view only until a page under it is mapped: the next submission writes its
+    /// descriptor, and a copy of it made meanwhile, over the texture made then. It used to stay null for as long as the
+    /// game kept it (0 to 1,007 views of one load, by its timing), where the console reads the memory.
+    /// </summary>
+    [Fact]
+    public void A_view_past_the_budget_is_written_once_a_page_under_it_is_mapped()
+    {
+        using var test = TestRuntime.Create();
+        var (cpu, gpu, frames) = Reserved(test, mapped: false);
+        var device = new XboxDevice(test);
+        var description = Description();
+        var textures = test.Runtime.D3D12X.Textures;
+        long budget = GpuTextures.UnmappedViewBudget;
+
+        try
+        {
+            GpuTextures.UnmappedViewBudget = 0;
+            using var probe = new TextureProbe(test.Runtime.D3D12X.Objects.DesktopDevice);
+            using var copy = new TextureProbe(test.Runtime.D3D12X.Objects.DesktopDevice);
+            nint handle = (nint)probe.Heap.GetCPUDescriptorHandleForHeapStart().Ptr;
+            nint copied = (nint)copy.Heap.GetCPUDescriptorHandleForHeapStart().Ptr;
+
+            CreateView(device, gpu, description, handle);
+            CopyView(device, copied, handle);
+
+            Assert.Equal(1, textures.Counters[GpuResourceEvent.ViewDeferred]);
+            Assert.Equal(2, textures.Views.Deferred.Count);
+            Assert.Null(textures.Registry.Find((ulong)gpu));
+            Assert.All(probe.Read(Size, Size, 0), texel => Assert.Equal(0u, texel));
+
+            byte[][] linear = [Pattern(Size, 17), Pattern(Size / 2, 18)];
+            WriteFrames(test, description, frames, linear);
+            var map = (delegate* unmanaged<nint, ulong, ulong*, nint>)test.Shim("xmem.dll", "XMemMapPhysicalPages");
+
+            fixed (ulong* pages = frames)
+            {
+                Assert.Equal(cpu, map(cpu, (ulong)frames.Length, pages));
+            }
+
+            RunEmptyList(test, device);
+
+            Assert.Equal(2, textures.Counters[GpuResourceEvent.ViewDeferredWritten]);
+            Assert.Equal(0, textures.Views.Deferred.Count);
+            Assert.Contains("0 left null with a page mapped", textures.MemorySummary, StringComparison.Ordinal);
+            Assert.Equal(linear[0], probe.Read(Size, Size, 0, textures.Uploader.OrderBefore).SelectMany(BitConverter.GetBytes).ToArray());
+            Assert.Equal(linear[0], copy.Read(Size, Size, 0, textures.Uploader.OrderBefore).SelectMany(BitConverter.GetBytes).ToArray());
+        }
+        finally
+        {
+            GpuTextures.UnmappedViewBudget = budget;
+        }
+    }
+
+    /// <summary>
+    /// A deferred view ends when the game writes its descriptor anew, or makes a texture of another shape at its address
+    /// (the memory went to something else): neither descriptor is written when the pages are mapped.
+    /// </summary>
+    [Fact]
+    public void A_deferred_view_the_game_replaced_is_not_written_later()
+    {
+        using var test = TestRuntime.Create();
+        var (cpu, gpu, frames) = Reserved(test, mapped: false);
+        var (mappedCpu, mappedGpu, _) = Reserved(test, mapped: true);
+
+        var device = new XboxDevice(test);
+        var description = Description();
+        var textures = test.Runtime.D3D12X.Textures;
+        long budget = GpuTextures.UnmappedViewBudget;
+
+        try
+        {
+            GpuTextures.UnmappedViewBudget = 0;
+            nint desktop = test.Runtime.D3D12X.Objects.DesktopDevice;
+            using var rewritten = new TextureProbe(desktop);
+            using var replaced = new TextureProbe(desktop);
+            using var other = new TextureProbe(desktop);
+            nint rewrittenHandle = (nint)rewritten.Heap.GetCPUDescriptorHandleForHeapStart().Ptr;
+
+            // Two descriptors wait for the range; the game writes a view of other memory over the first.
+            byte[][] linear = [Pattern(Size, 31), Pattern(Size / 2, 32)];
+            Tile(description, mappedCpu, linear);
+            CreateView(device, gpu, description, rewrittenHandle);
+            CreateView(device, gpu, description, (nint)replaced.Heap.GetCPUDescriptorHandleForHeapStart().Ptr);
+            CreateView(device, mappedGpu, description, rewrittenHandle);
+            Assert.Equal(1, textures.Views.Deferred.Count);
+
+            // It maps the range and makes a texture of another shape there: the second view's memory is that one's now.
+            var map = (delegate* unmanaged<nint, ulong, ulong*, nint>)test.Shim("xmem.dll", "XMemMapPhysicalPages");
+
+            fixed (ulong* pages = frames)
+            {
+                Assert.Equal(cpu, map(cpu, (ulong)frames.Length, pages));
+            }
+
+            var half = description;
+            half.Height = Size / 2;
+            CreateView(device, gpu, half, (nint)other.Heap.GetCPUDescriptorHandleForHeapStart().Ptr);
+            RunEmptyList(test, device);
+
+            Assert.Equal(1, textures.Counters[GpuResourceEvent.ViewDeferredDropped]);
+            Assert.Equal(0, textures.Counters[GpuResourceEvent.ViewDeferredWritten]);
+            Assert.Equal(0, textures.Views.Deferred.Count);
+            Assert.All(replaced.Read(Size, Size, 0, textures.Uploader.OrderBefore), texel => Assert.Equal(0u, texel));
+            Assert.Equal(linear[0], rewritten.Read(Size, Size, 0, textures.Uploader.OrderBefore).SelectMany(BitConverter.GetBytes).ToArray());
+        }
+        finally
+        {
+            GpuTextures.UnmappedViewBudget = budget;
+        }
+    }
+
     [Fact]
     public void A_console_sampler_desc_becomes_the_desktop_sampler_it_describes()
     {
@@ -1014,6 +1126,13 @@ public sealed unsafe class D3D12XGpuResourceTests
         words[TextureMipLevelsWord] = Mips;
         var create = (delegate* unmanaged<nint, ResourceDescription*, AddressViewDescription*, nint, void>)XboxDevice.Vtable(device.Device)[70];
         create(device.Device, &description, &view, handle);
+    }
+
+    /// <summary>The game copies the view descriptor at <paramref name="source"/> to <paramref name="destination"/> (device slot 24).</summary>
+    private static void CopyView(XboxDevice device, nint destination, nint source)
+    {
+        var copy = (delegate* unmanaged<nint, uint, nint, nint, int, void>)XboxDevice.Vtable(device.Device)[XboxDescriptorMethods.CopyDescriptorsSimpleSlot];
+        copy(device.Device, 1, destination, source, 0);
     }
 
     private static void Tile(ResourceDescription description, nint memory, byte[][] mips)

@@ -20,7 +20,8 @@ internal static unsafe class MaterialViewTrace
     private const uint MaterialRecord = 0xac0 / DescriptorWindow.ViewRecordBytes;
     private const uint OffsetSgpr = 14;
     private const uint ViewsSgpr = 15;
-    private const int Indices = 6;
+    /// <summary>The view indices a material holds.</summary>
+    public const int Indices = 6;
     private const int ShownSgprs = 16;
 
     private const int RecordsDword = 2;
@@ -33,12 +34,50 @@ internal static unsafe class MaterialViewTrace
     public static void Append(StringBuilder text, ShaderVisibleHeap views, uint* data)
     {
         text.Append(CultureInfo.InvariantCulture, $"\n      user SGPRs 8 to 23: {string.Join(' ', Enumerable.Range((int)TableSgpr, ShownSgprs).Select(sgpr => data[sgpr].ToString("x8", CultureInfo.InvariantCulture)))}");
+        uint* indices = stackalloc uint[Indices];
+
+        if (!TryIndices(views, data, indices, out ulong address))
+        {
+            return;
+        }
+
+        for (int i = 0; i < Indices; i++)
+        {
+            uint named = ((data[ViewsSgpr] - DescriptorWindow.ViewBase) / DescriptorWindow.ViewRecordBytes) + indices[i];
+            string what = named < views.Count ? $"{ViewTrace.Resolve(views, named)}{Texture(views.Source(named))}" : "outside the heap";
+            text.Append(CultureInfo.InvariantCulture, $"\n      material 0x{address:x} +0x{i * sizeof(uint):x}: index {indices[i]} (record {named}): {what}");
+        }
+    }
+
+    /// <summary>
+    /// The window records the views of a draw's material lie at, into <paramref name="slots"/> (room for
+    /// <see cref="Indices"/>); returns how many, 0 when the material cannot be read.
+    /// </summary>
+    public static int Slots(ShaderVisibleHeap views, uint* data, uint* slots)
+    {
+        if (!TryIndices(views, data, slots, out _))
+        {
+            return 0;
+        }
+
+        for (int i = 0; i < Indices; i++)
+        {
+            slots[i] += data[ViewsSgpr] / DescriptorWindow.ViewRecordBytes;
+        }
+
+        return Indices;
+    }
+
+    /// <summary>The view indices of the material a graphics list with user data <paramref name="data"/> draws with, read from game memory at <paramref name="address"/>.</summary>
+    private static bool TryIndices(ShaderVisibleHeap views, uint* data, uint* indices, out ulong address)
+    {
         uint table = data[TableSgpr];
         uint window = data[ViewsSgpr];
+        address = 0;
 
         if (table >= DescriptorWindow.NullTableBase || window >= DescriptorWindow.NullTableBase || window % DescriptorWindow.ViewRecordBytes != 0)
         {
-            return;
+            return false;
         }
 
         uint record = ((table - DescriptorWindow.ViewBase) / DescriptorWindow.ViewRecordBytes) + MaterialRecord;
@@ -46,24 +85,13 @@ internal static unsafe class MaterialViewTrace
 
         if (high == 0 || data[OffsetSgpr] + ((ulong)Indices * sizeof(uint)) > views.RecordDword(record, RecordsDword))
         {
-            return;
+            return false;
         }
 
-        ulong address = (views.RecordDword(record, 0) | (high << HighShift)) + data[OffsetSgpr];
-        uint* indices = stackalloc uint[Indices];
+        address = (views.RecordDword(record, 0) | (high << HighShift)) + data[OffsetSgpr];
         nuint done = 0;
 
-        if (Native.Kernel32.ReadProcessMemory(Native.Kernel32.GetCurrentProcess(), (nint)address, indices, Indices * sizeof(uint), &done) == 0)
-        {
-            return;
-        }
-
-        for (int i = 0; i < Indices; i++)
-        {
-            uint named = ((window - DescriptorWindow.ViewBase) / DescriptorWindow.ViewRecordBytes) + indices[i];
-            string what = named < views.Count ? $"{ViewTrace.Resolve(views, named)}{Texture(views.Source(named))}" : "outside the heap";
-            text.Append(CultureInfo.InvariantCulture, $"\n      material 0x{address:x} +0x{i * sizeof(uint):x}: index {indices[i]} (record {named}): {what}");
-        }
+        return Native.Kernel32.ReadProcessMemory(Native.Kernel32.GetCurrentProcess(), (nint)address, indices, Indices * sizeof(uint), &done) != 0;
     }
 
     /// <summary>"; view mips a+n of the texture at ..., hash, first bytes" for a handle holding a registered texture's view; else empty.</summary>
