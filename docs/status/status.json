@@ -88,7 +88,7 @@
           "done": 0,
           "partial": 1,
           "todo": 0,
-          "note": "first moment of control: the character answers the stick; about five frames a second"
+          "note": "first moment of control: the character answers the stick; about eight frames a second"
         }
       ]
     },
@@ -218,11 +218,11 @@
       "items": [
         {
           "name": "Speed",
-          "note": "about five frames a second; the GPU is busy for nearly all of a frame"
+          "note": "about eight frames a second; the GPU is busy for nearly all of a frame"
         },
         {
           "name": "Picture faults",
-          "note": "dim interiors; reflections without ray tracing"
+          "note": "diner walls drawn black (dim interiors); reflections without ray tracing; teal patches seen once through a window"
         },
         {
           "name": "Texture streaming",

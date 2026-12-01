@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1400" viewBox="0 0 900 1400" role="img" aria-label="Five Star Recomp progress">
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1414" viewBox="0 0 900 1414" role="img" aria-label="Five Star Recomp progress">
 <title>Five Star Recomp progress</title>
 <style>
 svg { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -11,7 +11,7 @@ svg { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
   .t { fill: #4a4945; } .pill { fill: #1a1a19; } .hit:hover { fill: #ffffff; }
 }
 </style>
-<rect class="bg" width="900" height="1400"/>
+<rect class="bg" width="900" height="1414"/>
 <text class="ink" x="16.0" y="31.0" font-size="15.0" font-weight="600">Booting the game: 100% (13/13 stages), 2 stages through a fallback or stand-in</text>
 <rect class="d" x="17.0" y="41.0" width="9.3" height="9.2" rx="1.0"/>
 <rect class="d" x="27.8" y="41.0" width="9.3" height="9.2" rx="1.0"/>
@@ -909,7 +909,7 @@ svg { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 <rect class="p" x="872.2" y="148.3" width="9.3" height="9.2" rx="1.0"/>
 <rect class="pill" x="820.2" y="43.0" width="52.1" height="16.0" rx="3.0"/>
 <text class="ink" x="824.2" y="55.0" font-size="11.0">In game</text>
-<rect class="hit" x="818.2" y="41.0" width="64.8" height="118.0"><title>In game: 100.0% — 0 stages done, 1 stages through a fallback or stand-in, 0 stages not yet. first moment of control: the character answers the stick; about five frames a second</title></rect>
+<rect class="hit" x="818.2" y="41.0" width="64.8" height="118.0"><title>In game: 100.0% — 0 stages done, 1 stages through a fallback or stand-in, 0 stages not yet. first moment of control: the character answers the stick; about eight frames a second</title></rect>
 <text class="ink" x="16.0" y="193.0" font-size="15.0" font-weight="600">Shaders translated: 100% (25,908/25,908 programs), 46 programs through a fallback or stand-in</text>
 <rect class="d" x="17.0" y="203.0" width="9.4" height="9.2" rx="1.0"/>
 <rect class="d" x="27.9" y="203.0" width="9.4" height="9.2" rx="1.0"/>
@@ -5294,20 +5294,21 @@ svg { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 <text class="ink" x="16.0" y="1003.0" font-size="15.0" font-weight="600">Still needed</text>
 <text class="ink" x="16.0" y="1026.0" font-size="13.0" font-weight="600">Running the game</text>
 <text class="ink" x="16.0" y="1044.0" font-size="12.0">Speed</text>
-<text class="ink2" x="16.0" y="1059.0" font-size="11.0">about five frames a second; the GPU is busy</text>
+<text class="ink2" x="16.0" y="1059.0" font-size="11.0">about eight frames a second; the GPU is busy</text>
 <text class="ink2" x="16.0" y="1073.0" font-size="11.0">for nearly all of a frame</text>
 <text class="ink" x="16.0" y="1093.0" font-size="12.0">Picture faults</text>
-<text class="ink2" x="16.0" y="1108.0" font-size="11.0">dim interiors; reflections without ray</text>
-<text class="ink2" x="16.0" y="1122.0" font-size="11.0">tracing</text>
-<text class="ink" x="16.0" y="1142.0" font-size="12.0">Texture streaming</text>
-<text class="ink2" x="16.0" y="1157.0" font-size="11.0">uploads stall single frames while a scene</text>
-<text class="ink2" x="16.0" y="1171.0" font-size="11.0">loads</text>
-<text class="ink" x="16.0" y="1191.0" font-size="12.0">In-game audio</text>
-<text class="ink2" x="16.0" y="1206.0" font-size="11.0">menus and intro play; XMA voices not yet</text>
-<text class="ink2" x="16.0" y="1220.0" font-size="11.0">heard</text>
-<text class="ink" x="16.0" y="1240.0" font-size="12.0">Pipeline warm-up</text>
-<text class="ink2" x="16.0" y="1255.0" font-size="11.0">programs and pipelines made on first use;</text>
-<text class="ink2" x="16.0" y="1269.0" font-size="11.0">only what the game uses is kept</text>
+<text class="ink2" x="16.0" y="1108.0" font-size="11.0">diner walls drawn black (dim interiors);</text>
+<text class="ink2" x="16.0" y="1122.0" font-size="11.0">reflections without ray tracing; teal</text>
+<text class="ink2" x="16.0" y="1136.0" font-size="11.0">patches seen once through a window</text>
+<text class="ink" x="16.0" y="1156.0" font-size="12.0">Texture streaming</text>
+<text class="ink2" x="16.0" y="1171.0" font-size="11.0">uploads stall single frames while a scene</text>
+<text class="ink2" x="16.0" y="1185.0" font-size="11.0">loads</text>
+<text class="ink" x="16.0" y="1205.0" font-size="12.0">In-game audio</text>
+<text class="ink2" x="16.0" y="1220.0" font-size="11.0">menus and intro play; XMA voices not yet</text>
+<text class="ink2" x="16.0" y="1234.0" font-size="11.0">heard</text>
+<text class="ink" x="16.0" y="1254.0" font-size="12.0">Pipeline warm-up</text>
+<text class="ink2" x="16.0" y="1269.0" font-size="11.0">programs and pipelines made on first use;</text>
+<text class="ink2" x="16.0" y="1283.0" font-size="11.0">only what the game uses is kept</text>
 <text class="ink" x="305.3" y="1026.0" font-size="13.0" font-weight="600">Research</text>
 <text class="ink" x="305.3" y="1044.0" font-size="12.0">BCPack speed</text>
 <text class="ink2" x="305.3" y="1059.0" font-size="11.0">table decoding is about 3x slower than the</text>
@@ -5323,14 +5324,14 @@ svg { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 <text class="ink2" x="594.7" y="1094.0" font-size="11.0">glTF</text>
 <text class="ink" x="594.7" y="1114.0" font-size="12.0">Linux and Steam Deck</text>
 <text class="ink2" x="594.7" y="1129.0" font-size="11.0">Proton test</text>
-<rect class="d" x="16.0" y="1297.0" width="12.0" height="12.0" rx="2.0"/>
-<text class="ink" x="34.0" y="1307.5" font-size="12.0">done</text>
-<rect class="p" x="72.4" y="1297.0" width="12.0" height="12.0" rx="2.0"/>
-<text class="ink" x="90.4" y="1307.5" font-size="12.0">done through a fallback or stand-in</text>
-<rect class="t" x="333.4" y="1297.0" width="12.0" height="12.0" rx="2.0"/>
-<text class="ink" x="351.4" y="1307.5" font-size="12.0">not yet</text>
-<text class="mute" x="16.0" y="1329.0" font-size="11.0">Shaders count as compiled when dxc accepts the translated HLSL; the WARP tests check that they compute the right values.</text>
-<text class="mute" x="16.0" y="1344.0" font-size="11.0">One cell stands for several items in large groups; hover a group for its exact numbers.</text>
-<text class="mute" x="16.0" y="1359.0" font-size="11.0">Regenerate: fivestar progress collect --shaders &lt;results.json&gt; --dump &lt;dump&gt; --manual &lt;manual.json&gt; status.json,</text>
-<text class="mute" x="16.0" y="1374.0" font-size="11.0">then fivestar progress status.json progress.svg.</text>
+<rect class="d" x="16.0" y="1311.0" width="12.0" height="12.0" rx="2.0"/>
+<text class="ink" x="34.0" y="1321.5" font-size="12.0">done</text>
+<rect class="p" x="72.4" y="1311.0" width="12.0" height="12.0" rx="2.0"/>
+<text class="ink" x="90.4" y="1321.5" font-size="12.0">done through a fallback or stand-in</text>
+<rect class="t" x="333.4" y="1311.0" width="12.0" height="12.0" rx="2.0"/>
+<text class="ink" x="351.4" y="1321.5" font-size="12.0">not yet</text>
+<text class="mute" x="16.0" y="1343.0" font-size="11.0">Shaders count as compiled when dxc accepts the translated HLSL; the WARP tests check that they compute the right values.</text>
+<text class="mute" x="16.0" y="1358.0" font-size="11.0">One cell stands for several items in large groups; hover a group for its exact numbers.</text>
+<text class="mute" x="16.0" y="1373.0" font-size="11.0">Regenerate: fivestar progress collect --shaders &lt;results.json&gt; --dump &lt;dump&gt; --manual &lt;manual.json&gt; status.json,</text>
+<text class="mute" x="16.0" y="1388.0" font-size="11.0">then fivestar progress status.json progress.svg.</text>
 </svg>

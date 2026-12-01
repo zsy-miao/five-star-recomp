@@ -1,6 +1,6 @@
 # Status
 
-GTA VI starts and reaches its first moment of control; it is not playable yet (about five frames a second on an RTX 4090). Updated 1 December 2026.
+GTA VI starts and reaches its first moment of control; it is not playable yet (about eight frames a second on an RTX 4090). Updated 1 December 2026.
 
 ## Where it is
 
@@ -14,7 +14,7 @@ GTA VI starts and reaches its first moment of control; it is not playable yet (a
 | Post-processing | posterized rings, smear and the orange motion-blur tiles are gone | |
 | Frame stability | consecutive frames at the first prompt pass the gate (`fivestar stability`: invariant rows, frame-to-frame and one-frame checks); the one-frame bright sliver is gone (draws read their indirect records after the pass that writes them), and so are the pale blocks on glass (with ray tracing off, two passes gave untraced reflection rays the sky's light; they are held now) | views of memory mapped late can stay empty in some boots |
 | Device loss (NVIDIA) | gone in a 14-minute boot since the driver's background recompiles are off (`--driver-background-work` turns them on) | may need Windows developer mode; an RTX 5090 report (#64) loses the device another way |
-| Speed | a frame at the first prompt takes about 180 ms on an RTX 4090 and the GPU is busy for nearly all of it (character skinning, cascade shadows, hair simulation and mesh draws in the emulated wave form are the largest parts); the game's graphics heap lives in video memory by default since 1 December (273 ms without it on the same build) | game memory the GPU reads and writes in system RAM, 64-lane mesh programs on 32-lane cards, cost per memory access; see [Roadmap](Roadmap.md) |
+| Speed | a frame at the first prompt takes about 123 ms on an RTX 4090 and the GPU is busy for nearly all of it (cascade shadows, the G-buffer passes and mesh draws in the emulated wave form are the largest parts); since 1 December the game's graphics heap, its GPU-written range and the GPU pool's read-write pieces live in video memory by default (about 181 ms without the last two, 273 ms with none) | per-thread loads of table data the console reads once per wave, 64-lane mesh programs on 32-lane cards; see [Roadmap](Roadmap.md) |
 | AMD | world geometry draws since #55 | not tuned |
 
 A translator change makes the next run translate and compile the shaders it uses again; `fivestar run --warm` does it
@@ -26,7 +26,9 @@ before the boot.
 |---|---|
 | Driver shader table has about 160 MiB of headroom | smaller translated shaders |
 | Character depth pass (LinearDepthSkin) too slow to run | held; 333 of its mesh programs run native, the rest need fewer exchanges |
-| GPU reads of game memory in system RAM are slow | video-memory homes by allocation attributes: the write-combined graphics heap is there by default (`--no-bar-graphics-memory` to compare); the character skinning's buffers are next, which still sit in system memory |
+| GPU reads of game memory in system RAM are slow | video-memory homes by allocation attributes: the graphics heap, the GPU-written range and the GPU pool's read-write pieces are there by default (`--no-bar-graphics-memory`, `--no-plain-video-pages`, `--no-bar-pool-pieces` to compare); one pool piece our own code reads on the CPU is next |
+| Teal patches seen once on people through a lit window in the opening cutscene | seen in 1 of 6 runs with the new video-memory homes, never reproduced; every counted path for stale data was zero. If it shows again, `--no-plain-video-pages` and `--no-bar-pool-pieces` split it |
+| Diner walls drawn black in most runs (white in one) | the walls' base-colour texture reads black in the G-buffer; a fix is being tested |
 | Magenta lines in the yard | the game's own fill of a decoration atlas that never receives real tiles; not traced further yet |
 | Ray tracing | off by default: those passes are held and stand-ins fill some outputs; with `--raytracing` the game's ray programs run, and work is on giving them structures they can read (#34) |
 

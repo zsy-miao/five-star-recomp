@@ -19,7 +19,7 @@
         { "name": "First-run screens", "done": 1, "partial": 0, "todo": 0, "note": "options, legal, privacy; UI text complete" },
         { "name": "Story load", "done": 1, "partial": 0, "todo": 0, "note": "finishes; the opening cutscene starts" },
         { "name": "Opening cutscene", "done": 0, "partial": 1, "todo": 0, "note": "the 3D scenes draw; ray-traced light through stand-ins; a few frames a second" },
-        { "name": "In game", "done": 0, "partial": 1, "todo": 0, "note": "first moment of control: the character answers the stick; about five frames a second" }
+        { "name": "In game", "done": 0, "partial": 1, "todo": 0, "note": "first moment of control: the character answers the stick; about eight frames a second" }
       ]
     },
     {
@@ -75,8 +75,8 @@
     {
       "area": "Running the game",
       "items": [
-        { "name": "Speed", "note": "about five frames a second; the GPU is busy for nearly all of a frame" },
-        { "name": "Picture faults", "note": "dim interiors; reflections without ray tracing" },
+        { "name": "Speed", "note": "about eight frames a second; the GPU is busy for nearly all of a frame" },
+        { "name": "Picture faults", "note": "diner walls drawn black (dim interiors); reflections without ray tracing; teal patches seen once through a window" },
         { "name": "Texture streaming", "note": "uploads stall single frames while a scene loads" },
         { "name": "In-game audio", "note": "menus and intro play; XMA voices not yet heard" },
         { "name": "Pipeline warm-up", "note": "programs and pipelines made on first use; only what the game uses is kept" }
