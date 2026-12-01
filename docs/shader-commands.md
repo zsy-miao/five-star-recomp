@@ -209,10 +209,10 @@ this build (`fivestar shader translate`'s options, after the defines the loader 
 copies the inputs back, binds the bindless root as the loader does and dispatches between two timestamp queries; it
 prints the DXIL size, the compile time, every run's GPU time and the median, and for each resource the program can
 write whether the first run's bytes equal the captured output (bit for bit, or within `--tolerance` on dwords read as
-float32; the count of differing dwords and the first `--shown` offsets). Exit code 1 when one differs.
+float32; the count of differing dwords and the first `--shown` offsets). Exit code 1 when one differs, 2 when the device refuses the candidate's pipeline (a program pinned to a wave size the device lacks: nothing runs).
 `--save-outputs` writes the first run's outputs as `<resource>.bin`, and `--expected` compares with such a folder
 instead of the capture, so two translator builds can be checked against each other. `--group-wave` runs the
-translator's wave32 variant of a wave64-pinned program, as the loader does on GPUs without 64-lane waves.
+translator's wave32 variant of a wave64-pinned program, as the loader does on GPUs without 64-lane waves; `--translator current` picks that variant itself on such a device (the source line says so), since the pinned form would not load there.
 Resources are in video memory; `--game-memory system` puts each captured range of game memory in memory of the
 process the device imports (VirtualAlloc, OpenExistingHeapFromAddress), as the loader gives game memory to the GPU,
 so the two times tell what the program pays for where game memory lives ([physical-memory.md](physical-memory.md#what-the-gpu-pays-for-system-memory)).
@@ -231,7 +231,7 @@ outside a typeless resource's family, mips or slices past it; creating one remov
 DXGI_ERROR_INVALID_CALL and no debug message) is written as a null view and listed as `skipped`. Not kept: sampler descriptors (linear clamp in the replay), window
 records past the tables found (a pointer the program builds itself reads null records), game memory reached only through
 pointers loaded from memory, pages the address map has no view of (zeros), multisampled textures and the stencil plane.
-Buffers are copied in the state the list left them in (no transition; the debug layer reports it), and
-`--translator current` compiles the program's main form, not a wave variant. Graphics draws are not captured: they would
+Buffers are copied in the state the list left them in (no transition; the debug layer reports it).
+Graphics draws are not captured: they would
 need the pipeline's fixed-function state, the render and depth targets, vertex and index buffers and the vertex and
 pixel programs linked, all of which the draw trace (`--d3d12-trace-draws`) already reads.
