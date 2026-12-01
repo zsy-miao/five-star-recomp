@@ -30,6 +30,8 @@ internal static class ReplayCommand
     private const string VideoMemory = "video";
     private const string SystemMemory = "system";
     private const int TwoBarriers = 2;
+    private const string NativeForm = "native";
+    private const string SuperstepForm = "superstep";
 
     public static int Run(IReadOnlyList<string> args)
     {
@@ -37,7 +39,7 @@ internal static class ReplayCommand
 
         if (arguments.Positional.Count != 1)
         {
-            throw new ArgumentException("replay <capture folder> [--adapter hardware|warp|<index>] [--hlsl <file> | --translator current] [--runs N] [--tolerance F] [--shown N] [--backend hlsl|dxil|dxil-only] [--debug-layer] [--group-wave] [--save-outputs <dir>] [--expected <dir>] [--game-memory video|system] [--bench N]");
+            throw new ArgumentException("replay <capture folder> [--adapter hardware|warp|<index>] [--hlsl <file> | --translator current] [--runs N] [--tolerance F] [--shown N] [--backend hlsl|dxil|dxil-only] [--debug-layer] [--group-wave] [--save-outputs <dir>] [--expected <dir>] [--game-memory video|system] [--bench N] [--mesh-form native|superstep] [--repeat N]");
         }
 
         var folder = new CaptureFolder(arguments.Positional[0]);
@@ -63,6 +65,17 @@ internal static class ReplayCommand
         var tolerance = Tolerance(arguments.Option("tolerance"));
         var import = ImportGameMemory(arguments.Option("game-memory"));
         var bench = arguments.IntegerOption("bench");
+        var repeat = arguments.IntegerOption("repeat");
+
+        if (repeat is not null && ReplayRepeat.Run(device, folder, capture, candidate, repeat.Value, import))
+        {
+            return Success;
+        }
+
+        if (repeat is not null)
+        {
+            return Different;
+        }
 
         if (bench is not null)
         {
@@ -109,7 +122,8 @@ internal static class ReplayCommand
 
         var differences = new List<OutputDifference>();
 
-        foreach (var resource in capture.Resources.Where(resource => resource.Output is not null))
+        // A mesh draw's outputs have no captured reference: compared with another form's saved outputs only.
+        foreach (var resource in capture.Resources.Where(resource => resource.Output is not null || (resource.MeshOutput && expected is not null)))
         {
             var reference = expected is null ? folder.ReadFile(resource.Output!) : File.ReadAllBytes(Path.Combine(expected, resource.Id + SavedExtension));
             differences.Add(OutputComparison.Compare(resource, reference, outcome.Outputs[resource.Id], tolerance, shown));
@@ -177,9 +191,16 @@ internal static class ReplayCommand
             return ReplayCandidate.FromHlsl(folder, capture, hlsl, ShaderTools.Backend(arguments, retry: false));
         }
 
+        var form = arguments.Option("mesh-form");
+
+        if (form is not null && form != NativeForm && form != SuperstepForm)
+        {
+            throw new ArgumentException($"--mesh-form {form}: '{NativeForm}' or '{SuperstepForm}'");
+        }
+
         if (translator is null)
         {
-            return ReplayCandidate.Captured(folder, capture);
+            return ReplayCandidate.Captured(folder, capture, ShaderTools.Backend(arguments, retry: false));
         }
 
         if (translator != CurrentTranslator)
@@ -187,7 +208,7 @@ internal static class ReplayCommand
             throw new ArgumentException($"--translator {translator}: only 'current' (this build's translator)");
         }
 
-        return ReplayCandidate.FromTranslator(folder, capture, ShaderTools.Backend(arguments, retry: false), arguments.Flag(GroupWaveFlag), waveLaneCountMax);
+        return ReplayCandidate.FromTranslator(folder, capture, ShaderTools.Backend(arguments, retry: false), arguments.Flag(GroupWaveFlag), waveLaneCountMax, form == SuperstepForm);
     }
 
     /// <summary>WARP, the first hardware adapter, or the adapter of that DXGI index.</summary>
@@ -257,6 +278,11 @@ internal static class ReplayCommand
 
             var offsets = string.Join(", ", difference.FirstOffsets.Select(offset => $"0x{offset:x}"));
             Console.WriteLine($"  {difference.Resource}: {difference.Differing} dwords differ of {difference.Compared} bytes, first at {offsets}");
+        }
+
+        if (report.Outcome.Outputs.TryGetValue(MeshReplayOutputs.Counts, out var counts))
+        {
+            Console.WriteLine($"  mesh outputs: {MeshReplayOutputs.Summary(counts)}");
         }
 
         foreach (var skipped in report.Outcome.Skipped)

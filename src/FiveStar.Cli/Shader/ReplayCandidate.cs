@@ -17,14 +17,21 @@ namespace FiveStar.Cli.Shader;
 internal sealed record ReplayCandidate(string Source, byte[] Dxil, double? CompileMilliseconds)
 {
     private const string WorkFolder = "replay-work";
+    private const string MeshProfile = "ms";
+    private const string ComputeProfile = "cs";
 
     /// <summary>The wave size a wave64-pinned translation asks for.</summary>
     private const int PinnedLanes = 64;
     private static readonly TimeSpan CompileTimeout = TimeSpan.FromMinutes(10);
 
-    /// <summary>The captured DXIL, as the pipeline was built from it.</summary>
-    public static ReplayCandidate Captured(CaptureFolder folder, DispatchCapture capture)
+    /// <summary>The captured DXIL, as the pipeline was built from it; for a mesh draw the captured HLSL in its replay form.</summary>
+    public static ReplayCandidate Captured(CaptureFolder folder, DispatchCapture capture, IShaderCompiler compiler)
     {
+        if (IsMesh(capture) && capture.Program.Hlsl is not null)
+        {
+            return Compile(compiler, Work(folder, capture, useCaptured: true), capture, File.ReadAllText(folder.PathOf(capture.Program.Hlsl)), "captured HLSL");
+        }
+
         if (capture.Program.Dxil is null)
         {
             throw new ArgumentException("the capture holds no DXIL; replay it with --hlsl or --translator current");
@@ -38,15 +45,17 @@ internal sealed record ReplayCandidate(string Source, byte[] Dxil, double? Compi
     {
         var work = Work(folder, capture, useCaptured: true);
 
-        return Compile(compiler, work, capture.Program, File.ReadAllText(path), $"HLSL {path}");
+        return Compile(compiler, work, capture, File.ReadAllText(path), $"HLSL {path}");
     }
 
     /// <summary>
     /// The captured FSSM translated by this build, with the defines the loader put before the program; with
     /// <paramref name="groupWave"/>, or on a device whose waves have fewer than 64 lanes
-    /// (<paramref name="waveLaneCountMax"/>), the wave32 variant of a wave64-pinned program, as the loader runs it there.
+    /// (<paramref name="waveLaneCountMax"/>), the wave32 variant of a wave64-pinned program, as the loader runs it there;
+    /// with <paramref name="superstep"/> a mesh program's superstep form, as the loader runs it where the native form
+    /// needs wider waves.
     /// </summary>
-    public static ReplayCandidate FromTranslator(CaptureFolder folder, DispatchCapture capture, IShaderCompiler compiler, bool groupWave = false, int waveLaneCountMax = PinnedLanes)
+    public static ReplayCandidate FromTranslator(CaptureFolder folder, DispatchCapture capture, IShaderCompiler compiler, bool groupWave = false, int waveLaneCountMax = PinnedLanes, bool superstep = false)
     {
         if (capture.Program.Fssm is null)
         {
@@ -64,12 +73,19 @@ internal sealed record ReplayCandidate(string Source, byte[] Dxil, double? Compi
         var body = program.Hlsl;
         var source = "current translator";
 
+        if (superstep)
+        {
+            var loaded = loader.Load(folder.PathOf(capture.Program.Fssm), null).Program ?? throw new InvalidOperationException($"{capture.Program.Name} did not load");
+            body = HlslTranslator.SuperstepVariant(loaded, CorpusOptions.DefaultTranslation.ForProgram(capture.Program.Name));
+            source += ", superstep form";
+        }
+
         if (groupWave)
         {
             body = program.GroupWave?.Hlsl ?? throw new InvalidOperationException($"{capture.Program.Name} has no wave32 variant: {program.GroupWave?.Reason ?? "not wave64-pinned"}");
             source += ", wave32 variant";
         }
-        else if (UsesWave32Variant(program.GroupWave?.Hlsl is not null, waveLaneCountMax))
+        else if (!superstep && UsesWave32Variant(program.GroupWave?.Hlsl is not null, waveLaneCountMax))
         {
             body = program.GroupWave!.Hlsl!;
             source += $", wave32 variant (the device's waves have at most {waveLaneCountMax} lanes)";
@@ -78,7 +94,7 @@ internal sealed record ReplayCandidate(string Source, byte[] Dxil, double? Compi
         var work = Work(folder, capture, useCaptured: false);
         var hlsl = (capture.Program.Header ?? string.Empty) + body;
 
-        return Compile(compiler, work, capture.Program, hlsl, source);
+        return Compile(compiler, work, capture, hlsl, source);
     }
 
     /// <summary>
@@ -90,12 +106,28 @@ internal sealed record ReplayCandidate(string Source, byte[] Dxil, double? Compi
         return hasVariant && waveLaneCountMax < PinnedLanes;
     }
 
-    private static ReplayCandidate Compile(IShaderCompiler compiler, string work, CapturedProgram program, string hlsl, string source)
+    /// <summary>Whether the capture is of a mesh draw: its program runs in its replay's compute form (MeshComputeFallback.ReplayRewrite).</summary>
+    public static bool IsMesh(DispatchCapture capture)
     {
+        return capture.Program.Profile == MeshProfile;
+    }
+
+    private static ReplayCandidate Compile(IShaderCompiler compiler, string work, DispatchCapture capture, string hlsl, string source)
+    {
+        var profile = capture.Program.Profile;
+
+        if (IsMesh(capture))
+        {
+            var groups = capture.Dispatches.Count == 0 ? new CapturedDispatch(1, 1, 1) : capture.Dispatches[0];
+            hlsl = MeshComputeFallback.ReplayRewrite(hlsl, groups.X, groups.Y, capture.FallbackTable);
+            profile = ComputeProfile;
+            source += ", compute form";
+        }
+
         var path = Path.Combine(work, "candidate.hlsl");
         File.WriteAllText(path, hlsl);
         var clock = Stopwatch.StartNew();
-        var outcome = compiler.Compile(new CompileRequest(path, hlsl, program.Profile, DisableOptimizations: false), CompileTimeout);
+        var outcome = compiler.Compile(new CompileRequest(path, hlsl, profile, DisableOptimizations: false), CompileTimeout);
         clock.Stop();
 
         if (!outcome.Succeeded)
