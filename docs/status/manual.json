@@ -76,7 +76,7 @@
       "area": "Running the game",
       "items": [
         { "name": "Speed", "note": "about five frames a second; the GPU is busy for nearly all of a frame" },
-        { "name": "Picture faults", "note": "specks around lights in the cutscene; dim interiors; reflections without ray tracing" },
+        { "name": "Picture faults", "note": "dim interiors; reflections without ray tracing" },
         { "name": "Texture streaming", "note": "uploads stall single frames while a scene loads" },
         { "name": "In-game audio", "note": "menus and intro play; XMA voices not yet heard" },
         { "name": "Pipeline warm-up", "note": "programs and pipelines made on first use; only what the game uses is kept" }
