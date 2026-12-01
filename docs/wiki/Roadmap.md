@@ -10,7 +10,7 @@ Goal: the 3D world on screen and looking right, then 30 fps, then 60. Current re
 | Device loss | gone in a 14-minute boot on NVIDIA | new areas add shaders to the driver's table; the RTX 5090 report (#64) |
 | Surface colour | right for most surfaces; characters draw again | clothing, vehicles, hair |
 | Lighting | sun, cascade shadows, sky and a stand-in ambient term | ray-traced shadows and ambient |
-| Frame rate | about 170-260 ms a frame (4-6 fps) | game memory in video memory; faster shaders |
+| Frame rate | about 180 ms a frame at the first prompt (5.5 fps, RTX 4090) | game memory in video memory; faster shaders |
 
 ## Frame rate
 

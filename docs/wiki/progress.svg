@@ -909,7 +909,7 @@ svg { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 <rect class="p" x="872.2" y="148.3" width="9.3" height="9.2" rx="1.0"/>
 <rect class="pill" x="820.2" y="43.0" width="52.1" height="16.0" rx="3.0"/>
 <text class="ink" x="824.2" y="55.0" font-size="11.0">In game</text>
-<rect class="hit" x="818.2" y="41.0" width="64.8" height="118.0"><title>In game: 100.0% — 0 stages done, 1 stages through a fallback or stand-in, 0 stages not yet. first moment of control: the character answers the stick; about four frames a second</title></rect>
+<rect class="hit" x="818.2" y="41.0" width="64.8" height="118.0"><title>In game: 100.0% — 0 stages done, 1 stages through a fallback or stand-in, 0 stages not yet. first moment of control: the character answers the stick; about five frames a second</title></rect>
 <text class="ink" x="16.0" y="193.0" font-size="15.0" font-weight="600">Shaders translated: 100% (25,908/25,908 programs), 46 programs through a fallback or stand-in</text>
 <rect class="d" x="17.0" y="203.0" width="9.4" height="9.2" rx="1.0"/>
 <rect class="d" x="27.9" y="203.0" width="9.4" height="9.2" rx="1.0"/>
@@ -5294,8 +5294,8 @@ svg { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 <text class="ink" x="16.0" y="1003.0" font-size="15.0" font-weight="600">Still needed</text>
 <text class="ink" x="16.0" y="1026.0" font-size="13.0" font-weight="600">Running the game</text>
 <text class="ink" x="16.0" y="1044.0" font-size="12.0">Speed</text>
-<text class="ink2" x="16.0" y="1059.0" font-size="11.0">about four frames a second; most of a frame</text>
-<text class="ink2" x="16.0" y="1073.0" font-size="11.0">is waiting between queues, not work</text>
+<text class="ink2" x="16.0" y="1059.0" font-size="11.0">about five frames a second; the GPU is busy</text>
+<text class="ink2" x="16.0" y="1073.0" font-size="11.0">for nearly all of a frame</text>
 <text class="ink" x="16.0" y="1093.0" font-size="12.0">Picture faults</text>
 <text class="ink2" x="16.0" y="1108.0" font-size="11.0">specks around lights in the cutscene; dim</text>
 <text class="ink2" x="16.0" y="1122.0" font-size="11.0">interiors; reflections without ray tracing</text>

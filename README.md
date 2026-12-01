@@ -19,7 +19,7 @@ No game files, keys or extracted data are part of this repository. Every tool ru
 
 GTA VI starts but is not playable yet. Under the loader the game boots through its first-run screens and the story
 load, plays the opening scenes and reaches the first moment of control in the prison, where the character answers the
-gamepad or the keyboard and mouse. Geometry, most surface colours and sun lighting are on screen. It runs at about four
+gamepad or the keyboard and mouse. Geometry, most surface colours and sun lighting are on screen. It runs at about five
 frames a second on an RTX 4090 and parts of the picture are still wrong; the
 [wiki](https://github.com/ThatRecompDev/five-star-recomp/wiki/Status) has the current state and numbers.
 
