@@ -3,7 +3,7 @@
 #
 # fivestar-loader --input-script of the stability regression run (docs/debugging.md#regression-run), for a save that
 # stands at the start of the prologue. With --script-capture-run 40 each capture line reads back 40 presents in a
-# row: one run in the opening cutscene (the diner shots, 75 s after the start screen), one at the Move around prompt,
+# row: one run in the opening cutscene (the interior shots, 75 s after the start screen), one at the Move around prompt,
 # where the scene is still. The screen blocks wait for screens learned from your own frames (--screens): start-screen
 # is the title's "press a button" screen, move-around the first frame that shows the Move around prompt.
 0 PadA hold 0.3 repeat 30 every 3

@@ -63,7 +63,7 @@ internal sealed class Prerequisites
 
         if (identity.TitleId != DumpIdentity.ExpectedTitleId)
         {
-            return RunCheck.Failed("dump", $"title id {identity.TitleId} is not {DumpIdentity.ExpectedTitleId}; point run at the folder of your GTA VI dump");
+            return RunCheck.Failed("dump", $"title id {identity.TitleId} is not {DumpIdentity.ExpectedTitleId}; point run at the folder of your game dump");
         }
 
         if (!File.Exists(plan.Executable))

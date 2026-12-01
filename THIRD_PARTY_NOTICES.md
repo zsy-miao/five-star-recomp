@@ -76,7 +76,7 @@ were checked against dxc's containers (`fivestar shader dxil --compare`); the co
 
 ## victory-gta6
 
-https://github.com/fxceless/victory-gta6, GPL-3.0-or-later, a fork of VIctory that reaches the prologue's gameplay. Its
+https://github.com/fxceless/victory-gta6, GPL-3.0-or-later, a fork of VIctory that reaches the opening's gameplay. Its
 changes were a source of mechanisms, each written anew in our design:
 
 - Queue synchronisation (docs/d3d12x-submission.md, Memory waits): command lists cut at the Wait32/Wait64 slots and the

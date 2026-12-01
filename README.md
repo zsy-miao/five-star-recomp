@@ -1,9 +1,8 @@
 <p align="center"><img src="docs/assets/banner.svg" alt="Five Star Recomp" width="640"></p>
 
-Five Star Recomp is an effort to run the Xbox Series version of **Grand Theft Auto VI** natively on a Windows PC,
-from a copy of the game you own. It targets the Xbox Series release, version 1.0.2.1 (title ID `7952987A`).
+Five Star Recomp is an effort to run an Xbox Series game natively on a Windows PC, from a copy of the game you own.
 
-The Xbox Series uses a regular x86-64 processor, so GTA VI's own code can run on a PC as it is. What does not
+The Xbox Series uses a regular x86-64 processor, so the game's own code can run on a PC as it is. What does not
 carry over is everything around it: the console's operating system services, its graphics API, its GPU shaders and
 its data formats. This project rebuilds those pieces:
 
@@ -17,9 +16,9 @@ No game files, keys or extracted data are part of this repository. Every tool ru
 
 ## Status
 
-GTA VI starts but is not playable yet. Under the loader the game boots through its first-run screens and the story
-load, plays the opening scenes and reaches the first moment of control in the prison, where the character answers the
-gamepad or the keyboard and mouse. Geometry, most surface colours and sun lighting are on screen. It runs at about eight
+The game starts but is not playable yet. Under the loader it boots through its first-run screens and the story load,
+plays the opening scenes and reaches the first moment of control, where the character answers the gamepad or the
+keyboard and mouse. Geometry, most surface colours and sun lighting are on screen. It runs at about eight
 frames a second on an RTX 4090 and parts of the picture are still wrong; the
 [wiki](https://github.com/ThatRecompDev/five-star-recomp/wiki/Status) has the current state and numbers.
 
@@ -117,6 +116,5 @@ to submit a change.
 GNU General Public License v3.0 or later. See [LICENSE](LICENSE). Parts based on other projects (MIT and GPL-3.0) are listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-Five Star Recomp is a fan project. It is not affiliated with or endorsed by Rockstar Games, Take-Two Interactive or
-Microsoft. Grand Theft Auto and Grand Theft Auto VI are trademarks of Take-Two Interactive. You need your own copy of
-the game; this repository contains none of its content.
+Five Star Recomp is a fan project. It is not affiliated with or endorsed by the game's publisher or Microsoft. All
+trademarks belong to their owners. You need your own copy of the game; this repository contains none of its content.

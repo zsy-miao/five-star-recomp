@@ -64,12 +64,12 @@ ray budget hands some to a fallback (ray state 1) and bins the others for the tr
 | `CS_ResolveScreenSpace` | writes the rays the screen march resolved | runs |
 | `CS_RayMiss_Volumetrics`, `CS_DeferredFallbacksWater_SkyProbe` | sky light for volumetric and water rays | run |
 
-The sky is hundreds of times brighter than a dark room, so in the opening's diner the window glass was covered with
+The sky is hundreds of times brighter than a dark room, so in an opening interior the window glass was covered with
 bright pale-blue 8x8 tiles and striped half tiles, other ones every frame (the rays' texels, spread by the denoising
 and upscale passes). With `CS_DeferredFallbacksAlpha_SkyProbe` held the blocks are gone, whether `CS_RayMiss` runs or
 not; holding `CS_RayMiss` alone left them. So only the fallback is held: the glass layer gets no light from its
 fallback rays, and every binned ray still takes the sky's light as a missed one, indoors too (no fault from that
-shows in the diner or in the cell of the first prompt). Nothing is written in the held pass's place; what these rays
+shows in that interior or in the room of the first prompt). Nothing is written in the held pass's place; what these rays
 should get is the trace's work.
 
 **Which records.** A held pass's fill takes only the table records its programs store textures through

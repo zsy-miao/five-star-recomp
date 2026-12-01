@@ -44,7 +44,7 @@ internal sealed class VerifyStep : ISetupStep
 
         if (identity.TitleId != DumpIdentity.ExpectedTitleId)
         {
-            return StepResult.Failed($"title id {identity.TitleId} is not GTA VI ({DumpIdentity.ExpectedTitleId})");
+            return StepResult.Failed($"title id {identity.TitleId} is not the supported game's ({DumpIdentity.ExpectedTitleId})");
         }
 
         if (!File.Exists(context.ShaderArchive))

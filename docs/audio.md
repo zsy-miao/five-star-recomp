@@ -179,7 +179,7 @@ A zlib-only carve of this build omits three stored 64 KiB chunks from the second
 The field offsets, type IDs and flags were checked against Xbox Series 1.0.2.1 metadata and the executable's
 lookup code. The object tables contain 86,715 entries in `GAME.DAT` and 241,999 in `SOUNDS.DAT`.
 `RADIO_STATIONS_01` resolves to 141 settings objects, including 23 wheel stations and 118 static emitters.
-The descriptive radio type names have precedent in GTA V tooling, where the radio IDs differ.
+The descriptive radio type names have precedent in tooling for the series' previous game, where the radio IDs differ.
 The two sound names and IDs match the earlier tooling. `ObjectList` describes the observed counted array of refs.
 [CodeWalker radio types](https://github.com/dexyfex/CodeWalker/blob/485d56bec00262ed7fa472261cce7bbc6202b96e/CodeWalker.Core/GameFiles/FileTypes/RelFile.cs#L5084-L5086)
 · [Track settings](https://github.com/dexyfex/CodeWalker/blob/485d56bec00262ed7fa472261cce7bbc6202b96e/CodeWalker.Core/GameFiles/FileTypes/RelFile.cs#L5149)

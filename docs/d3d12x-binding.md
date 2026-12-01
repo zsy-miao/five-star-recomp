@@ -153,7 +153,7 @@ A program reads SGPRs its root signature has no parameter for. `PS_DeferredPedTe
 from s15 and its sampler table from s16 (S# at s16 + index × 16, sampler 80 for a ped's decals), while its root
 signature has 7 SGPRs, s8 to s14: both read 0, the start of their heap, as nothing writes them. An upload that ended
 with the root signature's SGPRs rounded to 16 bytes (16 dwords) left s16 to what the block held from the recording
-that had it before: not 0 in one draw in ten, which then read its sampler records from elsewhere and sampled with sampler 0. Lucia's
+that had it before: not 0 in one draw in ten, which then read its sampler records from elsewhere and sampled with sampler 0. The character's
 shirt at the first prompt (13 draws) showed its front print repeated over the back in about half the frames, in
 other draws each frame.
 
