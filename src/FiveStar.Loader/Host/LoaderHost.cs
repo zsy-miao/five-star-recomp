@@ -360,6 +360,11 @@ internal sealed class LoaderHost
                 patches.AddRange(OutputSizePatches.For(output.Value.Width, output.Value.Height));
             }
 
+            if (_options.FixedFrameClock)
+            {
+                patches.AddRange(FixedFrameClock.Create(_log));
+            }
+
             _runtime.Patcher.Add(patches);
 
             if (patches.Count > 0)
@@ -888,6 +893,7 @@ internal sealed class LoaderHost
             _summaries.Appended("texture upload slots", () => d3d12.Textures.Uploader.Summary()),
             _summaries.Appended("memory census", () => Memory.MemoryCensus.Summary()),
             _summaries.Appended("plain video pages", () => _runtime.XMemPhysical.PlainPages.Summary),
+            _summaries.Appended("fixed frame clock", () => FixedFrameClock.Summary),
         ];
     }
 

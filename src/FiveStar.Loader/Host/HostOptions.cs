@@ -318,6 +318,9 @@ internal sealed record HostOptions
     /// <summary><c>--output WxH</c>: the title's output size, one of its modes (Mods.OutputSizePatches); null keeps its settings'.</summary>
     public (int Width, int Height)? OutputSize { get; set; }
 
+    /// <summary><c>--fixed-frame-clock</c>, a test tool: the title's frame clock steps 1/30 s per game frame (Mods.FixedFrameClock).</summary>
+    public bool FixedFrameClock { get; set; }
+
     /// <summary>
     /// Every memory write, dispatch and memory wait ends gathering (the default); <c>--indirect-gather-relaxed</c> turns on the
     /// narrower rules, which drew lights as squares in some boots until they are proven.

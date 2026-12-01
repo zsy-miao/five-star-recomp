@@ -1019,6 +1019,10 @@ internal sealed class CommandLineParser
                 _options.OutputSize = OutputSize(Next());
 
                 return true;
+            case "--fixed-frame-clock":
+                _options.FixedFrameClock = true;
+
+                return true;
             case "--aftermath" or "--aftermath-dll" or "--aftermath-markers" or "--aftermath-resources" or "--aftermath-shader-info" or "--aftermath-selftest":
                 return SetAftermath(option);
             default:

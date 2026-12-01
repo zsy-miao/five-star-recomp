@@ -170,6 +170,9 @@ internal static class HostUsage
           --no-shader-table-guard  do not hold the first uses of pipelines when the driver's shader table is nearly full
           --output WxH           the title renders and presents at one of its modes (1280x720, 1664x936, 1920x1080,
                                  2560x1440, 3840x2160) instead of its settings' 3840x2160; build 1.0.2.1 only
+          --fixed-frame-clock    a test tool: the title's frame clock advances exactly 1/30 s per game frame whatever the
+                                 frame took, so the camera and a cutscene's characters within a shot match between boots;
+                                 shot starts, audio, ambient traffic and the loader keep real time; build 1.0.2.1 only
           --gpu-keep-awake       a compute queue of ours runs a small looped dispatch while the game submitted within 250 ms,
                                  so the GPU's clocks stay up between submissions (--gpu-keep-awake-turns: 20 s on, 20 s off).
                                  WARNING: on an RTX 5090 it lost the device within 100 to 154 s (DEVICE_HUNG, issue #64)
