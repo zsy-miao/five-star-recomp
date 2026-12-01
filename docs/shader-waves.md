@@ -327,3 +327,15 @@ row, which was 1,600 rounds of a group of 1,024 threads in every dispatch.
 The same value rewrite runs on the superstep form of compute programs and, for the values only, on the native mesh
 form. Left with a floor of 64 after all of it: branches on a VCC held as an integer (461 programs), on
 `!vw_any(active)` (251), first-lane effects (237), masks whose lanes are not the console's (135) and SCC (22).
+
+**Tried and parked: any-lane exchanges for the integer VCC and SCC branches** (1 Dec 2026). Each lane deposited its
+bit of a VCC held as an integer (only where every lane of every console wave is a thread), and a branch on SCC that a
+mask operation of its block set from "any lane" deposited that mask. 30 of the 92 superstep mesh programs of the yard
+scene then passed the window analysis. On an RTX 4090, 28 of them wrote what their superstep form writes for 2 to 11
+synthetic input sets. The other two, the largest new forms (about 600 KB of DXIL: `TransformTerrainNormalTint`
+e74ae427 with 14 exchanges and 17 entered skips, `PropFoliageSkinDeferred` 4352f5e1 with 12, 21 and 18 waterfall
+loops), made the NVIDIA driver abort the process ("Invalid record") or refuse them (E_OUTOFMEMORY), with dxc's
+validator content. In a gated boot pair with the same script the exchanged build drew the sunlit building behind
+the window dark for single frames at the first prompt (5 of 200 frames; main: none) and gave no speed there
+(the changed families 44.5 against 43.4 ms a frame, `PedTransformSkinAlpha` slower). The suspects are the four changed
+cascade-shadow programs (`CascadeShadows_drawTexture`, `CascadeShadows_drawskinnedTexture`); not narrowed further.
