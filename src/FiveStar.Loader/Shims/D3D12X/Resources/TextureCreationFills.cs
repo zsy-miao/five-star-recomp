@@ -18,8 +18,18 @@ internal static unsafe class TextureCreationFills
     private static readonly ConcurrentDictionary<ulong, ulong> ZeroHashes = new();
     private static readonly byte* Zeros = (byte*)NativeMemory.AllocZeroed((nuint)GpuTexture.PageBytes);
 
+    /// <summary>The kinds of texture a creation fill fills: one the game placed (slot 133), one made for a view (slot 70).</summary>
+    private const int Placed = 1;
+    private const int ForView = 2;
+
+    /// <summary>By kind, at kind - 1: the fills, their bytes, and those of pages all zero.</summary>
+    private static readonly long[] KindFills = new long[ForView];
+    private static readonly long[] KindBytes = new long[ForView];
+    private static readonly long[] KindZeroBytes = new long[ForView];
+
+    /// <summary>The kind of the creation fill this thread is making; 0 for none.</summary>
     [ThreadStatic]
-    private static bool _creating;
+    private static int _creating;
 
     private static long _bytes;
     private static long _zeroBytes;
@@ -27,11 +37,19 @@ internal static unsafe class TextureCreationFills
     private static long _againZero;
     private static long _againSoon;
 
-    /// <summary>Runs <paramref name="fill"/> as a creation fill on this thread.</summary>
-    public static void Creating(Action fill)
+    /// <summary>
+    /// Runs <paramref name="fill"/> as a creation fill on this thread, of a texture made for a view
+    /// (<paramref name="forView"/>) or one the game placed.
+    /// </summary>
+    public static void Creating(bool forView, Action fill)
     {
-        bool before = _creating;
-        _creating = true;
+        int before = _creating;
+        _creating = Placed;
+
+        if (forView)
+        {
+            _creating = ForView;
+        }
 
         try
         {
@@ -46,7 +64,9 @@ internal static unsafe class TextureCreationFills
     /// <summary>A whole fill of <paramref name="texture"/> with page hashes <paramref name="pages"/> was uploaded; counted when it is a creation fill.</summary>
     public static void Filled(GpuTexture texture, ulong[] pages)
     {
-        if (!_creating)
+        int kind = _creating;
+
+        if (kind == 0)
         {
             return;
         }
@@ -62,6 +82,10 @@ internal static unsafe class TextureCreationFills
                 zero += length;
             }
         }
+
+        Interlocked.Increment(ref KindFills[kind - 1]);
+        Interlocked.Add(ref KindBytes[kind - 1], (long)texture.Size);
+        Interlocked.Add(ref KindZeroBytes[kind - 1], (long)zero);
 
         Interlocked.Add(ref _bytes, (long)texture.Size);
         Interlocked.Add(ref _zeroBytes, (long)zero);
@@ -92,7 +116,15 @@ internal static unsafe class TextureCreationFills
     /// <summary>The sample line's fragment.</summary>
     public static string Summary()
     {
-        return $"; creation fills: {Interlocked.Read(ref _bytes) >> MebibyteShift} MiB ({Interlocked.Read(ref _zeroBytes) >> MebibyteShift} MiB in pages all zero), {Interlocked.Read(ref _again) >> MebibyteShift} MiB of them uploaded again by a refresh ({Interlocked.Read(ref _againSoon) >> MebibyteShift} MiB within a frame; {Interlocked.Read(ref _againZero) >> MebibyteShift} MiB of their pages were all zero)";
+        string kinds = $"{Kind(ForView)} of views' textures, {Kind(Placed)} of placed textures";
+
+        return $"; creation fills: {Interlocked.Read(ref _bytes) >> MebibyteShift} MiB ({Interlocked.Read(ref _zeroBytes) >> MebibyteShift} MiB in pages all zero), {Interlocked.Read(ref _again) >> MebibyteShift} MiB of them uploaded again by a refresh ({Interlocked.Read(ref _againSoon) >> MebibyteShift} MiB within a frame; {Interlocked.Read(ref _againZero) >> MebibyteShift} MiB of their pages were all zero); creation fills by kind: {kinds}";
+    }
+
+    /// <summary>"N fills, X MiB (Y MiB all zero)" of one kind.</summary>
+    private static string Kind(int kind)
+    {
+        return $"{Interlocked.Read(ref KindFills[kind - 1])} fills, {Interlocked.Read(ref KindBytes[kind - 1]) >> MebibyteShift} MiB ({Interlocked.Read(ref KindZeroBytes[kind - 1]) >> MebibyteShift} MiB all zero)";
     }
 
     /// <summary>The page hashes of <paramref name="texture"/> with every byte zero, without reading anything.</summary>

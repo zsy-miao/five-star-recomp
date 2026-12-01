@@ -26,22 +26,37 @@ namespace FiveStar.Loader.Shims.D3D12X.Resources;
 /// of CPU-mapped textures) detile at once and only the GPU copies queue in turn. A slot being filled is busy: a fill that
 /// comes round to it waits for it.
 /// </para>
+/// <para>
+/// A game thread's fills and the zero fills do not take the ring's slots but those of a pool each
+/// (<see cref="UploadSlotPool"/>): any slot whose copy has finished, or a new one within the pool's caps, so the thread
+/// that makes a texture does not wait for an earlier copy's turn on the GPU. The copies and their order are the same.
+/// </para>
 /// </summary>
 internal sealed unsafe class GpuTextureUploader : IDisposable
 {
     /// <summary>
-    /// Slots after the shared ones that only fills on a game thread take (a texture made, filled before the game's call
-    /// returns). In one boot's load the game threads spent 11.2 s waiting for a slot and 12.5 s for its previous copy
-    /// behind the refresh worker's uploads, whose threads waited 247 s for slots between them.
+    /// The slots only fills on a game thread take (a texture made, filled before the game's call returns) that are made
+    /// whatever their upload buffers hold; more are made within <see cref="GamePoolBytes"/> (<see cref="UploadSlotPool"/>).
+    /// In one boot's load the game threads spent 11.2 s waiting for a slot and 12.5 s for its previous copy behind the
+    /// refresh worker's uploads, whose threads waited 247 s for slots between them.
     /// </summary>
     internal const int GameSlots = 4;
 
+    /// <summary>The game threads' slots at most: each holds a list and an allocator besides its upload buffer.</summary>
+    internal const int MaxGameSlots = 256;
+
     /// <summary>
-    /// Slots after the game threads' that only zero fills take (<see cref="UploadZeros"/>), on the game threads' queue: they
-    /// hold no upload buffer, so many cost little, and a game thread making textures over memory not written yet (14 of a
-    /// load's 18 GB of fills at creation) waits for a slot's previous copy only after this many.
+    /// The slots only zero fills take (<see cref="UploadZeros"/>) at most, on the game threads' queue: they hold no upload
+    /// buffer, only a list and an allocator, so a game thread making textures over memory not written yet (14 of a load's
+    /// 18 GB of fills at creation) waits for a copy only when this many are still running.
     /// </summary>
-    internal const int ZeroSlots = 32;
+    internal const int MaxZeroSlots = 512;
+
+    /// <summary>
+    /// The upload buffers of the game threads' slots together (256 MiB), past which a fill there takes a slot it has to
+    /// wait for instead of a new one: upload buffers are system memory the heaps over the game's sections share (issue #13).
+    /// </summary>
+    internal const ulong GamePoolBytes = 256UL << 20;
 
     /// <summary>D3D12_RESOURCE_STATE_COPY_DEST (d3d12.h).</summary>
     private const int CopyDestState = 0x400;
@@ -86,9 +101,19 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
     [ThreadStatic]
     private static string? _failure;
 
+    /// <summary>This thread's textures and buffers of slots whose copies finished, let go once it has left the lock.</summary>
+    [ThreadStatic]
+    private static List<ID3D12Resource>? _finishedTargets;
+
+    [ThreadStatic]
+    private static List<nint>? _finishedSources;
+
     private readonly object _gate = new();
     private long _stagingBytes;
-    private readonly UploadSlot?[] _slots = new UploadSlot?[Slots + GameSlots + ZeroSlots];
+    private long _stagingPeak;
+    private readonly UploadSlot?[] _slots = new UploadSlot?[Slots];
+    private readonly UploadSlotPool _gamePool = new(GameSlots, MaxGameSlots, GamePoolBytes);
+    private readonly UploadSlotPool _zeroPool = new(0, MaxZeroSlots, ulong.MaxValue);
     private readonly List<ID3D12Resource> _outgrownZeros = [];
     private readonly AutoResetEvent _completed = new(false);
     private ID3D12Device? _device;
@@ -100,8 +125,6 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
     private ID3D12Fence? _gameFence;
     private ulong _gameSubmitted;
     private int _next;
-    private int _nextGame;
-    private int _nextZero;
     private ID3D12Resource? _zeros;
     private ulong _zeroBytes;
     private ulong _submitted;
@@ -335,23 +358,22 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
             _disposed = true;
 
             // A fill detiling outside the lock still holds its slot: it sees the uploader disposed and lets it go.
-            while (_slots.Any(slot => slot?.Busy == true))
+            while (AllSlots().Any(slot => slot.Busy))
             {
                 Monitor.Wait(_gate);
             }
 
             bool finished = TryWaitFor(_fence, Volatile.Read(ref _submitted)) & TryWaitFor(_gameFence, Volatile.Read(ref _gameSubmitted));
 
-            for (int i = 0; i < _slots.Length; i++)
+            // A slot whose copy may still run is left alone: freeing its buffers or texture under the GPU is worse than a leak at exit.
+            if (finished)
             {
-                // A slot whose copy may still run is left alone: freeing its buffers or texture under the GPU is worse than a leak at exit.
-                if (finished)
-                {
-                    _slots[i]?.Dispose();
-                }
-
-                _slots[i] = null;
+                AllSlots().ToList().ForEach(slot => slot.Dispose());
             }
+
+            Array.Clear(_slots);
+            _gamePool.Clear();
+            _zeroPool.Clear();
 
             if (finished)
             {
@@ -368,6 +390,7 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
             _queue = null;
             _gameQueue = null;
             _device = null;
+            Monitor.PulseAll(_gate);
         }
     }
 
@@ -428,67 +451,135 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
     /// <summary>A busy slot for the fill of <paramref name="resource"/>, ready for its copies; null when the uploader is disposed.</summary>
     private Fill? Reserved(ID3D12Resource resource, int count, ulong total, bool onGpu, bool zeros)
     {
-        var (index, slot, created) = Reserve(zeros);
-        TextureUploadProfile.Mark(TextureUploadProfile.Slot);
+        var kind = KindOf(zeros);
+        bool retry = false;
+        Fill? fill = null;
 
-        if (slot is null)
+        // A second round only after the desktop refused a new pooled slot its upload buffer: on a slot the pool has.
+        do
         {
-            resource.Dispose();
+            var (slot, created) = Reserve(kind, total, reuse: retry);
+            TextureUploadProfile.Mark(TextureUploadProfile.Slot);
 
-            return null;
-        }
-
-        try
-        {
-            var fence = _fence!;
-
-            if (index >= Slots)
+            if (slot is null)
             {
-                fence = _gameFence!;
+                resource.Dispose();
+
+                return null;
             }
 
-            Ready(slot, fence, created, total, onGpu);
-        }
-        catch
-        {
-            // Nothing of this slot runs on the GPU: the texture is let go, and the slot is dropped for a new one (its list
-            // may be open), or left as it was when its previous copy did not finish.
-            resource.Dispose();
-            Unreserve(index, slot, drop: !slot.Waiting);
+            try
+            {
+                Ready(slot, created, total, onGpu);
+                fill = new Fill(slot, resource, count);
+            }
+            catch (Exception exception) when (created && !retry && slot.Kind != UploadSlotKind.Shared && Expected(exception))
+            {
+                // A new pooled slot's upload buffer was refused: the fill takes one of the slots its pool has, if any.
+                retry = Unreserve(slot, drop: true, again: true);
 
-            throw;
-        }
+                if (!retry)
+                {
+                    resource.Dispose();
 
-        return new Fill(slot, index, resource, count);
+                    throw;
+                }
+            }
+            catch
+            {
+                // Nothing of this slot runs on the GPU: the texture is let go, and the slot is dropped for a new one (its list
+                // may be open), or left as it was when its previous copy did not finish.
+                resource.Dispose();
+                _ = Unreserve(slot, drop: !slot.Waiting, again: false);
+
+                throw;
+            }
+        }
+        while (fill is null);
+
+        return fill;
     }
 
-    /// <summary>Under the lock: the next slot, made busy (a new one when there is none yet); none when the uploader is disposed.</summary>
-    private (int Index, UploadSlot? Slot, bool Created) Reserve(bool zeros)
+    /// <summary>The slots a fill takes: a zero fill's, a game thread's (<see cref="GameSlots"/>), or the shared ring's.</summary>
+    private static UploadSlotKind KindOf(bool zeros)
     {
+        if (zeros)
+        {
+            return UploadSlotKind.Zero;
+        }
+
+        if (TextureUploadProfile.OnGameThread)
+        {
+            return UploadSlotKind.Game;
+        }
+
+        return UploadSlotKind.Shared;
+    }
+
+    /// <summary>
+    /// A slot of <paramref name="kind"/> for a fill of <paramref name="total"/> bytes, made busy under the lock (a new
+    /// one when there is none yet, or when its pool may grow and not <paramref name="reuse"/>); none when the uploader
+    /// is disposed. The textures of pooled slots whose copies finished are let go once the lock is left.
+    /// </summary>
+    private (UploadSlot? Slot, bool Created) Reserve(UploadSlotKind kind, ulong total, bool reuse)
+    {
+        var targets = _finishedTargets ??= [];
+        var sources = _finishedSources ??= [];
+        (UploadSlot? Slot, bool Created) taken;
+
         lock (_gate)
         {
             if (_disposed)
             {
-                return (0, null, false);
+                return (null, false);
             }
 
-            var (index, slot, created) = TakeSlot(zeros);
-            slot.Busy = true;
+            if (kind == UploadSlotKind.Shared)
+            {
+                taken = TakeSlot();
+            }
+            else
+            {
+                taken = TakePooled(kind, total, reuse, targets, sources);
+            }
 
-            return (index, slot, created);
+            if (taken.Slot is not null)
+            {
+                taken.Slot.Busy = true;
+            }
         }
+
+        targets.ForEach(target => target.Dispose());
+        targets.Clear();
+        sources.ForEach(source => Native.ComObject.Release(source));
+        sources.Clear();
+
+        return taken;
     }
 
     /// <summary>
     /// Outside the lock: the busy slot's previous copy finished, its texture let go, its list open and its upload buffer
     /// (or, <paramref name="onGpu"/>, its scratch buffer) of <paramref name="total"/> bytes.
     /// </summary>
-    private void Ready(UploadSlot slot, ID3D12Fence fence, bool created, ulong total, bool onGpu)
+    private void Ready(UploadSlot slot, bool created, ulong total, bool onGpu)
     {
         if (!created)
         {
+            var fence = _fence!;
+
+            if (slot.Kind != UploadSlotKind.Shared)
+            {
+                fence = _gameFence!;
+            }
+
             slot.Waiting = true;
-            WaitFor(fence, slot.Fence, slot.Completed);
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+
+            if (WaitFor(fence, slot.Fence, slot.Completed))
+            {
+                TextureUploadProfile.Waited(slot.Kind == UploadSlotKind.Zero, start);
+            }
+
             slot.Waiting = false;
             slot.Finish();
             slot.Allocator.Reset();
@@ -525,8 +616,11 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
         slot.ScratchSize = size;
     }
 
-    /// <summary>Under the lock: a reserved slot no fill used goes back, or is dropped for a new one.</summary>
-    private void Unreserve(int index, UploadSlot slot, bool drop)
+    /// <summary>
+    /// Under the lock: a reserved slot no fill used goes back, or is dropped for a new one. With <paramref name="again"/>
+    /// (a new pooled slot the desktop refused its upload buffer) its pool makes no more slots; true when it has others.
+    /// </summary>
+    private bool Unreserve(UploadSlot slot, bool drop, bool again)
     {
         lock (_gate)
         {
@@ -535,11 +629,38 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
 
             if (drop)
             {
-                Drop(index, slot);
+                Drop(slot);
             }
 
             Monitor.PulseAll(_gate);
+
+            if (!again)
+            {
+                return false;
+            }
+
+            var pool = Pool(slot.Kind);
+            pool.Freeze();
+
+            return pool.Count > 0;
         }
+    }
+
+    /// <summary>The pool of the game threads' slots or of the zero fills'.</summary>
+    private UploadSlotPool Pool(UploadSlotKind kind)
+    {
+        if (kind == UploadSlotKind.Zero)
+        {
+            return _zeroPool;
+        }
+
+        return _gamePool;
+    }
+
+    /// <summary>The slots there are, of the shared ring and of both pools.</summary>
+    private IEnumerable<UploadSlot> AllSlots()
+    {
+        return _slots.OfType<UploadSlot>().Concat(_gamePool.Slots).Concat(_zeroPool.Slots);
     }
 
     /// <summary>
@@ -565,7 +686,7 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
                 slot.Target = fill.Resource;
 
                 // The two queues are not ordered otherwise: a copy waits for the texture's last copy on the other one.
-                if (fill.Index >= Slots)
+                if (slot.Kind != UploadSlotKind.Shared)
                 {
                     After(_gameQueue!, _fence!, Volatile.Read(ref texture.SharedCopy));
                     Volatile.Write(ref texture.GameCopy, Submit(_gameQueue!, _gameFence!, slot, ref _gameSubmitted, DebugLayer.GpuTimings.GameUploadQueue));
@@ -625,19 +746,25 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
         {
             fill.Resource.Dispose();
             fill.Slot.Busy = false;
-            Drop(fill.Index, fill.Slot);
+            Drop(fill.Slot);
             Monitor.PulseAll(_gate);
         }
     }
 
-    /// <summary>Drops <paramref name="slot"/> (its list open, nothing of it on the GPU); the next fill at <paramref name="index"/> makes a new one.</summary>
-    private void Drop(int index, UploadSlot slot)
+    /// <summary>Drops <paramref name="slot"/> (its list open, nothing of it on the GPU); a later fill makes a new one.</summary>
+    private void Drop(UploadSlot slot)
     {
-        if (ReferenceEquals(_slots[index], slot))
+        if (slot.Kind != UploadSlotKind.Shared)
         {
-            _slots[index] = null;
+            Pool(slot.Kind).Remove(slot);
+        }
+        else if (ReferenceEquals(_slots[slot.Index], slot))
+        {
+            _slots[slot.Index] = null;
         }
 
+        Interlocked.Add(ref _stagingBytes, -(long)slot.Size);
+        slot.Size = 0;
         slot.Dispose();
     }
 
@@ -699,26 +826,10 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
     /// Under the lock: the next slot once no fill holds it (a new one, its list open, when there is none), and whether it
     /// is new; the next fill takes the slot after it. The slot's previous copy may still run (<see cref="Ready"/>).
     /// </summary>
-    private (int Index, UploadSlot Slot, bool Created) TakeSlot(bool zeros)
+    private (UploadSlot? Slot, bool Created) TakeSlot()
     {
-        int index;
-
-        // A zero fill takes a zero slot, a game thread's fill one of its own slots (GameSlots), the others the shared ring.
-        if (zeros)
-        {
-            index = Slots + GameSlots + _nextZero;
-            _nextZero = (_nextZero + 1) % ZeroSlots;
-        }
-        else if (TextureUploadProfile.OnGameThread)
-        {
-            index = Slots + _nextGame;
-            _nextGame = (_nextGame + 1) % GameSlots;
-        }
-        else
-        {
-            index = _next;
-            _next = (index + 1) % Slots;
-        }
+        int index = _next;
+        _next = (index + 1) % Slots;
 
         // Another thread may still be filling this slot (detiling outside the lock): its copy is submitted first.
         while (_slots[index]?.Busy == true)
@@ -726,23 +837,62 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
             Monitor.Wait(_gate);
         }
 
+        if (_disposed)
+        {
+            return (null, false);
+        }
+
         var slot = _slots[index];
         bool created = slot is null;
 
         if (slot is null)
         {
-            slot = new UploadSlot(_device!);
+            slot = new UploadSlot(_device!, UploadSlotKind.Shared, index);
             _slots[index] = slot;
         }
 
-        return (index, slot, created);
+        return (slot, created);
     }
 
-    private void WaitFor(ID3D12Fence fence, ulong value, AutoResetEvent completed)
+    /// <summary>
+    /// Under the lock: a slot of the pool of <paramref name="kind"/> for a fill of <paramref name="total"/> bytes
+    /// (<see cref="UploadSlotPool.Take"/>), a new one when the pool may grow, and whether it is new; none when the
+    /// uploader was disposed meanwhile. While other fills hold every slot it waits for one to be submitted.
+    /// </summary>
+    private (UploadSlot? Slot, bool Created) TakePooled(UploadSlotKind kind, ulong total, bool reuse, List<ID3D12Resource> targets, List<nint> sources)
+    {
+        var pool = Pool(kind);
+        var slot = pool.Take(_gameFence!.CompletedValue, total, reuse, targets, sources, out bool make);
+
+        while (slot is null && !make)
+        {
+            Monitor.Wait(_gate);
+
+            if (_disposed)
+            {
+                return (null, false);
+            }
+
+            slot = pool.Take(_gameFence!.CompletedValue, total, reuse, targets, sources, out make);
+        }
+
+        if (slot is not null)
+        {
+            return (slot, false);
+        }
+
+        slot = new UploadSlot(_device!, kind, 0);
+        pool.Add(slot);
+
+        return (slot, true);
+    }
+
+    /// <summary>Waits for <paramref name="fence"/> to reach <paramref name="value"/>; false when it had already.</summary>
+    private bool WaitFor(ID3D12Fence fence, ulong value, AutoResetEvent completed)
     {
         if (value == 0 || fence.CompletedValue >= value)
         {
-            return;
+            return false;
         }
 
         fence.SetEventOnCompletion(value, completed.SafeWaitHandle.DangerousGetHandle()).CheckError();
@@ -763,6 +913,8 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
 
             completed.WaitOne(WaitMilliseconds);
         }
+
+        return true;
     }
 
     private bool TryWaitFor(ID3D12Fence? fence, ulong value)
@@ -774,7 +926,7 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
 
         try
         {
-            WaitFor(fence, value, _completed);
+            _ = WaitFor(fence, value, _completed);
 
             return true;
         }
@@ -810,11 +962,75 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
         slot.Data = (byte*)data;
         slot.Size = size;
 
-        Interlocked.Add(ref _stagingBytes, (long)size);
+        long held = Interlocked.Add(ref _stagingBytes, (long)size);
+        long peak = Interlocked.Read(ref _stagingPeak);
+
+        while (held > peak)
+        {
+            long seen = Interlocked.CompareExchange(ref _stagingPeak, held, peak);
+
+            if (seen == peak)
+            {
+                break;
+            }
+
+            peak = seen;
+        }
     }
 
     /// <summary>The bytes of the upload buffers the slots keep (write-combined system memory).</summary>
     public long StagingBytes => Interlocked.Read(ref _stagingBytes);
+
+    /// <summary>The most bytes the slots' upload buffers held at once.</summary>
+    public long StagingPeakBytes => Interlocked.Read(ref _stagingPeak);
+
+    /// <summary>The upload buffers' bytes past which the game threads' fills make no more slots (<see cref="GamePoolBytes"/>; tests lower it).</summary>
+    internal ulong GamePoolByteCap
+    {
+        get => _gamePool.ByteCap;
+        set => _gamePool.ByteCap = value;
+    }
+
+    /// <summary>The game threads' slots there are.</summary>
+    internal int GamePoolSlots
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _gamePool.Count;
+            }
+        }
+    }
+
+    /// <summary>The slots that hold a texture: their last copy's, until a fill finds the copy finished.</summary>
+    internal int HeldTextures
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return AllSlots().Count(slot => slot.Target is not null);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The sample line's fragment: the upload buffers' bytes now and at their peak, and the pools of the game threads'
+    /// and the zero fills' slots with the fills that had to wait for a copy at a cap.
+    /// </summary>
+    public string Summary()
+    {
+        const int MebibyteShift = 20;
+
+        lock (_gate)
+        {
+            string game = $"game threads' slots {_gamePool.Count} (most {_gamePool.Peak}, {_gamePool.Bytes >> MebibyteShift} MiB of {_gamePool.ByteCap >> MebibyteShift}, {_gamePool.CapWaits} fills waited at the cap)";
+            string zero = $"zero fills' slots {_zeroPool.Count} (most {_zeroPool.Peak} of {MaxZeroSlots}, {_zeroPool.CapWaits} fills waited at the cap)";
+
+            return $"; upload buffers {StagingBytes >> MebibyteShift} MiB, {StagingPeakBytes >> MebibyteShift} MiB at their peak; {game}; {zero}";
+        }
+    }
 
     private static ID3D12Resource UploadBuffer(ID3D12Device device, ulong size)
     {
@@ -1028,72 +1244,6 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
         }
     }
 
-    /// <summary>One upload's list, allocator and upload buffer, the texture its copy writes, and the fence value it signals.</summary>
-    private sealed class UploadSlot : IDisposable
-    {
-        public UploadSlot(ID3D12Device device)
-        {
-            Allocator = device.CreateCommandAllocator(CommandListType.Direct);
-            List = device.CreateCommandList<ID3D12GraphicsCommandList>(0, CommandListType.Direct, Allocator, null);
-        }
-
-        public ID3D12CommandAllocator Allocator { get; }
-
-        public ID3D12GraphicsCommandList List { get; }
-
-        public ID3D12Resource? Staging { get; set; }
-
-        public byte* Data { get; set; }
-
-        public ulong Size { get; set; }
-
-        public ulong Fence { get; set; }
-
-        /// <summary>Whether a fill holds the slot (waiting for its previous copy, detiling into it, recording it outside the lock); no other fill takes it then.</summary>
-        public bool Busy { get; set; }
-
-        /// <summary>Whether the fill holding the slot is waiting for its previous copy (a failed wait leaves the slot as it was).</summary>
-        public bool Waiting { get; set; }
-
-        /// <summary>Signalled when the slot's previous copy finished: the fill waiting on it has its own event.</summary>
-        public AutoResetEvent Completed { get; } = new(false);
-
-        /// <summary>The texture the last upload wrote, referenced until its copy finished.</summary>
-        public ID3D12Resource? Target { get; set; }
-
-        /// <summary>The scratch buffer in video memory a GPU detile writes; null before the first.</summary>
-        public ID3D12Resource? Scratch { get; set; }
-
-        public ulong ScratchSize { get; set; }
-
-        /// <summary>The game-memory buffers the last GPU detile read, one reference each until its copy finished.</summary>
-        public List<nint> Sources { get; } = [];
-
-        /// <summary>After the slot's upload finished: lets its texture and the buffers it read go.</summary>
-        public void Finish()
-        {
-            Target?.Dispose();
-            Target = null;
-
-            foreach (nint source in Sources)
-            {
-                Native.ComObject.Release(source);
-            }
-
-            Sources.Clear();
-        }
-
-        public void Dispose()
-        {
-            Finish();
-            List.Dispose();
-            Allocator.Dispose();
-            Staging?.Dispose();
-            Scratch?.Dispose();
-            Completed.Dispose();
-        }
-    }
-
     /// <summary>One fill's copyable footprints, rows and row sizes per subresource (a thread's, reused).</summary>
     private sealed class Footprints
     {
@@ -1104,6 +1254,6 @@ internal sealed unsafe class GpuTextureUploader : IDisposable
         public ulong[] RowSizes { get; } = new ulong[MaxSubresources];
     }
 
-    /// <summary>A fill between its slot taken and its copy submitted: the slot and its index, the texture's reference, its subresources.</summary>
-    private sealed record Fill(UploadSlot Slot, int Index, ID3D12Resource Resource, int Count);
+    /// <summary>A fill between its slot taken and its copy submitted: the slot, the texture's reference, its subresources.</summary>
+    private sealed record Fill(UploadSlot Slot, ID3D12Resource Resource, int Count);
 }

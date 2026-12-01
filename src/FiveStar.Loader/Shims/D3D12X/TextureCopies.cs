@@ -208,6 +208,11 @@ internal static unsafe class TextureCopies
             D3D12X.Textures.MarkCopiedInto(wrapper->GameAddress, location.Resource);
         }
 
+        if (ResourceStates.ReadOnly(wrapper->Flags))
+        {
+            ReadOnlyTextureUses.Copy(copyState == ResourceStates.CopyDest);
+        }
+
         int current = states.Current(location.Resource, wrapper->HomeState);
 
         if (current == copyState)

@@ -141,7 +141,8 @@ internal sealed unsafe class GpuTextures : IDisposable
         bool gpuWritten = (description->Flags & GpuWrittenFlags) != 0;
         var texture = Register(address, description, desktop, desc.Format, state, gpuWritten);
         Conversion.BeforeRead(texture);
-        FillMade(device, texture);
+        FillMade(device, texture, forView: false);
+        ReadOnlyTextureUses.Made(readOnly, state);
 
         return hr;
     }
@@ -200,15 +201,18 @@ internal sealed unsafe class GpuTextures : IDisposable
         }
 
         Conversion.BeforeRead(texture);
-        FillMade(device, texture);
+        FillMade(device, texture, forView: true);
 
         return texture;
     }
 
-    /// <summary>The fill of a texture just made: from memory, or zeros when nothing was readable (<see cref="TextureCreationFills"/>).</summary>
-    private void FillMade(nint device, GpuTexture texture)
+    /// <summary>
+    /// The fill of a texture just made, for a view (<paramref name="forView"/>) or placed by the game: from memory, or
+    /// zeros when nothing was readable (<see cref="TextureCreationFills"/>).
+    /// </summary>
+    private void FillMade(nint device, GpuTexture texture, bool forView)
     {
-        TextureCreationFills.Creating(() =>
+        TextureCreationFills.Creating(forView, () =>
         {
             Refresh(device, texture);
             ZeroIfUnfilled(device, texture);
@@ -462,7 +466,7 @@ internal sealed unsafe class GpuTextures : IDisposable
     public long UnmappedViewBytes => Interlocked.Read(ref _unmappedViewBytes);
 
     /// <summary>"views' textures over memory never mapped X GB of Y, upload buffers Z GB": the memory this class holds besides the registered textures.</summary>
-    public string MemorySummary => FormattableString.Invariant($"views' textures over memory never mapped {UnmappedViewBytes / BytesPerGigabyte:F2} GB of {UnmappedViewBudget / BytesPerGigabyte:F2}, upload buffers {Uploader.StagingBytes / BytesPerGigabyte:F2} GB");
+    public string MemorySummary => FormattableString.Invariant($"views' textures over memory never mapped {UnmappedViewBytes / BytesPerGigabyte:F2} GB of {UnmappedViewBudget / BytesPerGigabyte:F2}, upload buffers {Uploader.StagingBytes / BytesPerGigabyte:F2} GB ({Uploader.StagingPeakBytes / BytesPerGigabyte:F2} GB at their peak)");
 
     /// <summary>
     /// A read-only texture its first refresh did not fill (its memory not mapped or not readable yet) is filled with zeros:

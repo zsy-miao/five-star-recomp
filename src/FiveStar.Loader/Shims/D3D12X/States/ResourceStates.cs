@@ -117,6 +117,13 @@ internal static class ResourceStates
         return DepthRead | (state & Readable);
     }
 
+    /// <summary>Whether desktop <paramref name="flags"/> make a texture the GPU only reads: no render-target, depth-stencil or unordered-access flag.</summary>
+    [HotPath]
+    public static bool ReadOnly(int flags)
+    {
+        return (flags & (AllowRenderTarget | AllowDepthStencil | AllowUnorderedAccess)) == 0;
+    }
+
     /// <summary>Records the dimension, home state and desktop flags on a resource wrapper (null is ignored).</summary>
     public static unsafe void Record(XboxResourceObject* resource, int dimension, int home, int flags)
     {
