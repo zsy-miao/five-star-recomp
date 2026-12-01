@@ -194,6 +194,58 @@ public sealed unsafe class BvhBuildTests
         }
     }
 
+    /// <summary>
+    /// The CPU builder reads a meshlet geometry through the triangle list its meshlet buffer expands to: one meshlet of
+    /// one triangle over local vertices 1, 2, 3, which the remap table sends to vertices 3, 0, 2 of a float3 stream.
+    /// A stride with bit 15 set is not read.
+    /// </summary>
+    [Fact]
+    public void The_cpu_builder_reads_a_meshlet_geometry_through_its_remap_table()
+    {
+        float[] stream = [10, 0, 0, 20, 0, 0, 30, 0, 0, 40, 0, 0];
+        using var physical = new XMemPhysicalMemory(new LoaderLog(TextWriter.Null, null, false));
+        var memory = new GameMemorySource(physical);
+        var triangles = new List<BvhTriangle>();
+        byte* block = (byte*)NativeMemory.AllocZeroed(0x200);
+
+        try
+        {
+            fixed (float* vertices = stream)
+            {
+                uint* meshlets = (uint*)block;
+                meshlets[0] = 0x80000001;
+                meshlets[1] = 1;
+                meshlets[2] = 4;
+                meshlets[7] = 1 | (2 << 7) | (3 << 14);
+
+                ushort* remap = (ushort*)(block + 12 + 16 + 4);
+                remap[1] = 3;
+                remap[3] = 2;
+
+                byte* geometry = block + 0x100;
+                *(uint*)(geometry + 0x10) = 53;
+                *(uint*)(geometry + 0x14) = 6;
+                *(uint*)(geometry + 0x18) = 3;
+                *(uint*)(geometry + 0x1C) = 4;
+
+                *(ulong*)(geometry + 0x20) = (ulong)meshlets;
+                *(ulong*)(geometry + 0x28) = (ulong)vertices;
+                *(ulong*)(geometry + 0x30) = 12;
+
+                Assert.True(TriangleGeometry.TryAppend(geometry, 0, memory, triangles));
+                Assert.Single(triangles);
+                Assert.Equal([40f, 10f, 30f], new[] { triangles[0].V0.X, triangles[0].V1.X, triangles[0].V2.X });
+
+                *(ulong*)(geometry + 0x30) = 0x8000 | 12;
+                Assert.False(TriangleGeometry.TryAppend(geometry, 0, memory, triangles));
+            }
+        }
+        finally
+        {
+            NativeMemory.Free(block);
+        }
+    }
+
     [Fact]
     public void Counters_list_skips_by_reason_most_frequent_first()
     {
