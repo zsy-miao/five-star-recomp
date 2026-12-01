@@ -64,12 +64,15 @@ internal static class CaptureOutput
 
         var program = CaptureProgram.Write(writer.Folder, plan.Pipeline, plan.Mesh);
 
+        var dispatches = Dispatches(plan, readback);
+
         if (plan.Mesh)
         {
-            MeshOutputs(writer, plan, program);
+            dispatches = MeshDispatch(writer, dispatches, plan.Indirect is not null);
+            MeshOutputs(writer, program, dispatches);
         }
 
-        return writer.Finish(plan.Pipeline, program, plan.UserConstants, plan.UserData, Dispatches(plan, readback), DescriptorWindow.FallbackTableSlot);
+        return writer.Finish(plan.Pipeline, program, plan.UserConstants, plan.UserData, dispatches, DescriptorWindow.FallbackTableSlot);
     }
 
     /// <summary>The window: null view records, sampler records naming their index, then the bytes of the tables read.</summary>
@@ -154,9 +157,9 @@ internal static class CaptureOutput
     /// before, as the UAVs of the mesh fallback table, each group's slot sized from the program's shape and the draw's
     /// group counts. None when the HLSL is not at hand or the outputs would pass <see cref="MaxMeshOutputBytes"/>.
     /// </summary>
-    private static void MeshOutputs(CaptureWriter writer, CapturePlan plan, CapturedProgram program)
+    private static void MeshOutputs(CaptureWriter writer, CapturedProgram program, List<CapturedDispatch> dispatches)
     {
-        if (program.Hlsl is null || plan.Direct is null)
+        if (program.Hlsl is null || dispatches.Count == 0)
         {
             writer.Note("mesh outputs: no HLSL or no group counts, the replay has nowhere to write the geometry");
 
@@ -164,7 +167,7 @@ internal static class CaptureOutput
         }
 
         var (_, maxVertices, maxPrimitives, stride) = MeshComputeFallback.Shape(File.ReadAllText(writer.Folder.PathOf(program.Hlsl)));
-        ulong groups = (ulong)plan.Direct.X * plan.Direct.Y * plan.Direct.Z;
+        ulong groups = (ulong)dispatches[0].X * dispatches[0].Y * dispatches[0].Z;
         var (vertices, indices, counts) = MeshReplayOutputs.Bytes(groups, maxVertices, maxPrimitives, stride);
 
         if (vertices + indices + counts > MaxMeshOutputBytes)
@@ -183,6 +186,25 @@ internal static class CaptureOutput
             writer.Add(shape, [], []);
             writer.View(DescriptorWindow.FallbackTableSlot + (uint)slot, CapturedViewKind.UnorderedAccess, id, CaptureViews.Bytes(BufferViewDescription.RawUnorderedAccess((uint)(sizes[slot] / DwordBytes))));
         }
+    }
+
+    /// <summary>
+    /// A mesh draw's group counts as one dispatch: an ExecuteIndirect of mesh records runs the same program with the
+    /// same root arguments for each record (its signature holds the counts only), so a group's output depends on its
+    /// group id alone and one DispatchMesh of the largest counts covers every group the records ran. A record runs as
+    /// (x, 1, 1), as the loader runs it: its second and third counts are 0 or garbage in the game's records.
+    /// </summary>
+    private static List<CapturedDispatch> MeshDispatch(CaptureWriter writer, List<CapturedDispatch> records, bool indirect)
+    {
+        if (!indirect || records.Count == 0)
+        {
+            return records;
+        }
+
+        var largest = new CapturedDispatch(records.Max(record => record.X), 1, 1);
+        writer.Note($"mesh records: {records.Count}, replayed as one DispatchMesh({largest.X}, {largest.Y}, {largest.Z}) (the records differ in their group counts only)");
+
+        return [largest];
     }
 
     /// <summary>The 4 GiB spans the game memory ranges touch: the map's page tables.</summary>

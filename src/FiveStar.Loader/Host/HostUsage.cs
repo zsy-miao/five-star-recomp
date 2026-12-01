@@ -215,6 +215,8 @@ internal static class HostUsage
                                  for fivestar shader replay
           --capture-dispatch-dir <dir>  where the captures go (default: captures)
           --capture-dispatch-cap <MiB>  bytes one capture keeps at most, before and after together (default: 768)
+          --capture-dispatch-keep <a>+<n>,...  console address ranges (hex) every capture keeps whatever the cap
+                                 (a pool range or constant buffer a replay needs that the planner does not find)
           --keep-unmapped-textures  keep textures over memory the game unmapped that no view record names (default:
                                  retired after 120 presents unmapped and 60 unnamed, their views nulled)
           --frame-rate <r>       30 (the console's, default), 60 or uncapped: the frame events' interval and vsync

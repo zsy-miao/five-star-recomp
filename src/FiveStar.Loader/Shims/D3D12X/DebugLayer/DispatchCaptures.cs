@@ -11,7 +11,8 @@ namespace FiveStar.Loader.Shims.D3D12X.DebugLayer;
 
 /// <summary>
 /// <c>--capture-dispatch &lt;text&gt;[@n],...</c>: the n-th Dispatch or compute ExecuteIndirect (1 by default) of a
-/// compute pipeline whose name holds the text, or the n-th direct DispatchMesh of a mesh pipeline whose name holds it,
+/// compute pipeline whose name holds the text, or the n-th DispatchMesh or ExecuteIndirect of mesh records of a mesh
+/// pipeline whose name holds it,
 /// is captured into <c>--capture-dispatch-dir</c>, for
 /// <c>fivestar shader replay</c> (<see cref="FiveStar.Graphics.Replay.DispatchCapture"/>). While the game records it, its
 /// reach is found (<see cref="CapturePlanner"/>) and every resource it reaches is copied into a readback buffer right
@@ -179,12 +180,15 @@ internal static unsafe class DispatchCaptures
         }
     }
 
-    /// <summary>Before a compute ExecuteIndirect (wrapped argument and count buffers): captured with its records.</summary>
-    public static void BeforeIndirect(XboxObject* list, nint arguments, ulong argumentOffset, uint stride, uint maxCount, nint count, ulong countOffset)
+    /// <summary>
+    /// Before a compute ExecuteIndirect, or with <paramref name="mesh"/> an ExecuteIndirect of mesh records (wrapped
+    /// argument and count buffers): captured with its records.
+    /// </summary>
+    public static void BeforeIndirect(XboxObject* list, nint arguments, ulong argumentOffset, uint stride, uint maxCount, nint count, ulong countOffset, bool mesh = false)
     {
         try
         {
-            var plan = Match(list);
+            var plan = Match(list, mesh);
 
             if (plan is null)
             {

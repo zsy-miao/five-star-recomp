@@ -236,10 +236,16 @@ Buffers are copied in the state the list left them in (no transition; the debug 
 are not captured: they would need the pipeline's fixed-function state, the render and depth targets, vertex and index
 buffers and the vertex and pixel programs linked, all of which the draw trace (`--d3d12-trace-draws`) already reads.
 
-**Mesh draws.** `--capture-dispatch` also captures the n-th direct DispatchMesh of a mesh pipeline whose name holds
-the text (an ExecuteIndirect of mesh records is not captured yet): the graphics bind point's user data, tables and the
-memory they reach, the group counts, and the pipeline's mesh half as the program (profile `ms`, its FSSM and HLSL, no
-DXIL). A replay runs the mesh program in a compute form (`MeshComputeFallback.ReplayRewrite`) in which each group
+**Mesh draws.** `--capture-dispatch` also captures the n-th DispatchMesh or ExecuteIndirect of mesh records of a mesh
+pipeline whose name holds the text: the graphics bind point's user data, the mesh program's own tables (its SGPR n is
+user-data dword n - 8; not the root's tables, which the pixel program shares, nor the textures of table 0, which an
+SGPR holding no table names) and the memory they reach, the root's CBV, SRV and UAV memory, the group counts, and the
+pipeline's mesh half as the program (profile `ms`, its FSSM and HLSL, no DXIL). The records of an ExecuteIndirect
+differ in their group counts only (the signature holds nothing else), so a group's output depends on its group id
+alone: they replay as one DispatchMesh of the largest count, each as (x, 1, 1) as the loader runs them.
+`--capture-dispatch-keep <address>+<bytes>,...` (hex) keeps those ranges of game memory in every capture whatever the
+cap, for memory a program reaches through a pointer it builds itself (a pool range of instance records, a constant
+buffer of counts). A replay runs the mesh program in a compute form (`MeshComputeFallback.ReplayRewrite`) in which each group
 writes its vertex records, triangles and counts {vertices, triangles} to a slot of its own, the three buffers
 `mesh-vertices`, `mesh-indices` and `mesh-counts` bound as the mesh fallback table's UAVs. The geometry is the same
 words whatever order the groups ran in, so two forms of a program can be compared on the game's real inputs:

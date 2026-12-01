@@ -190,6 +190,13 @@ internal static unsafe class CapturePlanner
 
         uint index = record[DescriptorWindow.MirroredDesktopDword];
 
+        // A mesh draw's table 0 is an SGPR that holds no table: its records named some 500 textures of other draws,
+        // which took the cap from the game memory the program reads.
+        if (!own && plan.Mesh)
+        {
+            return;
+        }
+
         if (index >= DescriptorWindow.ReservedViews && index < DescriptorWindow.MaxViews && plan.SeenIndices.Add(index))
         {
             CaptureViews.View(list, plan, index, heap.Start + (nint)((ulong)index * heap.Increment));

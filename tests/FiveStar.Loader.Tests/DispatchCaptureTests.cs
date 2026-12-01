@@ -102,6 +102,17 @@ public sealed class DispatchCaptureTests : IDisposable
         }
     }
 
+    /// <summary><c>--capture-dispatch-keep</c>: console address ranges in hex, 0x optional; a range that does not parse refuses the list.</summary>
+    [Fact]
+    public void Kept_ranges_parse_as_hex_address_and_bytes()
+    {
+        (ulong Start, ulong Bytes)[] expected = [(0x2A0_1234_0000UL, 0x4B0_0000UL), (0x5_0000_0000UL, 0x1_0000UL)];
+        Assert.Equal(expected, CaptureMemory.ParseKept("0x2a012340000+0x4b00000, 500000000+10000")!.ToArray());
+        Assert.Null(CaptureMemory.ParseKept("0x2a012340000"));
+        Assert.Null(CaptureMemory.ParseKept("0x2a012340000+0"));
+        Assert.Null(CaptureMemory.ParseKept("zz+10"));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_folder))

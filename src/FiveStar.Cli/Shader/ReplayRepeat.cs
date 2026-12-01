@@ -11,7 +11,8 @@ namespace FiveStar.Cli.Shader;
 
 /// <summary>
 /// <c>--repeat N</c>: the capture replayed N times on fresh bindings, each run's outputs compared with the first run's
-/// (a program that writes other words on the same inputs races or reads something unset), and after each run the
+/// over their data, not a texture row's padding (a program that writes other words on the same inputs races or reads
+/// something unset), and after each run the
 /// window guard's cap table as the program left it: per program that ran into a cap, its id and the threads past the
 /// block cap, groups past the round bound and waves past the loop cap (rdna_prelude ss_cap_hit). The table's offset
 /// is the <c>FIVESTAR_CAP_TABLE</c> define of the program's header.
@@ -31,6 +32,7 @@ internal static partial class ReplayRepeat
         var table = TableOffset(capture.Program.Header);
         var watched = capture with { Resources = [.. capture.Resources.Select(Watched)] };
         var replay = new DispatchReplay(device.Device) { ImportGameMemory = importGameMemory };
+        var resources = capture.Resources.ToDictionary(resource => resource.Id, StringComparer.Ordinal);
         IReadOnlyDictionary<string, byte[]>? first = null;
         var same = true;
 
@@ -47,7 +49,7 @@ internal static partial class ReplayRepeat
             }
             else
             {
-                differing = [.. outputs.Where(output => output.Key != WindowId && !output.Value.AsSpan().SequenceEqual(first[output.Key])).Select(output => output.Key)];
+                differing = [.. outputs.Where(output => output.Key != WindowId && Differs(resources[output.Key], first[output.Key], output.Value)).Select(output => output.Key)];
             }
 
             same &= differing.Count == 0;
@@ -56,6 +58,15 @@ internal static partial class ReplayRepeat
         }
 
         return same;
+    }
+
+    /// <summary>
+    /// Whether two runs wrote different data: a texture's rows only, as the comparison with a capture does (a row's
+    /// padding in a readback buffer is whatever the buffer held, which made 3D textures look different from run to run).
+    /// </summary>
+    private static bool Differs(CapturedResource resource, byte[] first, byte[] output)
+    {
+        return OutputComparison.Compare(resource, first, output, null, 0).Differing != 0;
     }
 
     /// <summary>The cap table's byte offset in the window from the program's defines; null when the program has none.</summary>

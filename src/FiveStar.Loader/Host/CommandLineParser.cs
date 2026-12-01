@@ -656,9 +656,19 @@ internal sealed class CommandLineParser
 
     private const int MebibyteShift = 20;
 
-    /// <summary><c>--capture-dispatch &lt;text&gt;[@n],...</c>, <c>--capture-dispatch-dir &lt;dir&gt;</c> and <c>--capture-dispatch-cap &lt;MiB&gt;</c>.</summary>
+    /// <summary>
+    /// <c>--capture-dispatch &lt;text&gt;[@n],...</c>, <c>--capture-dispatch-dir &lt;dir&gt;</c>, <c>--capture-dispatch-cap &lt;MiB&gt;</c>
+    /// and <c>--capture-dispatch-keep &lt;address&gt;+&lt;bytes&gt;,...</c>.
+    /// </summary>
     private bool SetCaptureDispatch(string option)
     {
+        if (option == "--capture-dispatch-keep")
+        {
+            Shims.D3D12X.DebugLayer.CaptureMemory.Kept = Shims.D3D12X.DebugLayer.CaptureMemory.ParseKept(Next()) ?? throw new CommandLineException("--capture-dispatch-keep takes console address ranges <hex address>+<hex bytes>, comma-separated");
+
+            return true;
+        }
+
         if (option == "--capture-dispatch-cap")
         {
             Shims.D3D12X.DebugLayer.CaptureViews.MaxSourceBytes = ulong.Parse(Next(), System.Globalization.CultureInfo.InvariantCulture) << MebibyteShift;
@@ -764,7 +774,7 @@ internal sealed class CommandLineParser
                 return SetViewLiveness();
             case "--d3d12-nan-scan" or "--d3d12-nan-scan-dwords" or "--trace-exposure" or "--trace-views":
                 return SetNanScan(option);
-            case "--capture-dispatch" or "--capture-dispatch-dir" or "--capture-dispatch-cap":
+            case "--capture-dispatch" or "--capture-dispatch-dir" or "--capture-dispatch-cap" or "--capture-dispatch-keep":
                 return SetCaptureDispatch(option);
             case "--keep-unmapped-textures":
                 _options.KeepUnmappedTextures = true;
