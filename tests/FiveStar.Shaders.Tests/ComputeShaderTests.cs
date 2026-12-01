@@ -115,6 +115,19 @@ public sealed class ComputeShaderTests : IClassFixture<WarpFixture>
     }
 
     [WarpFact]
+    public void A_compute_program_with_packed_f16_arithmetic_converts_by_f32_arithmetic()
+    {
+        var runner = new ComputeCaseRunner(_fixture);
+        var packed = runner.Translate(ComputeCases.Find(ComputeWaveCases.PackedHalfMath));
+        var other = runner.Translate(ComputeCases.Find(ComputeWaveCases.UniformFirstLane));
+
+        Assert.Contains("uint f32tof16_even(float f)", packed, StringComparison.Ordinal);
+        Assert.Contains("f32tof16_even(f16tof32(", packed, StringComparison.Ordinal);
+        Assert.DoesNotContain("f32tof16_rne(", packed, StringComparison.Ordinal);
+        Assert.DoesNotContain("f32tof16_even", other, StringComparison.Ordinal);
+    }
+
+    [WarpFact]
     public void A_branch_over_a_loop_is_not_entered_always_in_the_superstep_form()
     {
         var hlsl = new ComputeCaseRunner(_fixture).TranslateSupersteps(ComputeWaveCases.LoopInSkippedPathCase());

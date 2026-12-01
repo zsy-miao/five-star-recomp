@@ -123,6 +123,7 @@ public static class ComputeWaveCases
             .Append(VccLoopExitCase())
             .Append(ExecLowHalfCase())
             .Append(LdsWriteAfterReadCase())
+            .Append(PackedHalfMathCase())
             .Append(MaskHighHalfPathCase())
             .Append(MoveLowHalfAfterMaskCase())
             .Append(LowDwordOperationsOnMaskCase())
@@ -406,6 +407,38 @@ public static class ComputeWaveCases
             Wave = 64,
             LdsBytes = 256,
         };
+    }
+
+    /// <summary>The name of <see cref="PackedHalfMathCase"/>.</summary>
+    public const string PackedHalfMath = "cs_packed_half_math";
+
+    // Packed f16 arithmetic in a compute program: each thread's own half in the low word (1.0 and up in steps of 37
+    // last places) and a constant in the high one, times and plus two constants. Products and sums need rounding, to
+    // nearest even as the console does; the translation converts through f32tof16_even (Core.EvenHalf).
+    private static ComputeCase PackedHalfMathCase()
+    {
+        const string Program = """
+            v_mul_u32_u24_e32 v13, 37, v41
+            v_add_nc_u32_e32 v13, 0x3c00, v13
+            v_or_b32_e32 v13, 0x41230000, v13
+            v_mov_b32_e32 v14, 0x3e554055
+            v_pk_mul_f16 v20, v13, v14
+            v_pk_add_f16 v21, v13, v14
+            """;
+
+        static float Widened(uint bits) => (float)BitConverter.UInt16BitsToHalf((ushort)bits);
+
+        static uint Bits(float value) => BitConverter.HalfToUInt16Bits((Half)value);
+
+        static Expected[] Results(ComputeThread thread)
+        {
+            var low = Widened(0x3c00u + (37u * (uint)thread.Id));
+            var (high, lowConstant, highConstant) = (Widened(0x4123), Widened(0x4055), Widened(0x3e55));
+
+            return [Bits(low * lowConstant) | (Bits(high * highConstant) << 16), Bits(low + lowConstant) | (Bits(high + highConstant) << 16)];
+        }
+
+        return new ComputeCase(PackedHalfMath, Program, 2, Results);
     }
 
     private static ComputeCase ExecLowHalfCase()

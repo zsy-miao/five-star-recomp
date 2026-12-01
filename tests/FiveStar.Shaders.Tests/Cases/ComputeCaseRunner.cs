@@ -221,6 +221,12 @@ public sealed class ComputeCaseRunner
         return Compare(testCase, written, wave, variant is null && ConsoleLanes(testCase));
     }
 
+    /// <summary>The plain translation of a case, as <see cref="Run(ComputeCase)"/> compiles it.</summary>
+    public string Translate(ComputeCase testCase)
+    {
+        return ShaderWorkbench.Translate(Program(testCase));
+    }
+
     /// <summary>The superstep form of a case as <see cref="RunSupersteps"/> compiles it (without the carry).</summary>
     public string TranslateSupersteps(ComputeCase testCase)
     {
