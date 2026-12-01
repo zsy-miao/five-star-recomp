@@ -31,7 +31,7 @@ over Morton codes, treelet optimisation, a BVH4 pass, refits and compaction.
 (3), `global_atomic_sub` (3) and `global_atomic_fmin` (1), and one more then on `buffer_store_short`. With those (byte
 and short buffer loads and stores, atomic sub, and float min and max ordered as integers, WARP cases
 `cs_buffer_subdword`, `cs_buffer_subdword_store` and `cs_atomic_sub_fminmax`) all 52 translate and compile.
-VIctory's fork reached 49 of 52 after adding the same kinds of access (facts only, THIRD_PARTY_NOTICES.md).
+VIctory's fork reached 49 of 52 after adding the same kinds of access (facts only).
 
 ## How we would run it
 

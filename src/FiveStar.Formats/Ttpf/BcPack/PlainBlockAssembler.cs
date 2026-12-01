@@ -1,8 +1,7 @@
 // Copyright (c) 2026 Five Star Recomp contributors.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The lane meanings and rank tables follow VIctory (crates/victory-formats/src/bcpack.rs, GPL-3.0); see
-// THIRD_PARTY_NOTICES.md.
+// The lane meanings and rank tables follow VIctory (crates/victory-formats/src/bcpack.rs, GPL-3.0).
 
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;

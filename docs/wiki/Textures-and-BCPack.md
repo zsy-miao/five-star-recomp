@@ -60,8 +60,7 @@ under the tables, so the table output is the right one.
 bcpack-rs found the format: its lanes are the decoder module of Microsoft's
 [silicon-rans](https://github.com/microsoft/silicon-rans) (`mdu_minirans.v`, MIT), whose model tables it copies
 exactly, and it fitted the BC1 preset window and index codebook to retail data. The same lane decoder is printed in
-patent US11234023B2. bcpack-rs credits SixNG, Xbox2Windows and ttpf-viewer notes for earlier findings. The licence
-texts are in `THIRD_PARTY_NOTICES.md`.
+patent US11234023B2. bcpack-rs credits SixNG, Xbox2Windows and ttpf-viewer notes for earlier findings.
 
 The format is in `docs/textures.md`: 12 rANS lanes share one byte stream through a feeder that hands out up to 8
 bytes per clock in lane order, and each block is one symbol per lane (a back-reference distance, six endpoint

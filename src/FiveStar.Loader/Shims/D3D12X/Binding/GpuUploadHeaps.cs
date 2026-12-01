@@ -11,7 +11,7 @@ namespace FiveStar.Loader.Shims.D3D12X.Binding;
 /// window, the address map and the user-data ring, go to a D3D12_HEAP_TYPE_GPU_UPLOAD heap (video memory the CPU writes
 /// through the BAR, resizable BAR on) instead of write-combined system memory, which each GPU read crosses PCIe for.
 /// Only where the device reports GPU upload heaps (D3D12_FEATURE_D3D12_OPTIONS16); elsewhere the buffers stay where
-/// they were. After Kelvaroq's patches 0022 and 0039 (GPL-3.0, github.com/fablinoo/kelvaroq; THIRD_PARTY_NOTICES.md).
+/// they were. After Kelvaroq's patches 0022 and 0039 (GPL-3.0, github.com/fablinoo/kelvaroq).
 /// </summary>
 internal static class GpuUploadHeaps
 {

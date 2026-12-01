@@ -14,7 +14,7 @@ namespace FiveStar.Loader.Shims.D3D12X.Pipelines;
 /// G-buffer pipelines at the cutscene). The journal's pipelines were queued only when the game created them, just
 /// before it drew with them. A build here never waits in the compile budget: one that may not start now is given back
 /// (<see cref="CompileBudget.GiveBack"/>) and tried in a later pass, so the game's own compiles always go first. The
-/// idea of starting the last run's pipelines at device creation follows VIctory (THIRD_PARTY_NOTICES.md).
+/// idea of starting the last run's pipelines at device creation follows VIctory.
 /// </summary>
 internal sealed class JournalPrebuild
 {

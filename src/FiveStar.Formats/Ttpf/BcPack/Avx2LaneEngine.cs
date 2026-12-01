@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Five Star Recomp contributors.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The same clocked lane model as ScalarLaneEngine (after bcpack-rs and Microsoft silicon-rans, both MIT; see
-// THIRD_PARTY_NOTICES.md), evaluated for eight lanes at once.
+// The same clocked lane model as ScalarLaneEngine (after bcpack-rs and Microsoft silicon-rans, both MIT),
+// evaluated for eight lanes at once.
 
 using System.Numerics;
 using System.Runtime.CompilerServices;

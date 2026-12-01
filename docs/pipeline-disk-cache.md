@@ -62,7 +62,7 @@ A boot appends every description whose pipeline a command list first sets (all f
 | A pipeline the disk cache answered is not seen at use | it enters the journal on the first boot that has to build it |
 
 Slot 86 streams and slot 55 derives are not in the console cache; only the journal brings them to the warm-up. The
-idea of keeping the last run's pipelines and starting them early follows VIctory (THIRD_PARTY_NOTICES.md).
+idea of keeping the last run's pipelines and starting them early follows VIctory.
 
 **Prebuild** (`JournalPrebuild`, `--prebuild-jobs <n>`, off by default): from device creation on, below-normal
 threads build every journal pipeline the disk cache lacks, in first-use order. A prebuild never waits in the compile

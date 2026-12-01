@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Ported from VIctory-7900XTX (https://github.com/avatarmanz/VIctory-7900XTX, commit 5f86fa3,
-// crates/victory-gpu/src/host/awake.rs): Copyright (c) the VIctory contributors, GPL-3.0-or-later. See
-// THIRD_PARTY_NOTICES.md.
+// crates/victory-gpu/src/host/awake.rs): Copyright (c) the VIctory contributors, GPL-3.0-or-later.
 
 using System.Diagnostics;
 using System.Runtime.InteropServices;

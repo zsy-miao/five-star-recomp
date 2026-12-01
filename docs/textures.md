@@ -115,8 +115,7 @@ width - 1. Every page of the dump converges with these layouts.
 A BC1 page decodes to `virtual size / 8` BC1 blocks in the page's stored order. They replace the page's virtual
 bytes, so untiling works as for any other page. The decoder is in `src/FiveStar.Formats/Ttpf/BcPack`; it implements
 the decoder of [bcpack-rs](https://github.com/Ahmet-Dedeler/bcpack-rs), whose lanes follow the decoder module of
-Microsoft's [silicon-rans](https://github.com/microsoft/silicon-rans) (`mdu_minirans.v`). Both are MIT licensed;
-see `THIRD_PARTY_NOTICES.md`.
+Microsoft's [silicon-rans](https://github.com/microsoft/silicon-rans) (`mdu_minirans.v`). Both are MIT licensed.
 
 ```mermaid
 flowchart LR
@@ -156,7 +155,7 @@ portable scalar one. The fastest one the processor supports runs.
 
 A BC4 page decodes to `virtual size / 8` BC4 blocks, one symbol vector each. A BC5 page decodes to `virtual size / 16`
 BC5 blocks, two symbol vectors each: E, then O. Endpoints are bytes that add modulo 256. The lane meanings are those of
-the GTA6-Asset-Info notes (`THIRD_PARTY_NOTICES.md`).
+the GTA6-Asset-Info notes.
 
 | Lane | BC4 | BC5 |
 |---|---|---|
@@ -194,7 +193,7 @@ with any other file, they say so and decode as before.
 | 3,008 | 1,024 | 512 u16 BC7 control words |
 | 4,032 | 73,950 | 255 dictionary entries each of BC1, BC3, BC4, BC5, BC6H and BC7 |
 
-The mechanism follows VIctory (`THIRD_PARTY_NOTICES.md`). Each block's record is its lane symbols, lane by lane (E
+The mechanism follows VIctory. Each block's record is its lane symbols, lane by lane (E
 then O). Lanes 0 and 1 give an index reference ix and an endpoint reference ix + zigzag(d) (on 16-byte blocks each is
 E and O interleaved). A reference r of block i is nothing (0), block i - r, or dictionary entry r - i - 1 before block
 0. Endpoints and indices add zigzag residuals to the referenced values, modulo their width.

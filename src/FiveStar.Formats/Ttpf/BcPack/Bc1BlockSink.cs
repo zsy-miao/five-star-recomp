@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Five Star Recomp contributors.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The BC1 lane meanings follow bcpack-rs src/bc1.rs (MIT); see THIRD_PARTY_NOTICES.md.
+// The BC1 lane meanings follow bcpack-rs src/bc1.rs (MIT).
 
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;

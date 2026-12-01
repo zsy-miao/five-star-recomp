@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // The entropy layer follows bcpack-rs (src/rans.rs; MIT), whose lanes port Microsoft silicon-rans mdu_minirans.v (MIT).
-// See THIRD_PARTY_NOTICES.md.
 
 namespace FiveStar.Formats.Ttpf.BcPack;
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // A clean implementation after bcpack-rs (src/bc1.rs, src/rans.rs; MIT), whose entropy layer ports Microsoft
-// silicon-rans mdu_minirans.v (MIT). See THIRD_PARTY_NOTICES.md.
+// silicon-rans mdu_minirans.v (MIT).
 
 using System.Runtime.CompilerServices;
 

@@ -3,7 +3,7 @@
 
 // Facts after VIctory-7900XTX (https://github.com/avatarmanz/VIctory-7900XTX, commits e151e71 and 45cad4c,
 // resolution.rs; GPL-3.0-or-later): where the title applies its output size and its back-buffer pool check. The bytes and
-// the stub are read from our build in IDA and written anew here. See THIRD_PARTY_NOTICES.md.
+// the stub are read from our build in IDA and written anew here.
 
 using System.Buffers.Binary;
 

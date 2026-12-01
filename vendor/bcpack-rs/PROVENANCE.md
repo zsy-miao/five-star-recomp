@@ -11,4 +11,4 @@
 Each file is a synthetic BCPack BC1 stream made by the upstream encoder: its block count, the stream, the 12 lanes'
 symbols and the SHA-256 of the BC1 blocks decoded with the test tables of upstream `tests/roundtrip.rs`.
 `tests/FiveStar.Formats.Tests/Bc1DecoderTests.cs` and `benchmarks/FiveStar.Benchmarks/Bc1DecodeBenchmarks.cs` read
-them. The decoder's tables and their origin are listed in `THIRD_PARTY_NOTICES.md` at the repository root.
+them.

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // The inverse and forward rules follow the lane decoder of Microsoft silicon-rans mdu_minirans.v (MIT), as ported in
-// bcpack-rs src/rans.rs (MIT); see THIRD_PARTY_NOTICES.md.
+// bcpack-rs src/rans.rs (MIT).
 
 using System.Numerics;
 using System.Runtime.CompilerServices;

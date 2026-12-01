@@ -5,7 +5,7 @@ namespace FiveStar.Formats.Audio.Xma;
 
 /// <summary>
 /// The WMA Pro code tables XMA2 uses, as data. Taken unchanged from FFmpeg's <c>libavcodec/wmaprodata.h</c>
-/// (LGPL-2.1-or-later; see THIRD_PARTY_NOTICES.md); the FFmpeg name of each table is given with it. A code table lists
+/// (LGPL-2.1-or-later); the FFmpeg name of each table is given with it. A code table lists
 /// its codes in code order: each code is the previous one plus one at its own length (<see cref="HuffmanCode"/>).
 /// </summary>
 internal static class WmaProTables

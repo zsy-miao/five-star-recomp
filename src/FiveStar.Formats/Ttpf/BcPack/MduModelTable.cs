@@ -4,8 +4,8 @@
 namespace FiveStar.Formats.Ttpf.BcPack;
 
 /// <summary>
-/// The static rANS model tables of the lane decoder, from <c>mdu_minirans.v</c> of Microsoft silicon-rans (MIT; see
-/// THIRD_PARTY_NOTICES.md). Each array is flattened as <c>[alphabet * 160 + model * 10 + segment]</c>: alphabet index
+/// The static rANS model tables of the lane decoder, from <c>mdu_minirans.v</c> of Microsoft silicon-rans (MIT).
+/// Each array is flattened as <c>[alphabet * 160 + model * 10 + segment]</c>: alphabet index
 /// 0-8 (symbol bits - 1), model q 0-15, segment 0 for symbol 0 and k for the symbols 2^(k-1) to 2^k - 1.
 /// </summary>
 /// <param name="Base">Cumulative frequency where each segment starts (the inverse's thresholds).</param>

@@ -66,7 +66,7 @@ result: floating-point operations stay as written, and no load, wave, quad or de
 | `IfConversion` (first in each round) | a branch whose arms only compute (at most 8 safe instructions each, at most 8 scalar phis at the join) becomes the arms' instructions and a select per phi | `--no-if-conversion` |
 | `LlvmPostPass` | dxcompiler.dll's SimplifyCFG and InstCombine over the finished container; the backend's container stands when they fail or dxil.dll refuses the result | on only with `--dxil-llvm-opt` |
 
-`BranchFacts` and several folds are ported from VIctory's fork (`opt.rs`, THIRD_PARTY_NOTICES.md). All outputs pass
+`BranchFacts` and several folds are ported from VIctory's fork (`opt.rs`). All outputs pass
 dxil.dll validation; `DxilIfConversionTests` checks that if-conversion is bit for bit the same.
 
 What the passes buy, on programs translated in November 2026:

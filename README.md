@@ -103,8 +103,7 @@ The loader is a separate program, `fivestar-loader`; see [docs/loader.md](docs/l
 ## Related projects
 
 - [VIctory](https://github.com/marvisak/victory) (GPL-3.0-or-later, Rust): another PC port of the same Xbox build. We
-  compare our results with its translator and port fixes from it with its notices kept; see
-  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+  compare our results with its translator and port fixes from it, with its notices kept in the ported files.
 
 ## Contributing
 
@@ -113,8 +112,7 @@ to submit a change.
 
 ## License
 
-GNU General Public License v3.0 or later. See [LICENSE](LICENSE). Parts based on other projects (MIT and GPL-3.0) are listed in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+GNU General Public License v3.0 or later. See [LICENSE](LICENSE).
 
 Five Star Recomp is a fan project. It is not affiliated with or endorsed by the game's publisher or Microsoft. All
 trademarks belong to their owners. You need your own copy of the game; this repository contains none of its content.

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Each lane is the decoder module of Microsoft silicon-rans mdu_minirans.v (MIT), following the bcpack-rs port
-// (src/rans.rs, MIT); see THIRD_PARTY_NOTICES.md.
+// (src/rans.rs, MIT).
 
 namespace FiveStar.Formats.Ttpf.BcPack;
 

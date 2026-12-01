@@ -78,7 +78,7 @@ runs about 660 times faster than real time on one core.
 ## Tables
 
 `WmaProTables.cs` holds the WMA Pro code tables (scale factor, run-level, vector codes, critical frequencies) taken
-from FFmpeg's `libavcodec/wmaprodata.h` (LGPL-2.1-or-later, `THIRD_PARTY_NOTICES.md`). The decoder itself is written
+from FFmpeg's `libavcodec/wmaprodata.h` (LGPL-2.1-or-later). The decoder itself is written
 from the bitstream description above.
 
 ## Unknown

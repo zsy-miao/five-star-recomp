@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // The lane counts and symbol widths of codecs 3 to 7 are those stated in the GTA6-Asset-Info notes (formats/06-bcpack.md,
-// GPL-3.0); every page of the reference dump converges with them. See THIRD_PARTY_NOTICES.md.
+// GPL-3.0); every page of the reference dump converges with them.
 
 namespace FiveStar.Formats.Ttpf.BcPack;
 

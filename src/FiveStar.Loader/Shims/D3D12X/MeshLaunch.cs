@@ -21,8 +21,8 @@ namespace FiveStar.Loader.Shims.D3D12X;
 /// clamped by <see cref="IndirectClamp"/> as before and then launched record by record from the clamped copy.
 /// Translated mesh programs declare the 4-byte payload the stage passes (TranslationOptions.MeshPayload); a pipeline
 /// gets the stage only when all its mesh programs do.
-/// The design and its facts follow Kelvaroq's patch 0041 (mesh launch, GPL-3.0, github.com/fablinoo/kelvaroq; see
-/// THIRD_PARTY_NOTICES.md), here with our own clamp's bounds and budget.
+/// The design and its facts follow Kelvaroq's patch 0041 (mesh launch, GPL-3.0, github.com/fablinoo/kelvaroq),
+/// here with our own clamp's bounds and budget.
 /// </summary>
 internal static unsafe class MeshLaunch
 {

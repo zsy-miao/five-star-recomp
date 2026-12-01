@@ -1,7 +1,7 @@
 # Related projects
 
-Other public work on the same game. Facts about formats are shared freely. Code is taken only where the licences allow
-it and is listed, with its notices, in `THIRD_PARTY_NOTICES.md`.
+Other public work on the same game. Facts about formats are shared freely. Code is taken only where the licences allow it,
+and ported files keep their notices in their headers.
 
 | Project | Focus | License |
 |---|---|---|

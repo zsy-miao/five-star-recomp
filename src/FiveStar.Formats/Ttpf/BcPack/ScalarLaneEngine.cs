@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // The clocked lane model follows bcpack-rs src/rans.rs (MIT); each lane is the decoder module of Microsoft
-// silicon-rans mdu_minirans.v (MIT). See THIRD_PARTY_NOTICES.md.
+// silicon-rans mdu_minirans.v (MIT).
 
 using System.Runtime.CompilerServices;
 

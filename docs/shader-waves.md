@@ -173,7 +173,7 @@ so a plain store or an atomic after a read not yet ordered gets a barrier as wel
 reads`; `cs_lds_write_after_read_w64`). Stores after stores are not ordered. shadPS4 does the same for one-wave groups
 (facts only). 6 of 14 such programs in a 400-program sample get 1 to 3.
 
-**Halves** (`Translation/Waves/HalfLanes`, after VIctory-Drumroll's rule, THIRD_PARTY_NOTICES.md). A wave64 compute
+**Halves** (`Translation/Waves/HalfLanes`, after VIctory-Drumroll's rule). A wave64 compute
 program that would be pinned to 64 lanes for its lane reads runs exactly in 32-lane waves instead, without a group-wave
 or superstep form, when all of these hold:
 

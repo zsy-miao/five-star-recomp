@@ -1,8 +1,7 @@
 // Copyright (c) 2026 Five Star Recomp contributors.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The BC4 lane meanings follow the GTA6-Asset-Info notes (formats/06-bcpack.md, GPL-3.0), checked on the dump; see
-// THIRD_PARTY_NOTICES.md.
+// The BC4 lane meanings follow the GTA6-Asset-Info notes (formats/06-bcpack.md, GPL-3.0), checked on the dump.
 
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
