@@ -592,16 +592,16 @@ internal static unsafe class XboxDescriptorMethods
 
         if (sourceHeap is null)
         {
-            DesktopCopy(device, count, destination, source, type);
             CopiedViews(destination, source, count, increment, type);
+            DesktopCopy(device, count, destination, source, type);
 
             return;
         }
 
         for (uint i = 0; i < count; i++)
         {
-            DesktopCopy(device, 1, destination + (nint)((ulong)i * increment), sourceHeap.Source(sourceIndex + i), type);
             CopiedViews(destination + (nint)((ulong)i * increment), sourceHeap.Source(sourceIndex + i), 1, increment, type);
+            DesktopCopy(device, 1, destination + (nint)((ulong)i * increment), sourceHeap.Source(sourceIndex + i), type);
         }
     }
 
@@ -626,8 +626,8 @@ internal static unsafe class XboxDescriptorMethods
             }
             else
             {
-                DesktopCopy(device, run, desktop, from, type);
                 CopiedViews(desktop, from, run, increment, type);
+                DesktopCopy(device, run, desktop, from, type);
                 carried = CopyFields(heap, index + done, run, from, increment);
 
                 if (RtStandIns.Enabled)
@@ -696,7 +696,11 @@ internal static unsafe class XboxDescriptorMethods
         D3D12X.Textures.Views.Written(destination, texture, desktop, view, unordered);
     }
 
-    /// <summary>With <c>--check-view-liveness</c>: view descriptors copied carry what was noted of them.</summary>
+    /// <summary>
+    /// View descriptors about to be copied carry what was noted of them (<c>--check-view-liveness</c>, the texture views).
+    /// Called before the desktop copy, as a write's <see cref="XboxDescriptorHeaps.Destination(nint)"/> is: a late write
+    /// of a deferred view at a destination finishes first (<see cref="Resources.DeferredTextureViews.AwaitLateWrite"/>).
+    /// </summary>
     [HotPath]
     private static void CopiedViews(nint destination, nint source, uint count, uint increment, int type)
     {

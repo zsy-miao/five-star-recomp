@@ -115,13 +115,23 @@ internal sealed unsafe class AddressShaderViews
         int viewFormat = DepthFormats.ShaderView(deferred.View.Format);
         nint target = Target(device, texture, viewFormat, &desktop);
 
-        // No view of it can be written, or the game wrote the descriptor anew while its texture was made.
-        if (target == 0 || desktop.Format == ViewFormats.Unknown || !_textures.Views.Deferred.Remove(handle, deferred))
+        // No view of it can be written, or the game wrote the descriptor anew while its texture was made. A game write of
+        // the handle from here on waits for this one (BeginLateWrite), so the game's view is the one that stays.
+        var deferrals = _textures.Views.Deferred;
+
+        if (target == 0 || desktop.Format == ViewFormats.Unknown || !deferrals.BeginLateWrite(handle, deferred))
         {
             return DeferredViewOutcome.Dropped;
         }
 
-        Write(device, target, &desktop, handle, texture);
+        try
+        {
+            Write(device, target, &desktop, handle, texture);
+        }
+        finally
+        {
+            deferrals.EndLateWrite();
+        }
 
         return DeferredViewOutcome.Written;
     }

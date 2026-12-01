@@ -191,6 +191,12 @@ flowchart LR
   | A texture of another shape is registered at its address | given up (`ViewDeferredDropped`): the memory went to something else |
   | The memory is unmapped again before the submission | it keeps waiting |
 
+  The game writes descriptors without a lock, so a game write of a handle could land between the late write's removal
+  of its view and the descriptor write, and the late view then overwrote the game's. The late write now marks its
+  handle and holds a small lock from the removal to the end of the write; the game's write paths (a view written
+  anew, a copy) check that handle after their own bookkeeping, which comes before the desktop write (copies included),
+  and wait for the lock only when it is theirs. The cost is one read per descriptor write.
+
   The counters line shows `deferred views: N made, W descriptors waiting (M left null with a page mapped, ...), X
   written once mapped, R written anew by the game first, D given up`; M is 0 unless `--no-deferred-views` (the views
   stay null, for a comparison) is given.

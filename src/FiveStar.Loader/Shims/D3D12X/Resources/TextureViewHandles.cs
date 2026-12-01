@@ -88,12 +88,17 @@ internal sealed unsafe class TextureViewHandles
         }
     }
 
-    /// <summary><paramref name="count"/> descriptors were copied from <paramref name="source"/> to <paramref name="destination"/>: the copies hold what the sources held.</summary>
+    /// <summary>
+    /// <paramref name="count"/> descriptors are copied from <paramref name="source"/> to <paramref name="destination"/>
+    /// (after this returns, so a late write of a destination lands before the copy): the copies hold what the sources held.
+    /// </summary>
     [HotPath]
     public void Copied(nint destination, nint source, uint count, uint increment)
     {
         if (!_any && Deferred.Count == 0)
         {
+            Deferred.AwaitLateWrite(destination, count, increment);
+
             return;
         }
 

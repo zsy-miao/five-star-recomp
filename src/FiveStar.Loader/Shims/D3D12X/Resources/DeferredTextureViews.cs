@@ -20,11 +20,17 @@ internal sealed class DeferredTextureViews
     private readonly ConcurrentQueue<nint> _due = new();
     private readonly object _gate = new();
 
+    /// <summary>Held from a late write's <see cref="Remove"/> to the end of its descriptor write (<see cref="BeginLateWrite"/>).</summary>
+    private readonly object _lateGate = new();
+
     /// <summary>The handles of the views over each 64 KiB page, by the page's number (under the lock).</summary>
     private readonly Dictionary<ulong, List<nint>> _byPage = [];
     private int _count;
     private long _sequence;
     private long _rewritten;
+
+    /// <summary>The handle a late write is writing now; 0 for none.</summary>
+    private nint _lateHandle;
 
     /// <summary>
     /// Whether a deferred view is written once a page under it is mapped (default; <c>--no-deferred-views</c> leaves it
@@ -86,7 +92,10 @@ internal sealed class DeferredTextureViews
         return null;
     }
 
-    /// <summary>The descriptor at <paramref name="handle"/> is written anew: it no longer holds a deferred view.</summary>
+    /// <summary>
+    /// The descriptor at <paramref name="handle"/> is written anew (the game writes it after this returns): it no longer
+    /// holds a deferred view, and a late write of it in progress finishes first.
+    /// </summary>
     [HotPath]
     public void Forget(nint handle)
     {
@@ -94,6 +103,61 @@ internal sealed class DeferredTextureViews
         {
             Rewrite(handle);
         }
+
+        AwaitLateWrite(handle, 1, 1);
+    }
+
+    /// <summary>
+    /// The game is about to write the <paramref name="count"/> descriptors from <paramref name="first"/>: a late write of
+    /// one of them in progress finishes first, so the game's write lands after it. Called after the handles' own
+    /// bookkeeping: a late write that removed its view before that set its handle before the removal, so it is seen here.
+    /// </summary>
+    [HotPath]
+    public void AwaitLateWrite(nint first, uint count, uint increment)
+    {
+        nint late = Volatile.Read(ref _lateHandle);
+
+        if (late == 0 || late < first || (ulong)(late - first) >= (ulong)count * increment)
+        {
+            return;
+        }
+
+        WaitForLateWrite();
+    }
+
+    /// <summary>Returns once the late write in progress has ended (it holds the lock until then).</summary>
+    private void WaitForLateWrite()
+    {
+        lock (_lateGate)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Starts the late write of <paramref name="view"/> at <paramref name="handle"/>: false when the handle no longer
+    /// holds it. On true the caller writes the descriptor and then calls <see cref="EndLateWrite"/>. Without this the
+    /// game could write the descriptor between the removal and the late write, which then overwrote the game's view.
+    /// </summary>
+    public bool BeginLateWrite(nint handle, DeferredTextureView view)
+    {
+        Monitor.Enter(_lateGate);
+        Interlocked.Exchange(ref _lateHandle, handle);
+
+        if (Remove(handle, view))
+        {
+            return true;
+        }
+
+        EndLateWrite();
+
+        return false;
+    }
+
+    /// <summary>The late write <see cref="BeginLateWrite"/> started is written: game writes of its handle go on.</summary>
+    public void EndLateWrite()
+    {
+        Volatile.Write(ref _lateHandle, 0);
+        Monitor.Exit(_lateGate);
     }
 
     /// <summary>The game wrote the waiting <paramref name="handle"/> anew.</summary>
@@ -113,18 +177,21 @@ internal sealed class DeferredTextureViews
         }
     }
 
-    /// <summary>The descriptor at <paramref name="source"/> was copied to <paramref name="destination"/>: the copy holds the deferred view the source holds, or none.</summary>
+    /// <summary>The descriptor at <paramref name="source"/> is copied to <paramref name="destination"/> (after this returns): the copy holds the deferred view the source holds, or none.</summary>
     [HotPath]
     public void Copied(nint destination, nint source)
     {
         if (Volatile.Read(ref _count) == 0)
         {
+            AwaitLateWrite(destination, 1, 1);
+
             return;
         }
 
         if (_byHandle.TryGetValue(source, out var view))
         {
             Defer(destination, view);
+            AwaitLateWrite(destination, 1, 1);
 
             return;
         }
