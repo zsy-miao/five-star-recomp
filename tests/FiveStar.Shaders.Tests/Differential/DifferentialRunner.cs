@@ -9,7 +9,6 @@ using FiveStar.Shaders.Dxil;
 using FiveStar.Shaders.Tests.Toolchain;
 using FiveStar.Shaders.Tests.Warp;
 using FiveStar.Shaders.Translation;
-using FiveStar.Shaders.Translation.Core;
 using FiveStar.Shaders.Translation.Stages;
 using FiveStar.Shaders.Translation.Waves;
 
@@ -477,43 +476,6 @@ public sealed class DifferentialRunner
             }
 
             return CompareForms(name, plain, rewritten, "runs", "no memory steps in a row", anySize);
-        }
-        catch (UnsupportedProgramException exception)
-        {
-            return new DifferentialOutcome(name, "cs", DifferentialVerdict.Skipped, Cut("unsupported: " + exception.Message));
-        }
-    }
-
-    /// <summary>
-    /// A compute program with packed f16 arithmetic with the runtime's integer f32-to-f16 conversion and with the
-    /// arithmetic one (Core.EvenHalf), both in the unpinned structured form: skipped when the two are the same text.
-    /// </summary>
-    public DifferentialOutcome RunEvenHalves(string path)
-    {
-        var name = Path.GetFileNameWithoutExtension(path);
-        var program = new ProgramLoader(new RdnaDecoder()).Load(path, null).Program;
-
-        if (program is null || program.Stage != ShaderStage.Compute)
-        {
-            return new DifferentialOutcome(name, "cs", DifferentialVerdict.Skipped, "not a compute program");
-        }
-
-        try
-        {
-            var rewritten = HlslTranslator.Translate(program, Structured).Hlsl;
-            string plain;
-            EvenHalf.Disabled = true;
-
-            try
-            {
-                plain = HlslTranslator.Translate(program, Structured).Hlsl;
-            }
-            finally
-            {
-                EvenHalf.Disabled = false;
-            }
-
-            return CompareForms(name, plain, rewritten, "even", "no packed f16 arithmetic", anySize: true);
         }
         catch (UnsupportedProgramException exception)
         {

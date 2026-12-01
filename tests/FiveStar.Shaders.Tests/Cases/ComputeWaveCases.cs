@@ -465,7 +465,7 @@ public static class ComputeWaveCases
 
     // Packed f16 arithmetic in a compute program: each thread's own half in the low word (1.0 and up in steps of 37
     // last places) and a constant in the high one, times and plus two constants. Products and sums need rounding, to
-    // nearest even as the console does; the translation converts through f32tof16_even (Core.EvenHalf).
+    // nearest even as the console does (the runtime's f32tof16_rne).
     private static ComputeCase PackedHalfMathCase()
     {
         const string Program = """
