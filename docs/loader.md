@@ -247,6 +247,7 @@ One line per option; the page in the last column has the mechanism. `fivestar-lo
 | `--bcpack-tables <file>`, `--bcpack-missing placeholder\|fail` | none; placeholder | the BCPack tables; what a page without a decoder becomes | [textures](textures.md#bcpack-tables) |
 | `--frame-rate 30\|60\|uncapped` | 30 | the frame events' interval and vsync | [present](d3d12x-present.md#options) |
 | `--output WxH` | the game's setting | the title renders and presents at one of its modes (build 1.0.2.1) | [vtables](d3d12x-vtables.md#options) |
+| `--fixed-frame-clock` | off | a test tool: the title's frame clock steps 1/30 s per game frame (its two counter reads at +0x22266a1 and the timers' at +0x2212daf read a virtual count), so the camera and the cutscene's characters within a shot match between boots; shot starts, audio, streaming, the hang watchdog, ambient traffic and the loader keep real time, and the sample line gives the drift (build 1.0.2.1) | [debugging](debugging.md#the-same-cutscene-moment-in-two-boots) |
 | `--present-test` | off | presents moving colour bars instead of the game's frame | |
 
 ### Programs and pipelines

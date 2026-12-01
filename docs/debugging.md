@@ -396,6 +396,25 @@ A capture run idles the presenting queue at every present, which changes the tim
 Faults that depend on timing can hide or show because of it, so a boot with single captures (`--capture-presents`)
 stays part of checking a change.
 
+### The same cutscene moment in two boots
+
+A cutscene run captured at a wall-clock time shows a different moment in every boot that runs at another frame rate,
+so a baseline comparison of run 1 only holds between boots of about the same speed. `--fixed-frame-clock` (a test
+tool, build 1.0.2.1) makes the title's frame clock step exactly 1/30 s per game frame: its two counter reads in the
+clock update and the timers' own read take a virtual count (`Mods/FixedFrameClock`). The sample line gives how far the
+game's clock runs behind real time. Measured with two boots of one build (450 presents each through the opening
+cutscene):
+
+| What | Follows the fixed clock |
+|---|---|
+| The camera and the cutscene's characters within a shot | yes: after aligning each shot, frames match (median difference 0.001 to 0.7 of 255) |
+| Where a shot starts | no: the offset between the boots moved from 19 to 33 presents over the run, in jumps at cuts (they likely follow the audio) |
+| Audio, streaming, the hang watchdog, the loader | no: they keep real time; the game's clock fell 100 s behind in a 150 s boot |
+| Ambient people and traffic (the street, what passes a lit window) | no: they differ between the boots |
+
+So two boots can be compared frame by frame within a shot, aligned per shot; content made by ambient traffic is not
+the same in both.
+
 ## Which option for which question
 
 Loader options that add diagnostics; all are off by default. "Cost" says what the option does to the run.
