@@ -339,3 +339,30 @@ validator content. In a gated boot pair with the same script the exchanged build
 the window dark for single frames at the first prompt (5 of 200 frames; main: none) and gave no speed there
 (the changed families 44.5 against 43.4 ms a frame, `PedTransformSkinAlpha` slower). The suspects are the four changed
 cascade-shadow programs (`CascadeShadows_drawTexture`, `CascadeShadows_drawskinnedTexture`); not narrowed further.
+
+## Paired lanes
+
+`--paired-lanes` (loader; off by default, part of the program cache identity; `TranslationOptions.PairedLanes`)
+gives a mesh program whose floor is above 32 lanes the paired form (`Waves.PairedLanes`) as its wave32 variant
+instead of the superstep form. One thread runs console lanes n and n + 32 of its console wave, so a 32-lane hardware
+wave is exactly one console wave: no wave operation exchanges anything between hardware waves, and nothing is carried
+across stops. The idea follows ProjectLeonida/mandy's paired lanes (GPL-3.0); the code is our own.
+
+The form is a rewrite of the program's emulated native form, which gives console results on 64-lane waves, translated
+without exchanges and with every wave operation kept (`UniformWaveOperations` off, so each branch it runs once reads a
+scalar or a wave operation):
+
+- the group has half the threads; each per-lane value (vector registers, lane masks and EXEC, values made from them,
+  the thread index) has a twin `_h` for the upper lane, and a statement that touches one runs for the lower lane, then
+  the upper one; a scalar register is one value, the console wave's;
+- control flow runs once; `vw_any`, `vw_ballot` and `readfirstlane` see both lanes of every thread of the hardware
+  wave (`pr_any`, `pr_ballot`, `pr_first`), `lane_bit` reads each copy's own console lane;
+- the upper lane writes a mesh output at `in_gi` inside a block where `in_gi` is its thread, so the linker's output
+  trimming and the replay form (two vertices per thread) see both writes.
+
+A program keeps the superstep form when its native form shares group memory beyond the output counts, exchanges
+between waves, reads another lane by number (`vw_read`, quad operations, native wave intrinsics), returns early, calls
+a wave operation under a lane's own condition or branches on a lane's own value, or when its group is not whole
+console waves. The form needs 32-lane hardware waves of consecutive threads; on another width its groups end without
+output. `fivestar shader replay <capture> --translator current --mesh-form paired` replays it against the superstep
+form's saved outputs.

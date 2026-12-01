@@ -32,6 +32,7 @@ internal static class ReplayCommand
     private const int TwoBarriers = 2;
     private const string NativeForm = "native";
     private const string SuperstepForm = "superstep";
+    private const string PairedForm = "paired";
 
     public static int Run(IReadOnlyList<string> args)
     {
@@ -39,7 +40,7 @@ internal static class ReplayCommand
 
         if (arguments.Positional.Count != 1)
         {
-            throw new ArgumentException("replay <capture folder> [--adapter hardware|warp|<index>] [--hlsl <file> | --translator current] [--runs N] [--tolerance F] [--shown N] [--backend hlsl|dxil|dxil-only] [--debug-layer] [--group-wave] [--save-outputs <dir>] [--expected <dir>] [--game-memory video|system] [--bench N] [--mesh-form native|superstep] [--repeat N]");
+            throw new ArgumentException("replay <capture folder> [--adapter hardware|warp|<index>] [--hlsl <file> | --translator current] [--runs N] [--tolerance F] [--shown N] [--backend hlsl|dxil|dxil-only] [--debug-layer] [--group-wave] [--save-outputs <dir>] [--expected <dir>] [--game-memory video|system] [--bench N] [--mesh-form native|superstep|paired] [--repeat N]");
         }
 
         var folder = new CaptureFolder(arguments.Positional[0]);
@@ -193,9 +194,9 @@ internal static class ReplayCommand
 
         var form = arguments.Option("mesh-form");
 
-        if (form is not null && form != NativeForm && form != SuperstepForm)
+        if (form is not null && form != NativeForm && form != SuperstepForm && form != PairedForm)
         {
-            throw new ArgumentException($"--mesh-form {form}: '{NativeForm}' or '{SuperstepForm}'");
+            throw new ArgumentException($"--mesh-form {form}: '{NativeForm}', '{SuperstepForm}' or '{PairedForm}'");
         }
 
         if (translator is null)
@@ -208,7 +209,7 @@ internal static class ReplayCommand
             throw new ArgumentException($"--translator {translator}: only 'current' (this build's translator)");
         }
 
-        return ReplayCandidate.FromTranslator(folder, capture, ShaderTools.Backend(arguments, retry: false), arguments.Flag(GroupWaveFlag), waveLaneCountMax, form == SuperstepForm);
+        return ReplayCandidate.FromTranslator(folder, capture, ShaderTools.Backend(arguments, retry: false), arguments.Flag(GroupWaveFlag), waveLaneCountMax, form == SuperstepForm, form == PairedForm);
     }
 
     /// <summary>WARP, the first hardware adapter, or the adapter of that DXGI index.</summary>

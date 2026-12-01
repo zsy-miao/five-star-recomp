@@ -53,9 +53,9 @@ internal sealed record ReplayCandidate(string Source, byte[] Dxil, double? Compi
     /// <paramref name="groupWave"/>, or on a device whose waves have fewer than 64 lanes
     /// (<paramref name="waveLaneCountMax"/>), the wave32 variant of a wave64-pinned program, as the loader runs it there;
     /// with <paramref name="superstep"/> a mesh program's superstep form, as the loader runs it where the native form
-    /// needs wider waves.
+    /// needs wider waves; with <paramref name="paired"/> its paired form (the loader's <c>--paired-lanes</c>).
     /// </summary>
-    public static ReplayCandidate FromTranslator(CaptureFolder folder, DispatchCapture capture, IShaderCompiler compiler, bool groupWave = false, int waveLaneCountMax = PinnedLanes, bool superstep = false)
+    public static ReplayCandidate FromTranslator(CaptureFolder folder, DispatchCapture capture, IShaderCompiler compiler, bool groupWave = false, int waveLaneCountMax = PinnedLanes, bool superstep = false, bool paired = false)
     {
         if (capture.Program.Fssm is null)
         {
@@ -80,12 +80,25 @@ internal sealed record ReplayCandidate(string Source, byte[] Dxil, double? Compi
             source += ", superstep form";
         }
 
-        if (groupWave)
+        if (paired)
+        {
+            var translation = CorpusOptions.DefaultTranslation with { PairedLanes = true };
+            var variant = CorpusTranslator.TranslateFile(loader, folder.PathOf(capture.Program.Fssm), null, translation).GroupWave?.Hlsl;
+
+            if (variant is null || !variant.StartsWith(TranslationOptions.PairedLanesComment, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException($"{capture.Program.Name} has no paired form (not eligible, or its native form runs on any wave)");
+            }
+
+            body = variant;
+            source += ", paired form";
+        }
+        else if (groupWave)
         {
             body = program.GroupWave?.Hlsl ?? throw new InvalidOperationException($"{capture.Program.Name} has no wave32 variant: {program.GroupWave?.Reason ?? "not wave64-pinned"}");
             source += ", wave32 variant";
         }
-        else if (!superstep && UsesWave32Variant(program.GroupWave?.Hlsl is not null, waveLaneCountMax))
+        else if (!superstep && !paired && UsesWave32Variant(program.GroupWave?.Hlsl is not null, waveLaneCountMax))
         {
             body = program.GroupWave!.Hlsl!;
             source += $", wave32 variant (the device's waves have at most {waveLaneCountMax} lanes)";

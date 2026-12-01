@@ -309,6 +309,7 @@ internal static class HostComposition
         {
             Loops = options.LoopCaps,
             TypedImageViews = options.TypedImageViews, SharedExponentPrograms = sharedExponent, MeshPayload = options.MeshLaunch,
+            PairedLanes = options.PairedLanes,
         };
     }
 
