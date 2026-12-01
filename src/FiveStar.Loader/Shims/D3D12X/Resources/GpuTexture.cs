@@ -74,6 +74,63 @@ internal sealed class GpuTexture
     /// </summary>
     public bool CopiedInto { get; set; }
 
+    /// <summary>The pages mapped to other frames since a GPU copy wrote it (<see cref="CopiedAgain"/>), one bit each; null for none.</summary>
+    private ulong[]? _remapped;
+
+    /// <summary>A GPU copy wrote it (<see cref="CopiedInto"/>): no page counts as mapped anew since.</summary>
+    public void CopiedAgain()
+    {
+        lock (_dirtyGate)
+        {
+            _remapped = null;
+            CopiedInto = true;
+        }
+    }
+
+    /// <summary>
+    /// The pages under bytes [<paramref name="start"/>, <paramref name="end"/>) of a texture a GPU copy wrote were mapped
+    /// to other frames: true, and no longer copied into, once every page has been since the copy (its memory then holds
+    /// none of the copy's bytes, which on the console went into the frames mapped before).
+    /// </summary>
+    public bool RemappedWhole(ulong start, ulong end)
+    {
+        if (end <= start || start >= Size)
+        {
+            return false;
+        }
+
+        int first = (int)(start / PageBytes);
+        int last = (int)((Math.Min(end, Size) - 1) / PageBytes);
+
+        lock (_dirtyGate)
+        {
+            if (!CopiedInto)
+            {
+                return false;
+            }
+
+            _remapped ??= new ulong[(Pages + DirtyWordBits - 1) / DirtyWordBits];
+
+            for (int page = first; page <= last; page++)
+            {
+                _remapped[page / DirtyWordBits] |= 1UL << (page % DirtyWordBits);
+            }
+
+            for (int page = 0; page < Pages; page++)
+            {
+                if ((_remapped[page / DirtyWordBits] & (1UL << (page % DirtyWordBits))) == 0)
+                {
+                    return false;
+                }
+            }
+
+            _remapped = null;
+            CopiedInto = false;
+
+            return true;
+        }
+    }
+
     /// <summary>The content hash of the bytes last uploaded; 0 before the first upload.</summary>
     public ulong UploadedHash { get; set; }
 

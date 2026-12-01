@@ -312,7 +312,9 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
 
         Textures.Registry.Mapped(gpu, XMemPhysicalMemory.PageSize);
 
-        // A page mapped under a texture brings other bytes: a streamed mip the game read into the page before mapping it.
+        // A page mapped under a texture brings other bytes: a streamed mip the game read into the page before mapping it,
+        // or a texture moved to other frames, which replaces what a GPU copy wrote into it.
+        Textures.Remapped(gpu, XMemPhysicalMemory.PageSize);
         Textures.MarkWritten(gpu, XMemPhysicalMemory.PageSize);
     }
 

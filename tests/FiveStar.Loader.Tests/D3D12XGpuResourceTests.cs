@@ -492,6 +492,64 @@ public sealed unsafe class D3D12XGpuResourceTests
         Assert.True(textures.Counters[GpuResourceEvent.UploadKeptCopy] >= 1);
     }
 
+    /// <summary>
+    /// The game moves a streamed texture to other frames that already hold its texels: once every page under a texture
+    /// a GPU copy wrote is mapped anew, its memory is the texture again. Such textures kept their creation's zeros.
+    /// </summary>
+    [Fact]
+    public void A_texture_a_gpu_copy_wrote_is_filled_again_once_its_pages_are_mapped_to_other_frames()
+    {
+        using var test = TestRuntime.Create();
+        var (cpu, gpu, _) = Reserved(test, mapped: true);
+        var device = new XboxDevice(test);
+        var description = Description();
+        nint device12 = test.Runtime.D3D12X.Objects.DesktopDevice;
+        var textures = test.Runtime.D3D12X.Textures;
+
+        nint placed = PlaceTexture(device, gpu, description);
+        using var probe = new TextureProbe(device12);
+        CreateView(device, gpu, description, (nint)probe.Heap.GetCPUDescriptorHandleForHeapStart().Ptr);
+
+        // List slot 85 copies texels from an upload buffer into mip 0: the texture no longer follows its memory.
+        byte[] copied = Pattern(Size, 6);
+        nint upload = device.Buffer(UploadHeap, (ulong)copied.Length, GenericRead);
+        void* staging = null;
+        Assert.Equal(0, ((delegate* unmanaged<nint, uint, void*, void**, int>)XboxDevice.Vtable(upload)[MapSlot])(upload, 0, null, &staging));
+        copied.CopyTo(new Span<byte>(staging, copied.Length));
+
+        nint list = device.DirectList();
+        var to = new CopyLocation { Resource = placed };
+        var from = new CopyLocation { Resource = upload, Type = 1, Format = Rgba8Unorm, Width = Size, Height = Size, Depth = 1, RowPitch = Size * sizeof(uint) };
+        ((delegate* unmanaged<nint, CopyLocation*, uint, uint, uint, CopyLocation*, void*, uint, void>)XboxDevice.Vtable(list)[CopyTextureRegionXSlot])(list, &to, 0, 0, 0, &from, null, 0);
+        Assert.Equal(0, ((delegate* unmanaged<nint, int>)XboxDevice.Vtable(list)[CloseSlot])(list));
+        device.Run(list);
+
+        Assert.Equal(copied, probe.Read(Size, Size, 0, textures.Uploader.OrderBefore).SelectMany(BitConverter.GetBytes).ToArray());
+
+        // Two other frames get the moved texels first, then are mapped where the texture's were.
+        var allocate = (delegate* unmanaged<ulong, ulong*, ulong*, int>)test.Shim("xmem.dll", "XMemAllocatePhysicalPages");
+        var map = (delegate* unmanaged<nint, ulong, ulong*, nint>)test.Shim("xmem.dll", "XMemMapPhysicalPages");
+        var moved = new ulong[2];
+        ulong count = 2;
+
+        fixed (ulong* pages = moved)
+        {
+            Assert.Equal(1, allocate(0, &count, pages));
+        }
+
+        byte[][] linear = [Pattern(Size, 21), Pattern(Size / 2, 22)];
+        WriteFrames(test, description, moved, linear);
+
+        fixed (ulong* pages = moved)
+        {
+            Assert.Equal(cpu, map(cpu, 2, pages));
+        }
+
+        RunEmptyList(test, device);
+        Assert.Equal(linear[0], probe.Read(Size, Size, 0, textures.Uploader.OrderBefore).SelectMany(BitConverter.GetBytes).ToArray());
+        Assert.Equal(1, textures.Counters[GpuResourceEvent.RemappedAfterCopy]);
+    }
+
     [Fact]
     public void A_texture_whose_upload_buffer_the_desktop_refuses_is_left_unfilled_and_filled_later()
     {

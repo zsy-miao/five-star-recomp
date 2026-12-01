@@ -225,6 +225,11 @@ flowchart LR
   `UploadKeptCopy`), as victory-gta6 does. The 2048x2048 A8 glyph cache the controls hint samples (`FText`) is mapped,
   so the frame check re-uploads its memory whenever the CPU writes it; glyphs a copy had put there would vanish, which
   fits the missing letters ("M d" for "Move", *inferred*: the copies into it are not logged).
+  Once every page under such a texture has been mapped to another frame since the copy, its memory is the texture
+  again: the game moves streamed textures to frames that already hold their texels (`XMemMapPhysicalPagesScatter` at
+  the CPU range, `CopyPageMappingsBatchX` at the alias). It is filled from memory whole (`RemappedAfterCopy`) and
+  follows its memory until the next copy. Before this, such textures dropped every later mark and kept the zeros of
+  their creation; the diner walls drew black.
 - **Buffer views** (`AddressBufferViews`): a slot-70 view with a buffer desc (or a texture desc without a format) is
   the game's desktop buffer SRV desc on the desktop buffer over the address (`XboxGameMemoryBuffers.TryFind`), its
   first element moved by the address's offset in that buffer; an address outside known memory, off the element size

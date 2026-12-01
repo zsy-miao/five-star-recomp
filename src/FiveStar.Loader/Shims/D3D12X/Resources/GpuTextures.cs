@@ -863,7 +863,39 @@ internal sealed unsafe class GpuTextures : IDisposable
 
         if (texture is not null && texture.Address == address && texture.Desktop == desktop)
         {
-            texture.CopiedInto = true;
+            texture.CopiedAgain();
+        }
+    }
+
+    /// <summary>
+    /// A page mapped to another frame under textures a GPU copy wrote (<see cref="MarkCopiedInto"/>): once every page of
+    /// one has been since the copy, its memory is the texture again (the game moves streamed textures to other frames
+    /// that already hold their texels), so it is filled whole from there. Such textures dropped every later mark and
+    /// kept the zeros of their creation (the diner walls drew black).
+    /// </summary>
+    public void Remapped(ulong address, ulong bytes)
+    {
+        foreach (var texture in Registry.Overlapping(address, bytes))
+        {
+            ulong start = Math.Max(address, texture.Address) - texture.Address;
+            ulong end = Math.Min(address + bytes, texture.Address + texture.Size) - texture.Address;
+
+            if (texture.GpuWritten || !texture.RemappedWhole(start, end))
+            {
+                continue;
+            }
+
+            // Filled whole: the page hashes are of bytes the copy replaced on the desktop, so a page equal to them is not the texture's.
+            lock (texture.RefreshGate)
+            {
+                texture.PageHashes = null;
+                texture.UploadedHash = 0;
+            }
+
+            Counters.Add(GpuResourceEvent.RemappedAfterCopy);
+            texture.MarkPages(0, texture.Size);
+            texture.MarkCause(TextureRefreshCauses.Reported);
+            Writes.Add(texture);
         }
     }
 

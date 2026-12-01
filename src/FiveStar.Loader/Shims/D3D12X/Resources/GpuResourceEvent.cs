@@ -48,6 +48,9 @@ internal enum GpuResourceEvent
     /// <summary>A refresh was not done: a GPU copy wrote the texture, and its memory does not hold that.</summary>
     UploadKeptCopy,
 
+    /// <summary>A texture a GPU copy wrote had every page mapped to other frames since: filled from memory again (<see cref="GpuTextures.Remapped"/>).</summary>
+    RemappedAfterCopy,
+
     /// <summary>A fill failed: the desktop refused its upload buffer or queue, or the copy did not finish.</summary>
     UploadFailed,
 
