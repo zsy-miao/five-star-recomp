@@ -128,46 +128,56 @@ void TRACE_VSTORE(uint d0, uint d1, uint off, uint v) {   // a buffer store thro
     }
 #endif
 }
-// ---- Window guard (the loader's default; FIVESTAR_WINDOW_GUARD is the byte offset of its table in the window): a
-// store or atomic through a 32-bit pointer (high dword 0) would land in the descriptor window, whose records and debug
-// rings programs never write. It is dropped (an atomic goes to the sink after the table) and counted in slot
-// FIVESTAR_PROGRAM_ID & 1023 of the table: {program id, drops}.
-#ifdef FIVESTAR_WINDOW_GUARD
+// ---- The loader's counting tables (window guard, caps, span guard): 1,024 slots of {program id, counts}. A program
+// counts in the first slot from FIVESTAR_PROGRAM_ID & 1023 on that holds its id or that it claims (id 0 before), so two
+// programs whose ids share the low bits never count in one slot under one name. Only programs that count claim a slot.
+#if defined(FIVESTAR_WINDOW_GUARD) || defined(FIVESTAR_CAP_TABLE) || defined(FIVESTAR_SPAN_GUARD)
 #ifndef FIVESTAR_PROGRAM_ID
 #define FIVESTAR_PROGRAM_ID 0u
 #endif
+uint guard_slot(uint table, uint stride) {
+    FIVESTAR_COHERENT RWByteAddressBuffer m = ResourceDescriptorHeap[GPU_MEM_HEAP + 1];
+    uint slot = table;
+    [loop] for (uint probe = 0u; probe < 1024u; probe++) {
+        slot = table + ((FIVESTAR_PROGRAM_ID + probe) & 1023u) * stride;
+        uint held;
+        m.InterlockedCompareExchange(slot, 0u, FIVESTAR_PROGRAM_ID, held);
+        if (held == 0u || held == FIVESTAR_PROGRAM_ID) break;
+    }
+    return slot;
+}
+#endif
+// ---- Window guard (the loader's default; FIVESTAR_WINDOW_GUARD is the byte offset of its table in the window): a
+// store or atomic through a 32-bit pointer (high dword 0) would land in the descriptor window, whose records and debug
+// rings programs never write. It is dropped (an atomic goes to the sink after the table) and counted in the program's
+// slot of the table: {program id, drops}.
+#ifdef FIVESTAR_WINDOW_GUARD
 void window_guard_count() {
     FIVESTAR_COHERENT RWByteAddressBuffer m = ResourceDescriptorHeap[GPU_MEM_HEAP + 1];
-    uint slot = FIVESTAR_WINDOW_GUARD + (FIVESTAR_PROGRAM_ID & 1023u) * 8u;
-    m.Store(slot, FIVESTAR_PROGRAM_ID);
-    m.InterlockedAdd(slot + 4u, 1u);
+    m.InterlockedAdd(guard_slot(FIVESTAR_WINDOW_GUARD, 8u) + 4u, 1u);
 }
 #endif
 // ---- Caps (with the window guard, FIVESTAR_CAP_TABLE is the byte offset of its table in the window): a thread that
 // ran out of superstep blocks (kind 0), a group that ran out of rounds (kind 1, counted by thread 0) and a wave whose
-// lanes spent the loop cap (kind 2, counted by its first active lane) are counted in slot FIVESTAR_PROGRAM_ID & 1023:
+// lanes spent the loop cap (kind 2, counted by its first active lane) are counted in the program's slot:
 // {program id, threads past the block cap, groups past the round bound, waves past the loop cap}. A cap keeps the
 // device alive; the loader names every program that reaches one, so the input or translation behind it gets fixed.
 #ifdef FIVESTAR_CAP_TABLE
 void ss_cap_hit(uint kind) {
     FIVESTAR_COHERENT RWByteAddressBuffer m = ResourceDescriptorHeap[GPU_MEM_HEAP + 1];
-    uint slot = FIVESTAR_CAP_TABLE + (FIVESTAR_PROGRAM_ID & 1023u) * 16u;
-    m.Store(slot, FIVESTAR_PROGRAM_ID);
-    m.InterlockedAdd(slot + 4u + kind * 4u, 1u);
+    m.InterlockedAdd(guard_slot(FIVESTAR_CAP_TABLE, 16u) + 4u + kind * 4u, 1u);
 }
 #else
 void ss_cap_hit(uint kind) {}
 #endif
 // ---- Span guard (with the window guard, FIVESTAR_SPAN_GUARD is the byte offset of its table in the window): a store or
-// atomic whose high dword is past the user space reaches nothing (gpu_page); it is counted in slot FIVESTAR_PROGRAM_ID
-// & 1023 of the table, {program id, drops}, so the loader names the programs that build such pointers.
+// atomic whose high dword is past the user space reaches nothing (gpu_page); it is counted in the program's slot of the
+// table, {program id, drops}, so the loader names the programs that build such pointers.
 void span_store(uint hi) {
 #ifdef FIVESTAR_SPAN_GUARD
     if (hi < GPU_MAP_SPANS) return;
     FIVESTAR_COHERENT RWByteAddressBuffer m = ResourceDescriptorHeap[GPU_MEM_HEAP + 1];
-    uint slot = FIVESTAR_SPAN_GUARD + (FIVESTAR_PROGRAM_ID & 1023u) * 8u;
-    m.Store(slot, FIVESTAR_PROGRAM_ID);
-    m.InterlockedAdd(slot + 4u, 1u);
+    m.InterlockedAdd(guard_slot(FIVESTAR_SPAN_GUARD, 8u) + 4u, 1u);
 #endif
 }
 void vstore_span(uint d1) { span_store(d1 & 0xffffu); }   // a buffer store through a V# (base_hi in dword1 bits 0-15)

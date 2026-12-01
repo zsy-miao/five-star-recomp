@@ -306,11 +306,13 @@ internal sealed class BodyWriter
 
     /// <summary>
     /// The wave-uniform block dispatch: every lane follows the same pc; divergence lives in <c>active</c>. It stops after
-    /// <see cref="LoopGuard.DispatchSteps"/> blocks.
+    /// <see cref="LoopGuard.DispatchSteps"/> blocks, and a pc that is neither the end nor a yield then is counted as a
+    /// wave past the loop cap, as the structured form's guards count theirs.
     /// </summary>
     private List<string> Dispatch(bool dropOutputs)
     {
-        var lines = new List<string> { $"  [loop] for (uint pc_steps = 0; pc < PC_YIELD && pc_steps < {LoopGuard.DispatchHex(_state.Stage, _state.Loops)}; pc_steps++) {{", "    switch (pc) {" };
+        var cap = LoopGuard.DispatchHex(_state.Stage, _state.Loops);
+        var lines = new List<string> { $"  [loop] for (uint pc_steps = 0; pc < PC_YIELD && pc_steps < {cap}; pc_steps++) {{", "    switch (pc) {" };
 
         foreach (var block in _state.Blocks)
         {
@@ -330,6 +332,7 @@ internal sealed class BodyWriter
         lines.Add("    default: pc = PC_END; break;");
         lines.Add("    }");
         lines.Add("  }");
+        lines.Add($"  if (pc < PC_YIELD) loop_cap_hit(0u, {cap});");
 
         return lines;
     }

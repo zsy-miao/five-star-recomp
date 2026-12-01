@@ -11,9 +11,10 @@ namespace FiveStar.Loader.Shims.D3D12X.Binding;
 /// <summary>
 /// The window guard (on unless <c>--no-window-guard</c>): a program's store or atomic through a 32-bit pointer (high
 /// dword 0) would land in the descriptor window, whose records and debug rings programs have no business writing; the
-/// prelude (FIVESTAR_WINDOW_GUARD) drops it and counts it in slot <c>id &amp; 1023</c> of a table past the room for view
+/// prelude (FIVESTAR_WINDOW_GUARD) drops it and counts it in the program's slot of a table past the room for view
 /// records: {program id (<see cref="MeshProbe.Id"/> of its name, FIVESTAR_PROGRAM_ID), drops}; an atomic goes to the
-/// sink dword after the table. At every captured present the programs that dropped stores since the last are logged.
+/// sink dword after the table. A program's slot is the first from <c>id &amp; 1023</c> on that holds its id or that it
+/// claims while free (rdna_prelude guard_slot), so programs whose ids share the low bits never count under one name. At every captured present the programs that dropped stores since the last are logged.
 /// Such stores come from pointers built from a V# base that holds a heap index, and from 32-bit table pointers. A cap
 /// table follows (<see cref="CapDefine"/>): per program {id, threads past the superstep block cap, groups past the
 /// round bound, waves past the loop cap}, logged likewise. A cap only keeps the device alive while a wrong input or a
