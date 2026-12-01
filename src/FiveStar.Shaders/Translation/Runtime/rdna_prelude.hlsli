@@ -719,20 +719,18 @@ uint fmt_limit(uint limit, uint code) {
 }
 // exact f32 -> f16, to nearest even as AMD: HLSL leaves f32tof16's rounding to the implementation, and an RTX 4090's
 // differs from it on 52% of all f32 inputs. Every f32 -> f16 of the runtime and the programs goes through this one.
+// By f32 arithmetic: 2^13 times the value's binade (the half's subnormal binade at least) added to the magnitude and
+// taken off again rounds at the half's last place, to nearest even as IEEE addition does, and the difference is exact;
+// what is left is a half, whose bits are read off. Sign, overflow to infinity and NaN by selects. Equal to the integer
+// form on all 2^32 inputs (HalfRoundingTests).
 uint f32tof16_rne(float f) {
     uint u = asuint(f); uint s = (u >> 16) & 0x8000u; uint a = u & 0x7fffffffu;
-    if (a > 0x7f800000u) return s | 0x7e00u;
-    if (a >= 0x477ff000u) return s | 0x7c00u;
-    if (a < 0x38800000u) {
-        if (a < 0x33000000u) return s;
-        uint e = a >> 23; uint m = (a & 0x7fffffu) | 0x800000u; uint sh = 126u - e;
-        uint q = m >> sh; uint rem = m & ((1u << sh) - 1u); uint hf = 1u << (sh - 1u);
-        return s | (q + ((rem > hf || (rem == hf && (q & 1u))) ? 1u : 0u));
-    }
-    uint r = a - 0x38000000u; uint q = r >> 13; uint rem = r & 0x1fffu;
-    return s | (q + ((rem > 0x1000u || (rem == 0x1000u && (q & 1u))) ? 1u : 0u));
+    precise float m = asfloat(max(a & 0x7f800000u, 0x38800000u) + 0x06800000u);
+    precise float r = (asfloat(a) + m) - m;
+    uint b = asuint(r);
+    uint h = b < 0x38800000u ? (uint)(r * 16777216.0) : (b - 0x38000000u) >> 13;
+    return s | (a > 0x7f800000u ? 0x7e00u : a >= 0x477ff000u ? 0x7c00u : h);
 }
-
 // The d16 forms (buffer_load_format_d16_*, tbuffer_store_format_d16_*, ...) carry a component as a 16-bit half: an
 // integer format's low 16 bits, any other format's value as f16; fmt_unhalf widens a stored half back (SINT sign-extended).
 uint fmt_half(uint v, uint code) { return select((code & 7u) - 4u <= 1u, v & 0xffffu, f32tof16_rne(asfloat(v))); }

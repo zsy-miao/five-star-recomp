@@ -481,12 +481,6 @@ internal sealed partial class ProgramEmitter
     {
         // AMD rounds f32 to f16 to nearest even; HLSL f32tof16 rounding is implementation-defined.
         text = F32ToF16Pattern().Replace(text, "f32tof16_rne(");
-
-        if (EvenHalf.Applies(_state))
-        {
-            text = EvenHalf.Apply(text);
-        }
-
         text = FormatLoadForm(text);
         text = ScalarLoadForm(text);
 

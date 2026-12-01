@@ -3,18 +3,17 @@
 
 using FiveStar.Shaders.Tests.Toolchain;
 using FiveStar.Shaders.Tests.Warp;
-using FiveStar.Shaders.Translation.Core;
 using Xunit;
 using Xunit.Abstractions;
 
 namespace FiveStar.Shaders.Tests;
 
 /// <summary>
-/// <c>f32tof16_even</c> (Core.EvenHalf: f32 to f16, to nearest even, by f32 arithmetic) against the runtime's integer
-/// <c>f32tof16_rne</c>, both in one compute program that counts the inputs on which they differ. A sample of boundaries,
-/// ties in every binade and pseudo-random values runs on any adapter; with FIVESTAR_TEST_ADAPTER=hardware all 2^32
-/// inputs run as well (16 dispatches of 2^28), and the test writes how many it compared and on how many the hardware's
-/// own <c>f32tof16</c> differs from both.
+/// The runtime's <c>f32tof16_rne</c> (f32 to f16, to nearest even, by f32 arithmetic) against the integer conversion it
+/// replaced, both in one compute program that counts the inputs on which they differ. A sample of boundaries, ties in
+/// every binade and pseudo-random values runs on any adapter; with FIVESTAR_TEST_ADAPTER=hardware all 2^32 inputs run as
+/// well (16 dispatches of 2^28), and the test writes how many it compared and on how many the hardware's own
+/// <c>f32tof16</c> differs from both.
 /// </summary>
 public sealed class HalfRoundingTests : IClassFixture<WarpFixture>
 {
@@ -32,10 +31,23 @@ public sealed class HalfRoundingTests : IClassFixture<WarpFixture>
 
     private const string Program = """
         #include "rdna_prelude.hlsli"
-        HELPER
+        // The integer conversion: the rounding bits of the f32's mantissa decide, ties to the even half.
+        uint f32tof16_integer(float f) {
+            uint u = asuint(f); uint s = (u >> 16) & 0x8000u; uint a = u & 0x7fffffffu;
+            if (a > 0x7f800000u) return s | 0x7e00u;
+            if (a >= 0x477ff000u) return s | 0x7c00u;
+            if (a < 0x38800000u) {
+                if (a < 0x33000000u) return s;
+                uint e = a >> 23; uint m = (a & 0x7fffffu) | 0x800000u; uint sh = 126u - e;
+                uint q = m >> sh; uint rem = m & ((1u << sh) - 1u); uint hf = 1u << (sh - 1u);
+                return s | (q + ((rem > hf || (rem == hf && (q & 1u))) ? 1u : 0u));
+            }
+            uint r = a - 0x38000000u; uint q = r >> 13; uint rem = r & 0x1fffu;
+            return s | (q + ((rem > 0x1000u || (rem == 0x1000u && (q & 1u))) ? 1u : 0u));
+        }
         // result[0] counts the inputs on which the two conversions differ, result[1] is the least of them, result[2]
-        // the inputs compared, result[3] those on which the hardware's f32tof16 differs from f32tof16_rne. Mode 0 reads
-        // the inputs from the buffer; mode 1 takes consecutive bit patterns from first.
+        // the inputs compared, result[3] those on which the hardware's f32tof16 differs from the integer one. Mode 0
+        // reads the inputs from the buffer; mode 1 takes consecutive bit patterns from first.
         [numthreads(64, 1, 1)]
         void main(uint3 gid : SV_GroupID, uint gi : SV_GroupIndex) {
             RWByteAddressBuffer result = ResourceDescriptorHeap[2];
@@ -48,9 +60,9 @@ public sealed class HalfRoundingTests : IClassFixture<WarpFixture>
                 uint u = first + index;
                 if (mode == 0u) u = values.Load(16u + index * 4u);
                 float f = asfloat(u);
-                uint rne = f32tof16_rne(f);
-                if (rne != f32tof16_even(f)) { wrong++; least = min(least, u); }
-                if (rne != f32tof16(f)) other++;
+                uint integer = f32tof16_integer(f);
+                if (integer != f32tof16_rne(f)) { wrong++; least = min(least, u); }
+                if (integer != f32tof16(f)) other++;
             }
             if (wrong != 0u) { result.InterlockedAdd(0u, wrong); result.InterlockedMin(4u, least); }
             result.InterlockedAdd(8u, count);
@@ -87,7 +99,7 @@ public sealed class HalfRoundingTests : IClassFixture<WarpFixture>
     [InlineData(true)]
     public void The_arithmetic_conversion_equals_the_integer_one_on_every_f32(bool direct)
     {
-        // 2^32 inputs: minutes on WARP, about a second on a GPU (FIVESTAR_TEST_ADAPTER=hardware).
+        // 2^32 inputs: minutes on WARP, under a second on a GPU (FIVESTAR_TEST_ADAPTER=hardware).
         if (_fixture.ComputeWaveSize < HardwareWave)
         {
             _output.WriteLine($"not run: {_fixture.ComputeWaveSize}-lane waves (WARP)");
@@ -114,7 +126,7 @@ public sealed class HalfRoundingTests : IClassFixture<WarpFixture>
 
     private byte[] Shader(bool direct)
     {
-        return _fixture.Workbench.Compile("cs_half_rounding", Program.Replace("HELPER", EvenHalf.Helper, StringComparison.Ordinal), "cs", direct);
+        return _fixture.Workbench.Compile("cs_half_rounding", Program, "cs", direct);
     }
 
     private uint[] Run(byte[] shader, uint[] words, int groupsX, int groupsY)
