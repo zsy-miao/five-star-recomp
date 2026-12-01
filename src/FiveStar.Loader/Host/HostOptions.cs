@@ -443,6 +443,9 @@ internal sealed record HostOptions
     /// <summary><c>--table-census</c>: how the game writes its descriptor tables' records (Shims.D3D12X.Binding.TableRewrites).</summary>
     public bool TableCensus { get; set; }
 
+    /// <summary><c>--mesh-record-census</c>: the second and third counts of the mesh records ExecuteIndirects run (Shims.D3D12X.MeshRecordCensus).</summary>
+    public bool MeshRecordCensus { get; set; }
+
     /// <summary>A boot that ends with a hard row of the stability report above 0 exits with code 4 (<c>--stability-gate</c>).</summary>
     public bool StabilityGate { get; set; }
 

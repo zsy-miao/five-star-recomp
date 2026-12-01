@@ -166,7 +166,7 @@ internal sealed class CommandLineParser
     {
         switch (option)
         {
-            case "--watch-transient" or "--watch-hang" or "--empty-indirect-after-skip" or "--retire-waits-all-queues" or "--serialize-queues" or "--keep-waits-at-present" or "--keep-all-waits" or "--table-census" or "--no-split-at-waits" or "--user-data-constants" or "--check-null-addresses" or "--no-window-guard" or "--trace-pool-stores":
+            case "--watch-transient" or "--watch-hang" or "--empty-indirect-after-skip" or "--retire-waits-all-queues" or "--serialize-queues" or "--keep-waits-at-present" or "--keep-all-waits" or "--table-census" or "--mesh-record-census" or "--no-split-at-waits" or "--user-data-constants" or "--check-null-addresses" or "--no-window-guard" or "--trace-pool-stores":
                 return SetWatch(option);
             case "--present-wait-idle" or "--log-file-reads" or "--watch-decorations" or "--release-waits" or "--watch-all-waits" or "--cpu-timestamps":
                 return SetWaitIdleOrFileReads(option);
@@ -1316,6 +1316,10 @@ internal sealed class CommandLineParser
         else if (option == "--table-census")
         {
             _options.TableCensus = true;
+        }
+        else if (option == "--mesh-record-census")
+        {
+            _options.MeshRecordCensus = true;
         }
         else if (option == "--no-split-at-waits")
         {

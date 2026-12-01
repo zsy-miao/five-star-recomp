@@ -289,6 +289,7 @@ One line per option; the page in the last column has the mechanism. `fivestar-lo
 | `--direct-indirect off\|<text,...>` | `PS_Deferred,PS_TexturedDeferred,CascadeShadows` | mesh ExecuteIndirects of the named pipelines run on the game's own records, unclamped, while no work was skipped for a pipeline still being built; with every mesh pipeline named a boot drew a stretched band in 2 of 40 frames, so the others stay clamped | [indirect](d3d12x-indirect.md#direct-records) |
 | `--release-waits` with `--keep-all-waits`, `--keep-waits`, `--keep-waits-at-present`, `--present-wait-idle <ms>`; `--watch-all-waits`, `--no-split-at-waits` | waits held | memory-wait tests | [submission](d3d12x-submission.md#options) |
 | `--table-census` | off | view records the game rewrites between binds, submissions and the GPU's execution | [diagnostics](d3d12x-diagnostics.md) |
+| `--mesh-record-census` | off | mesh records counted by their second and third counts, per pipeline and indirect path | [diagnostics](d3d12x-diagnostics.md) |
 | `--serialize-queues`, `--retire-waits-all-queues` | off | cross-queue ordering tests | [submission](d3d12x-submission.md#options) |
 | `--empty-indirect-after-skip`, `--draw-all-quad-masks` | off | tests of what skipped or masked work does to later work | [pipelines](d3d12x-pipelines.md#stand-ins) |
 | `--gpu-keep-awake`, `--gpu-keep-awake-turns` | off | a small looped dispatch keeps the GPU's clocks up; lost the device on one card | [present](d3d12x-present.md#options) |

@@ -553,6 +553,7 @@ internal static unsafe class CommandListBindingMethods
             GpuBreadcrumbs.Before(self, MarkedKind.Draw, x, y, z);
             BeforeWork(self, false);
             ShimContext.Runtime.D3D12X.DrawTrace?.Draw(self, x, y * z);
+            NoteMeshCall(self, x, y, z);
 
             nint pipeline = RectangleListState.Of(self)->Pipeline;
             bool bounds = Pipelines.ClassDepthBounds.Before(self, pipeline);
@@ -564,6 +565,16 @@ internal static unsafe class CommandListBindingMethods
         catch (Exception exception)
         {
             UnmanagedGuard.Caught(exception, "CommandListBindingMethods.DispatchMesh");
+        }
+    }
+
+    /// <summary><c>--mesh-record-census</c>: the counts of a direct mesh draw (<see cref="MeshRecordCensus"/>).</summary>
+    [HotPath]
+    private static void NoteMeshCall(XboxObject* self, uint x, uint y, uint z)
+    {
+        if (MeshRecordCensus.Enabled)
+        {
+            MeshRecordCensus.NoteCall(RectangleListState.Of(self)->Pipeline, x, y, z);
         }
     }
 
@@ -644,8 +655,8 @@ internal static unsafe class CommandListBindingMethods
             ListActivity.Of(self)->Indirect++;
             NoteIndirect(self, signature, maxCount, arguments, argumentOffset, stride, count != 0, dispatch);
 
-            var indirect = new IndirectCall(signature, kind, stride, maxCount, ArgumentAddress(arguments, argumentOffset));
-            NoteReads(indirect.ArgumentsAt, (ulong)stride * maxCount, BufferCopies.GameAddress(count, countOffset), ListActivity.Of(self)->Pipeline);
+            var indirect = new IndirectCall(signature, kind, stride, maxCount, ArgumentAddress(arguments, argumentOffset), BufferCopies.GameAddress(count, countOffset));
+            NoteReads(indirect.ArgumentsAt, (ulong)stride * maxCount, indirect.CountAt, ListActivity.Of(self)->Pipeline);
 
             if (dispatch && DispatchCaptures.Enabled)
             {
@@ -653,7 +664,8 @@ internal static unsafe class CommandListBindingMethods
             }
 
             bool bounds = !dispatch && Pipelines.ClassDepthBounds.Before(self, RectangleListState.Of(self)->Pipeline);
-            RunIndirect(self, indirect, ArgumentBuffer(self, indirect, arguments, ref argumentOffset), argumentOffset, BufferCopies.Desktop(count, ref countOffset), countOffset);
+            var path = RunIndirect(self, indirect, ArgumentBuffer(self, indirect, arguments, ref argumentOffset), argumentOffset, BufferCopies.Desktop(count, ref countOffset), countOffset);
+            NoteMeshRecords(self, indirect, path);
             AfterBounds(self, bounds);
             ShimContext.Runtime.D3D12X.DrawTrace?.AfterIndirect(self);
 
@@ -732,18 +744,18 @@ internal static unsafe class CommandListBindingMethods
     /// records (<see cref="IndirectClamp"/>), or as it is when the clamp cannot run.
     /// </summary>
     [HotPath]
-    private static void RunIndirect(XboxObject* self, IndirectCall call, nint argumentBuffer, ulong argumentOffset, nint countBuffer, ulong countOffset)
+    private static IndirectPath RunIndirect(XboxObject* self, IndirectCall call, nint argumentBuffer, ulong argumentOffset, nint countBuffer, ulong countOffset)
     {
         if (NullAddressCheck.Enabled && IndirectUnsafe(self, call.Signature, call.MaxCount, argumentBuffer, argumentOffset, countBuffer, countOffset))
         {
-            return;
+            return IndirectPath.Dropped;
         }
 
         if (ListActivity.Of(self)->Launches != 0 && call.Kind == IndirectClamp.MeshKind)
         {
             Launch(self, call, argumentBuffer, argumentOffset, countBuffer, countOffset);
 
-            return;
+            return IndirectPath.Launched;
         }
 
         nint signature = ShimContext.Runtime.D3D12X.Objects.Unwrap(call.Signature);
@@ -753,7 +765,7 @@ internal static unsafe class CommandListBindingMethods
         {
             Unclamped(self, call, signature, argumentBuffer, argumentOffset);
 
-            return;
+            return IndirectPath.Direct;
         }
 
         // --indirect-gather: records nothing earlier in the segment can have written are clamped before it runs.
@@ -764,7 +776,7 @@ internal static unsafe class CommandListBindingMethods
             BindRectangles(self, call.Kind);
             Execute(self->Inner, signature, call.MaxCount, gathered, slot, 0, 0);
 
-            return;
+            return IndirectPath.Gathered;
         }
 
         // --indirect-batch: the others join the clamp batch opened since arguments last may have changed.
@@ -773,7 +785,7 @@ internal static unsafe class CommandListBindingMethods
             Batched(self, call, opened);
             Execute(self->Inner, signature, call.MaxCount, batched, batchSlot, countBuffer, countOffset);
 
-            return;
+            return IndirectPath.Batched;
         }
 
         if (IndirectClamp.Record(self, call.Signature, call.MaxCount, argumentBuffer, argumentOffset, countBuffer, countOffset, out nint scratch, out ulong scratchOffset))
@@ -783,13 +795,43 @@ internal static unsafe class CommandListBindingMethods
             IndirectClamp.Done(self, scratch);
             Shapes(self, call, scratch, scratchOffset);
 
-            return;
+            return IndirectPath.Clamped;
         }
 
+        return AsRecorded(self, call, signature, argumentBuffer, argumentOffset, countBuffer, countOffset);
+    }
+
+    /// <summary>An ExecuteIndirect on the game's records because the clamp could not run.</summary>
+    [HotPath]
+    private static IndirectPath AsRecorded(XboxObject* self, IndirectCall call, nint signature, nint arguments, ulong offset, nint count, ulong countOffset)
+    {
         TimeIndirect(self, call.Kind);
         Shapes(self, call, 0, 0);
         BindRectangles(self, call.Kind);
-        Execute(self->Inner, signature, call.MaxCount, argumentBuffer, argumentOffset, countBuffer, countOffset);
+        Execute(self->Inner, signature, call.MaxCount, arguments, offset, count, countOffset);
+
+        return IndirectPath.Unclamped;
+    }
+
+    /// <summary>One direct ExecuteIndirect in <see cref="IndirectDirect.CheckedEvery"/> has its first record's counts checked (<see cref="IndirectDirect.Check"/>).</summary>
+    [HotPath]
+    private static void CheckDirect(IndirectCall call)
+    {
+        if ((IndirectDirect.Ran & (IndirectDirect.CheckedEvery - 1)) == 0)
+        {
+            IndirectDirect.Check(ShimContext.Runtime.XMemPhysical.CpuAddress((nint)call.ArgumentsAt));
+        }
+    }
+
+    /// <summary><c>--mesh-record-census</c>: a mesh ExecuteIndirect's records, by its pipeline and how it ran (<see cref="MeshRecordCensus"/>).</summary>
+    [HotPath]
+    private static void NoteMeshRecords(XboxObject* self, IndirectCall call, IndirectPath path)
+    {
+        if (MeshRecordCensus.Enabled && call.Kind == IndirectClamp.MeshKind && path != IndirectPath.Dropped)
+        {
+            var memory = ShimContext.Runtime.XMemPhysical;
+            MeshRecordCensus.Note(path, RectangleListState.Of(self)->Pipeline, memory.CpuAddress((nint)call.ArgumentsAt), call.Stride, call.MaxCount, memory.CpuAddress((nint)call.CountAt));
+        }
     }
 
     /// <summary>An ExecuteIndirect without a count buffer on the game's own argument buffer (<see cref="IndirectDirect"/>).</summary>
@@ -797,6 +839,7 @@ internal static unsafe class CommandListBindingMethods
     private static void Unclamped(XboxObject* self, IndirectCall call, nint signature, nint arguments, ulong offset)
     {
         IndirectDirect.Order(self);
+        CheckDirect(call);
         TimeIndirect(self, call.Kind);
         Shapes(self, call, 0, 0);
         BindRectangles(self, call.Kind);

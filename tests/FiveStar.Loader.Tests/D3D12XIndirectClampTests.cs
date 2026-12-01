@@ -53,6 +53,39 @@ public sealed unsafe class D3D12XIndirectClampTests
     }
 
     [Fact]
+    public void A_mesh_record_runs_its_first_count_in_one_dimension_whatever_the_other_two_hold()
+    {
+        using var test = TestRuntime.Create();
+        var device = new XboxDevice(test);
+        var objects = ShimContext.Runtime.D3D12X.Objects;
+
+        var argument = new IndirectArgument { Type = IndirectClamp.MeshKind };
+        var description = new CommandSignatureDescription { ByteStride = Stride, ArgumentCount = 1, Arguments = &argument };
+        nint signature = 0x5162;
+        CommandSignatures.Created(signature, &description, 0);
+
+        // The console reads the first count only: the title leaves the others 0 or as its memory held them.
+        const uint meshes = 5;
+        nint upload = device.Buffer(XboxDevice.UploadHeap, 256, XboxDevice.GenericRead);
+        uint[] asked = [1593, 0, 0, 7, 1, 1, 3, 2, 5, 70_000, 1, 1, 0, 9, 9];
+        asked.CopyTo(new Span<uint>(Map(upload), asked.Length));
+
+        nint list = device.DirectList();
+        Assert.True(IndirectClamp.Record((XboxObject*)list, signature, meshes, objects.Unwrap(upload), 0, 0, 0, out nint scratch, out ulong offset));
+        IndirectClamp.Done((XboxObject*)list, scratch);
+
+        nint readback = device.Buffer(XboxDevice.ReadbackHeap, 256, XboxDevice.CopyDest);
+        nint inner = ((XboxObject*)list)->Inner;
+        ((delegate* unmanaged<nint, nint, ulong, nint, ulong, ulong, void>)XboxDevice.Vtable(inner)[CopyBufferRegionSlot])(inner, objects.Unwrap(readback), 0, scratch, offset, Stride * meshes);
+        Assert.Equal(0, ((delegate* unmanaged<nint, int>)XboxDevice.Vtable(list)[CloseSlot])(list));
+        device.Run(list);
+
+        // A first count past 65,535 is a record the game did not fill: it runs empty.
+        uint[] expected = [1593, 1, 1, 7, 1, 1, 3, 1, 1, 0, 1, 1, 0, 1, 1];
+        Assert.Equal(expected, new Span<uint>(Map(readback), expected.Length).ToArray());
+    }
+
+    [Fact]
     public void A_dispatch_of_more_than_65535_groups_in_x_runs_whole_on_amd_and_nvidia_cards_only()
     {
         const uint amd = 0x1002;

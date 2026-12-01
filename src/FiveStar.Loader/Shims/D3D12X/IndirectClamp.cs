@@ -18,8 +18,9 @@ namespace FiveStar.Loader.Shims.D3D12X;
 /// buffer (<see cref="ListIndirectScratch"/>) and clamps them, and the list executes the copy; the game's buffers are
 /// not touched. Bounds: 2^24 vertices and 2^26 vertex instances per draw, 65,535 groups per dimension (in x up to 2^20
 /// on cards that run them, <see cref="IndirectWidth"/>) and 2^20 per
-/// dispatch (more runs nothing), mesh dispatches one-dimensional with a first dimension over 65,535 run empty (a record
-/// the game did not fill). A recording also has a budget of 2^27 work items (a vertex instance 1, a compute group
+/// dispatch (more runs nothing). A mesh record runs its first count as (x, 1, 1): the console's mesh dispatch reads that
+/// count only and the title leaves the other two as its memory held them, 0 as well; a first count over 65,535 runs empty
+/// (a record the game did not fill). A recording also has a budget of 2^27 work items (a vertex instance 1, a compute group
 /// 64, a mesh group 128): records past it run empty. Each record alone stays within the bounds, but a list of
 /// thousands of stale records (culling passes skipped for stand-ins) passed the driver's 5 s timeout (TDR at about
 /// 300 s into a boot). The same mechanism and budget as victory-gta6's argument clamp (`indirect.rs`, `bound_ahead`).
@@ -127,11 +128,12 @@ internal static unsafe class IndirectClamp
                 if (!Charge(groups.x * groups.y * groups.z * 64u)) { Refuse(0u, tag, groups.x * groups.y * groups.z); groups = uint3(0u, 0u, 0u); }
                 clamped.Store3(at, groups);
             } else {
-                uint3 groups = arguments.Load3(at);
-                if (groups.x > MaxGroupsPerDimension) { Refuse(1u, tag, groups.x); groups = uint3(0u, 0u, 0u); }
-                groups = uint3(groups.x, min(groups.y, 1u), min(groups.z, 1u));
-                if (!Charge(groups.x * groups.y * groups.z * 128u)) { Refuse(0u, tag, groups.x); groups = uint3(0u, 0u, 0u); }
-                clamped.Store3(at, groups);
+                // The console's mesh dispatch reads the first count only; the title leaves the other two as its memory held
+                // them, 0 as well. x groups run as (x, 1, 1).
+                uint groups = arguments.Load(at);
+                if (groups > MaxGroupsPerDimension) { Refuse(1u, tag, groups); groups = 0u; }
+                if (!Charge(groups * 128u)) { Refuse(0u, tag, groups); groups = 0u; }
+                clamped.Store3(at, uint3(groups, 1u, 1u));
             }
         }
         """;

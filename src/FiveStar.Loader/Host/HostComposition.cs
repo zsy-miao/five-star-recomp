@@ -26,6 +26,8 @@ internal static class HostComposition
         Shims.D3D12X.IndirectClamp.WorkBudget = options.IndirectWorkBudget;
         Shims.D3D12X.Binding.SubmissionMirror.Enabled = options.MirrorAtSubmission;
         Shims.D3D12X.Binding.TableRewrites.Enabled = options.TableCensus;
+        Shims.D3D12X.MeshRecordCensus.Enabled = options.MeshRecordCensus;
+
         Shims.D3D12X.XboxDescriptorHeaps.WholeHeap = options.MirrorWholeHeap;
         Shims.D3D12X.QuadSampleMasks.Honoured = !options.DrawAllQuadMasks;
 
