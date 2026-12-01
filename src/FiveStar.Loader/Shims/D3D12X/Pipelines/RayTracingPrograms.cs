@@ -220,17 +220,18 @@ internal static partial class RayTracingPrograms
     /// geometry for acceleration structures that are never built, CS_RaytracingResolve shades the hits of rays that are
     /// never traced, and rtdirectionalshadows upsamples and feeds the held distant-shadow traces. One boot, which held
     /// only the tracing programs, lost the device after the world loaded; a boot that also skipped these did not.
-    /// The reflections' sr_tracing~CS_RayMiss and CS_DeferredFallbacksAlpha_SkyProbe light the rays the held trace left
-    /// (every binned ray counts as missed, and the glass layer's rays the budget hands to the fallback) with the sky
-    /// probe: bright pale-blue tiles on window glass in a dark room, moving every frame. Their Volumetrics and Water
-    /// forms and the screen probes' CS_ScreenProbe_RayMiss are not held.
+    /// The reflections' sr_tracing~CS_DeferredFallbacksAlpha_SkyProbe lights the glass layer's rays the budget hands to
+    /// the fallback with the sky probe: with the trace held, bright pale-blue tiles on window glass in a dark room,
+    /// moving every frame. sr_tracing~CS_RayMiss (every binned ray counts as missed and takes the sky's light) runs:
+    /// the glass is clean with the fallback alone held, and holding CS_RayMiss alone left the tiles. The Water form
+    /// runs too.
     /// </summary>
     public static bool ServesRays(string program)
     {
         return ServesRaysPattern().IsMatch(program);
     }
 
-    [GeneratedRegex(@"_t[0-9a-f]+_(\w*bvh_\w*|rtdirectionalshadows)~|~CS_RaytracingResolve_|_sr_tracing~CS_(RayMiss_[0-9a-f]{8}|DeferredFallbacksAlpha_SkyProbe)_")]
+    [GeneratedRegex(@"_t[0-9a-f]+_(\w*bvh_\w*|rtdirectionalshadows)~|~CS_RaytracingResolve_|_sr_tracing~CS_DeferredFallbacksAlpha_SkyProbe_")]
     private static partial Regex ServesRaysPattern();
 
     /// <summary>A program's name in a pipeline's names (which add link and trim suffixes and " + ").</summary>

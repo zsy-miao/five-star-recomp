@@ -24,7 +24,7 @@ skipped and logged once) when one of its programs:
 | Kind | How it is known | Programs |
 |---|---|---|
 | traces rays | its HLSL includes `rdna_bvh.hlsli`; later boots and the compile host read a marker beside its DXIL (`<name>.rt`, `<name>.rt0` for one that does not); without a marker its console code is searched for an `image_bvh` instruction | 64 of the 25,908 |
-| only serves ray tracing (`RayTracingPrograms.ServesRays`) | by name | the `bvh_` groups (skinning for structures never built), `CS_RaytracingResolve`, `rtdirectionalshadows`, the reflections' `sr_tracing~CS_RayMiss` and `sr_tracing~CS_DeferredFallbacksAlpha_SkyProbe` ([below](#reflection-rays)) |
+| only serves ray tracing (`RayTracingPrograms.ServesRays`) | by name | the `bvh_` groups (skinning for structures never built), `CS_RaytracingResolve`, `rtdirectionalshadows`, the reflections' `sr_tracing~CS_DeferredFallbacksAlpha_SkyProbe` ([below](#reflection-rays)) |
 
 Programs of `--translated-dir` have no marker and are not held. A program named for ray tracing that traces none is
 built and run, so `--skip-pipelines Raytrac` is not needed; it would hold these passes, none of which has a stand-in:
@@ -59,17 +59,18 @@ ray budget hands some to a fallback (ray state 1) and bins the others for the tr
 
 | Pass | With the trace held | Now |
 |---|---|---|
-| `CS_RayMiss_<hash>` | every binned ray counts as missed and takes the sky probe's light | held, writes nothing |
 | `CS_DeferredFallbacksAlpha_SkyProbe` | the glass layer's fallback rays take the sky probe's light | held, writes nothing |
+| `CS_RayMiss_<hash>` | every binned ray counts as missed and takes the sky probe's light | runs |
 | `CS_ResolveScreenSpace` | writes the rays the screen march resolved | runs |
 | `CS_RayMiss_Volumetrics`, `CS_DeferredFallbacksWater_SkyProbe` | sky light for volumetric and water rays | run |
 
 The sky is hundreds of times brighter than a dark room, so in the opening's diner the window glass was covered with
 bright pale-blue 8x8 tiles and striped half tiles, other ones every frame (the rays' texels, spread by the denoising
-and upscale passes). With both passes held the blocks are gone: the glass and other reflecting surfaces keep what the
-screen march found and get no light from rays; out of doors that also takes the sky's reflection from them. Holding
-`CS_RayMiss` alone left the blocks; `CS_DeferredFallbacksAlpha_SkyProbe` alone is not tried. Nothing is written in
-their place: a level that follows the scene, as the screen-probe light has, is not tried yet.
+and upscale passes). With `CS_DeferredFallbacksAlpha_SkyProbe` held the blocks are gone, whether `CS_RayMiss` runs or
+not; holding `CS_RayMiss` alone left them. So only the fallback is held: the glass layer gets no light from its
+fallback rays, and every binned ray still takes the sky's light as a missed one, indoors too (no fault from that
+shows in the diner or in the cell of the first prompt). Nothing is written in the held pass's place; what these rays
+should get is the trace's work.
 
 **Which records.** A held pass's fill takes only the table records its programs store textures through
 (`StoredRecords`: the record of each T# an `image_store*` or `image_atomic*` takes). The whole reach holds other
