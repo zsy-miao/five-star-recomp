@@ -12,17 +12,50 @@ namespace FiveStar.Shaders.Translation.Waves;
 /// operation replaced by its result. An LDS access becomes a step of its own (the windows of one console wave reach it
 /// together and none runs past it before the others did it), and a group barrier inside a block a stop at PC_YIELD.
 /// Temporaries a later part of a block reads move to function scope (<see cref="Hoisted"/>).
+/// <para>
+/// With <see cref="MemoryRuns"/> (compute programs) memory steps that follow each other take fewer rounds, with the
+/// same results. A step that would begin where the last one ended is that step: two stops with nothing between them
+/// order nothing more than one. LDS reads in a row are one step: reads of one console wave do not see each other, and
+/// its writes before and after them are other steps. LDS stores in a row are one step when each lane that stores
+/// holds a literal address (a register written with a constant under the same EXEC) and EXEC is not written between
+/// them: every hardware wave of the console wave with a lane in EXEC then writes the same words in the same order, so
+/// each word ends with a value of the last store that names it, as when each store is a step (a shader's zeroing of
+/// its LDS by one lane, 800 stores in a row, was 1,600 rounds of the whole group).
+/// </para>
 /// </summary>
 internal sealed partial class SuperstepSplitter
 {
     // Synthetic block addresses, far above any program's code.
     private const int FirstAddress = 0x40000000;
+    private const string WaveStop = "PC_WAVE";
+    private const string ActiveName = "active";
+
+    // Per thread: a comparison turns the runs off for its own translations only, while other tests translate beside it.
+    [ThreadStatic]
+    private static bool _plainMemorySteps;
 
     private readonly List<string> _hoisted = [];
+
+    // The names that hold a literal on the lanes in EXEC (MemoryRuns).
+    private readonly Dictionary<string, string> _literals = new(StringComparer.Ordinal);
     private int _next = FirstAddress;
 
     // The mask the last step deposited, while nothing it reads has been written since; null after any other step.
     private string? _deposited;
+
+    // The memory step the last part is still in and the stop that opened the last part (MemoryRuns).
+    private MemoryRun _run;
+    private string? _opened;
+
+    /// <summary>Off for comparisons, on this thread: every memory access is a step of its own between two stops.</summary>
+    public static bool PlainMemorySteps
+    {
+        get => _plainMemorySteps;
+        set => _plainMemorySteps = value;
+    }
+
+    /// <summary>Memory steps that follow each other share stops and LDS accesses of one kind share a step (see the class).</summary>
+    public bool MemoryRuns { get; init; }
 
     /// <summary>Function-scope declarations of temporaries read across a cut.</summary>
     public IReadOnlyList<string> Hoisted => _hoisted;
@@ -50,8 +83,11 @@ internal sealed partial class SuperstepSplitter
     {
         var parts = new List<(int Address, List<string> Lines)> { (block.Address, []) };
 
-        // Other paths reach a block: no step's mask carries into it.
+        // Other paths reach a block: no step's mask carries into it, and no memory step or literal either.
         _deposited = null;
+        _run = MemoryRun.None;
+        _opened = null;
+        _literals.Clear();
 
         // A compound statement split over lines is one memory step: a step may not stop inside its braces. One with a
         // wave operation is cut line by line, as before.
@@ -64,7 +100,9 @@ internal sealed partial class SuperstepSplitter
 
             if (batch.Count > 1)
             {
+                CloseRun(parts);
                 CutFirstLanes(parts, batch);
+                batch.ForEach(match => Track(match.Value, MemoryRun.None));
                 index += batch.Count - 1;
 
                 continue;
@@ -80,6 +118,7 @@ internal sealed partial class SuperstepSplitter
             }
         }
 
+        CloseRun(parts);
         Hoist(parts);
         var blocks = new List<CodeBlock>();
 
@@ -191,8 +230,19 @@ internal sealed partial class SuperstepSplitter
             throw new UnsupportedProgramException($"superstep: cannot stop inside {line.Trim()}");
         }
 
+        var kind = MemoryRun.None;
+
+        if (shared)
+        {
+            kind = Kind(line);
+        }
+
+        // The literals a store's address reads are those before the line; what the line writes counts after it.
+        Track(line, kind);
+
         if (line.Trim() == "GroupMemoryBarrierWithGroupSync();")
         {
+            CloseRun(parts);
             Stop(parts, "PC_YIELD");
 
             return;
@@ -200,37 +250,196 @@ internal sealed partial class SuperstepSplitter
 
         if (calls.Count == 1)
         {
-            var (deposit, replaced, bit) = Operation(line, calls[0]);
-
-            if (bit is not null && bit == _deposited)
-            {
-                // The last step's mask is this one's: a ballot's .y after its .x, an any of the mask a ballot took.
-                parts[^1].Lines.Add(replaced);
-                Forget(line);
-
-                return;
-            }
-
-            parts[^1].Lines.Add($"  {deposit};");
-            Stop(parts, "PC_WAVE");
-            _deposited = bit;
-            parts[^1].Lines.Add(replaced);
-            Forget(line);
+            CloseRun(parts);
+            CutOperation(parts, line, calls[0]);
 
             return;
         }
 
         if (shared)
         {
-            Stop(parts, "PC_WAVE");
-            parts[^1].Lines.Add(line);
-            Stop(parts, "PC_WAVE");
+            CutMemory(parts, line, kind);
 
             return;
         }
 
+        // A run ends where EXEC is written (the lanes of its later stores would be others) and before the block's exit:
+        // the stop that closes it comes before the program counter moves on.
+        if (_run != MemoryRun.None && (WritesActive(line) || WritesCounter(line)))
+        {
+            CloseRun(parts);
+        }
+
         parts[^1].Lines.Add(line);
         Forget(line);
+    }
+
+    /// <summary>A wave operation: its deposit, a stop and its result, or the result alone where the last step took its mask.</summary>
+    private void CutOperation(List<(int Address, List<string> Lines)> parts, string line, Match call)
+    {
+        var (deposit, replaced, bit) = Operation(line, call);
+
+        if (bit is not null && bit == _deposited)
+        {
+            // The last step's mask is this one's: a ballot's .y after its .x, an any of the mask a ballot took.
+            parts[^1].Lines.Add(replaced);
+            Forget(line);
+
+            return;
+        }
+
+        parts[^1].Lines.Add($"  {deposit};");
+        Stop(parts, WaveStop);
+        _deposited = bit;
+        parts[^1].Lines.Add(replaced);
+        Forget(line);
+    }
+
+    /// <summary>
+    /// A memory access: a step of its own between two stops, or with <see cref="MemoryRuns"/> part of the step the
+    /// last LDS access of its kind opened, and no stop before it where the last part only just began with one.
+    /// </summary>
+    private void CutMemory(List<(int Address, List<string> Lines)> parts, string line, MemoryRun kind)
+    {
+        if (!MemoryRuns || PlainMemorySteps)
+        {
+            Stop(parts, WaveStop);
+            parts[^1].Lines.Add(line);
+            Stop(parts, WaveStop);
+
+            return;
+        }
+
+        if (kind != MemoryRun.Other && kind == _run)
+        {
+            parts[^1].Lines.Add(line);
+
+            return;
+        }
+
+        CloseRun(parts);
+
+        if (parts[^1].Lines.Count > 0 || _opened != WaveStop)
+        {
+            Stop(parts, WaveStop);
+        }
+
+        parts[^1].Lines.Add(line);
+
+        if (kind == MemoryRun.Other)
+        {
+            Stop(parts, WaveStop);
+
+            return;
+        }
+
+        _run = kind;
+    }
+
+    /// <summary>The stop that ends an open memory step.</summary>
+    private void CloseRun(List<(int Address, List<string> Lines)> parts)
+    {
+        if (_run == MemoryRun.None)
+        {
+            return;
+        }
+
+        _run = MemoryRun.None;
+        Stop(parts, WaveStop);
+    }
+
+    /// <summary>
+    /// What a memory access may share its step with: other guarded LDS reads, other LDS stores to an address that is a
+    /// literal on the lanes in EXEC, or nothing (atomics, buffer stores, any other shape).
+    /// </summary>
+    private MemoryRun Kind(string line)
+    {
+        if (line.Contains('\n', StringComparison.Ordinal))
+        {
+            return MemoryRun.Other;
+        }
+
+        if (LdsReadPattern().IsMatch(line))
+        {
+            return MemoryRun.Reads;
+        }
+
+        var store = LdsStorePattern().Match(line);
+
+        if (store.Success && _literals.ContainsKey(store.Groups["base"].Value))
+        {
+            return MemoryRun.Stores;
+        }
+
+        return MemoryRun.Other;
+    }
+
+    /// <summary>
+    /// Follows the names that hold a literal on the lanes in EXEC: a register written with one under EXEC, and a
+    /// temporary copied from such a name, with or without an offset. A write to EXEC forgets them all (other lanes may be in it then); any other
+    /// statement forgets the names it mentions, since it may write them.
+    /// </summary>
+    private void Track(string line, MemoryRun kind)
+    {
+        if (!MemoryRuns)
+        {
+            return;
+        }
+
+        if (WritesActive(line))
+        {
+            _literals.Clear();
+
+            return;
+        }
+
+        var literal = LiteralPattern().Match(line);
+
+        if (literal.Success)
+        {
+            _literals[literal.Groups["name"].Value] = literal.Groups["value"].Value;
+
+            return;
+        }
+
+        var copy = CopyPattern().Match(line);
+
+        if (copy.Success)
+        {
+            var name = copy.Groups["name"].Value;
+
+            if (_literals.TryGetValue(copy.Groups["source"].Value, out var value))
+            {
+                _literals[name] = value;
+            }
+            else
+            {
+                _literals.Remove(name);
+            }
+
+            return;
+        }
+
+        if (kind == MemoryRun.Stores)
+        {
+            // The store reads its address and its value; it writes LDS only.
+            return;
+        }
+
+        foreach (Match name in NamePattern().Matches(line))
+        {
+            _literals.Remove(name.Value);
+        }
+    }
+
+    private static bool WritesActive(string line)
+    {
+        return AssignmentPattern().Matches(line).Any(write => write.Groups["name"].Value == ActiveName);
+    }
+
+    private static bool WritesCounter(string line)
+    {
+        return AssignmentPattern().Matches(line).Any(write => write.Groups["name"].Value is "pc" or "pc_resume");
     }
 
     /// <summary>Forgets the last step's mask when <paramref name="line"/> writes a name it reads.</summary>
@@ -259,6 +468,7 @@ internal sealed partial class SuperstepSplitter
         parts[^1].Lines.Add($"  pc_resume = {Hlsl.Hex(address)}; pc = {stop};");
         parts.Add((address, []));
         _deposited = null;
+        _opened = stop;
     }
 
     /// <summary>
@@ -403,4 +613,32 @@ internal sealed partial class SuperstepSplitter
 
     [GeneratedRegex(@"^(?:u?int[234]?|float[234]?|bool|u?int64_t)$")]
     private static partial Regex ValueTypePattern();
+
+    // if (active) v0 = g_lds[<address>]; and nothing else in the line.
+    [GeneratedRegex(@"^\s*if \(active\) [A-Za-z_]\w* = g_lds\[[^;=]*\];\s*$")]
+    private static partial Regex LdsReadPattern();
+
+    // if (active) g_lds[((base + 8u) >> 2) + 0] = value; (or without the offset) and nothing else in the line.
+    [GeneratedRegex(@"^\s*if \(active\) g_lds\[\((?:\((?<base>[A-Za-z_]\w*) \+ \d+u\)|(?<base>[A-Za-z_]\w*)) >> 2\) \+ \d+\] = [A-Za-z_]\w*;\s*$")]
+    private static partial Regex LdsStorePattern();
+
+    // v4 = select(active, (uint)(0xc00u), v4);
+    [GeneratedRegex(@"^\s*(?<name>[A-Za-z_]\w*) = select\(active, \(uint\)\((?<value>0x[0-9a-fA-F]+u)\), \k<name>\);\s*$")]
+    private static partial Regex LiteralPattern();
+
+    // uint _t53 = v4; or uint _t26 = (v6 + 8u); an address, a literal where its register is one.
+    [GeneratedRegex(@"^\s*(?:uint )?(?<name>_t\d+) = (?:(?<source>[A-Za-z_]\w*)|\((?<source>[A-Za-z_]\w*) \+ \d+u\));\s*$")]
+    private static partial Regex CopyPattern();
+
+    [GeneratedRegex(@"(?<![.\w])[A-Za-z_]\w*")]
+    private static partial Regex NamePattern();
+
+    /// <summary>The memory step the last part is in.</summary>
+    private enum MemoryRun
+    {
+        None,
+        Reads,
+        Stores,
+        Other,
+    }
 }

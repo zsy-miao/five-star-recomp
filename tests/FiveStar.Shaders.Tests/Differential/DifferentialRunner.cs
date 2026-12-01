@@ -9,6 +9,7 @@ using FiveStar.Shaders.Dxil;
 using FiveStar.Shaders.Tests.Toolchain;
 using FiveStar.Shaders.Tests.Warp;
 using FiveStar.Shaders.Translation;
+using FiveStar.Shaders.Translation.Core;
 using FiveStar.Shaders.Translation.Stages;
 using FiveStar.Shaders.Translation.Waves;
 
@@ -437,37 +438,118 @@ public sealed class DifferentialRunner
                 UniformWaveOperations.Disabled = false;
             }
 
-            if (rewritten == plain)
-            {
-                return new DifferentialOutcome(name, "cs", DifferentialVerdict.SameText, "no uniform wave operation");
-            }
-
-            if (plain.Length > MaxBackendSource)
-            {
-                return new DifferentialOutcome(name, "cs", DifferentialVerdict.Skipped, $"large: {plain.Length} characters");
-            }
-
-            var first = Prepare(name + ".plain", ShaderStage.Compute, plain, string.Empty, barriers: true);
-            var second = Prepare(name + ".uniform", ShaderStage.Compute, rewritten, string.Empty, barriers: true);
-
-            if (first.Error is not null || second.Error is not null)
-            {
-                return CompileOutcome(name, "cs", first.Error, second.Error);
-            }
-
-            lock (_gpu)
-            {
-                if (_stalled is not null)
-                {
-                    return new DifferentialOutcome(name, "cs", DifferentialVerdict.Skipped, $"{NotRunNote} {_stalled}");
-                }
-
-                return Execute(name, "cs", first, second, StableSeed(name));
-            }
+            return CompareForms(name, plain, rewritten, "uniform", "no uniform wave operation", anySize: false);
         }
         catch (UnsupportedProgramException exception)
         {
             return new DifferentialOutcome(name, "cs", DifferentialVerdict.Skipped, Cut("unsupported: " + exception.Message));
+        }
+    }
+
+    /// <summary>
+    /// A wave64 compute program's superstep form with every memory access a step of its own and with memory runs
+    /// (Waves.SuperstepSplitter.MemoryRuns): skipped when the two are the same text, and when the form is large unless
+    /// <paramref name="anySize"/> (a program asked for by name: dxc takes minutes for it).
+    /// </summary>
+    public DifferentialOutcome RunMemorySteps(string path, bool anySize)
+    {
+        var name = Path.GetFileNameWithoutExtension(path);
+        var program = new ProgramLoader(new RdnaDecoder()).Load(path, null).Program;
+
+        if (program is null || program.Stage != ShaderStage.Compute || program.Config.WaveSize != 64)
+        {
+            return new DifferentialOutcome(name, "cs", DifferentialVerdict.Skipped, "not a wave64 compute program");
+        }
+
+        try
+        {
+            var rewritten = HlslTranslator.SuperstepVariant(program, Dispatch);
+            string plain;
+            SuperstepSplitter.PlainMemorySteps = true;
+
+            try
+            {
+                plain = HlslTranslator.SuperstepVariant(program, Dispatch);
+            }
+            finally
+            {
+                SuperstepSplitter.PlainMemorySteps = false;
+            }
+
+            return CompareForms(name, plain, rewritten, "runs", "no memory steps in a row", anySize);
+        }
+        catch (UnsupportedProgramException exception)
+        {
+            return new DifferentialOutcome(name, "cs", DifferentialVerdict.Skipped, Cut("unsupported: " + exception.Message));
+        }
+    }
+
+    /// <summary>
+    /// A compute program with packed f16 arithmetic with the runtime's integer f32-to-f16 conversion and with the
+    /// arithmetic one (Core.EvenHalf), both in the unpinned structured form: skipped when the two are the same text.
+    /// </summary>
+    public DifferentialOutcome RunEvenHalves(string path)
+    {
+        var name = Path.GetFileNameWithoutExtension(path);
+        var program = new ProgramLoader(new RdnaDecoder()).Load(path, null).Program;
+
+        if (program is null || program.Stage != ShaderStage.Compute)
+        {
+            return new DifferentialOutcome(name, "cs", DifferentialVerdict.Skipped, "not a compute program");
+        }
+
+        try
+        {
+            var rewritten = HlslTranslator.Translate(program, Structured).Hlsl;
+            string plain;
+            EvenHalf.Disabled = true;
+
+            try
+            {
+                plain = HlslTranslator.Translate(program, Structured).Hlsl;
+            }
+            finally
+            {
+                EvenHalf.Disabled = false;
+            }
+
+            return CompareForms(name, plain, rewritten, "even", "no packed f16 arithmetic", anySize: true);
+        }
+        catch (UnsupportedProgramException exception)
+        {
+            return new DifferentialOutcome(name, "cs", DifferentialVerdict.Skipped, Cut("unsupported: " + exception.Message));
+        }
+    }
+
+    /// <summary>Two forms of a compute program run with the same inputs; <paramref name="same"/> when they are one text.</summary>
+    private DifferentialOutcome CompareForms(string name, string plain, string rewritten, string label, string same, bool anySize)
+    {
+        if (rewritten == plain)
+        {
+            return new DifferentialOutcome(name, "cs", DifferentialVerdict.SameText, same);
+        }
+
+        if (plain.Length > MaxBackendSource && !anySize)
+        {
+            return new DifferentialOutcome(name, "cs", DifferentialVerdict.Skipped, $"large: {plain.Length} characters");
+        }
+
+        var first = Prepare(name + ".plain", ShaderStage.Compute, plain, string.Empty, barriers: true);
+        var second = Prepare($"{name}.{label}", ShaderStage.Compute, rewritten, string.Empty, barriers: true);
+
+        if (first.Error is not null || second.Error is not null)
+        {
+            return CompileOutcome(name, "cs", first.Error, second.Error);
+        }
+
+        lock (_gpu)
+        {
+            if (_stalled is not null)
+            {
+                return new DifferentialOutcome(name, "cs", DifferentialVerdict.Skipped, $"{NotRunNote} {_stalled}");
+            }
+
+            return Execute(name, "cs", first, second, StableSeed(name));
         }
     }
 

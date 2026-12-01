@@ -123,6 +123,8 @@ public static class ComputeWaveCases
             .Append(VccLoopExitCase())
             .Append(ExecLowHalfCase())
             .Append(LdsWriteAfterReadCase())
+            .Append(LdsClearRunCase())
+            .Append(PackedHalfMathCase())
             .Append(MaskHighHalfPathCase())
             .Append(MoveLowHalfAfterMaskCase())
             .Append(LowDwordOperationsOnMaskCase())
@@ -406,6 +408,88 @@ public static class ComputeWaveCases
             Wave = 64,
             LdsBytes = 256,
         };
+    }
+
+    /// <summary>The name of <see cref="LdsClearRunCase"/>.</summary>
+    public const string LdsClearRun = "cs_lds_clear_run_w64";
+
+    // Wave64, cascadeshadows_classify's start: the group's first thread alone writes LDS words at literal addresses,
+    // one of them twice, and every lane then reads them with no s_barrier (its console wave is in lockstep). In the
+    // superstep form the stores are one step and the reads another (Waves.SuperstepSplitter.MemoryRuns). Lanes of
+    // another wave than the first thread's read in no order with it: don't-care.
+    private static ComputeCase LdsClearRunCase()
+    {
+        const string Program = """
+            v_mov_b32_e32 v20, 0
+            v_mov_b32_e32 v21, 0
+            v_mov_b32_e32 v22, 0
+            v_cmp_eq_u32_e32 vcc, 0, v0
+            s_and_saveexec_b64 s[30:31], vcc
+            s_cbranch_execz .Lskip
+            v_mov_b32_e32 v2, 0x40
+            v_mov_b32_e32 v3, 0x111
+            v_mov_b32_e32 v4, 0x222
+            ds_write_b32 v2, v3
+            ds_write_b32 v2, v4 offset:4
+            ds_write_b32 v2, v3 offset:8
+            ds_write_b32 v2, v4 offset:8
+            s_waitcnt lgkmcnt(0)
+            .Lskip:
+            s_mov_b64 exec, s[30:31]
+            v_mov_b32_e32 v5, 0x40
+            ds_read_b32 v20, v5
+            ds_read_b32 v21, v5 offset:4
+            ds_read_b32 v22, v5 offset:8
+            s_waitcnt lgkmcnt(0)
+            """;
+
+        static Expected Word(ComputeThread thread, uint value)
+        {
+            if (thread.WaveThreads.Contains(thread.Id - thread.GroupIndex))
+            {
+                return Expected.Exact(value);
+            }
+
+            return Expected.Any;
+        }
+
+        return new ComputeCase(LdsClearRun, Program, 3, thread => [Word(thread, 0x111), Word(thread, 0x222), Word(thread, 0x222)])
+        {
+            Wave = 64,
+            LdsBytes = 256,
+        };
+    }
+
+    /// <summary>The name of <see cref="PackedHalfMathCase"/>.</summary>
+    public const string PackedHalfMath = "cs_packed_half_math";
+
+    // Packed f16 arithmetic in a compute program: each thread's own half in the low word (1.0 and up in steps of 37
+    // last places) and a constant in the high one, times and plus two constants. Products and sums need rounding, to
+    // nearest even as the console does; the translation converts through f32tof16_even (Core.EvenHalf).
+    private static ComputeCase PackedHalfMathCase()
+    {
+        const string Program = """
+            v_mul_u32_u24_e32 v13, 37, v41
+            v_add_nc_u32_e32 v13, 0x3c00, v13
+            v_or_b32_e32 v13, 0x41230000, v13
+            v_mov_b32_e32 v14, 0x3e554055
+            v_pk_mul_f16 v20, v13, v14
+            v_pk_add_f16 v21, v13, v14
+            """;
+
+        static float Widened(uint bits) => (float)BitConverter.UInt16BitsToHalf((ushort)bits);
+
+        static uint Bits(float value) => BitConverter.HalfToUInt16Bits((Half)value);
+
+        static Expected[] Results(ComputeThread thread)
+        {
+            var low = Widened(0x3c00u + (37u * (uint)thread.Id));
+            var (high, lowConstant, highConstant) = (Widened(0x4123), Widened(0x4055), Widened(0x3e55));
+
+            return [Bits(low * lowConstant) | (Bits(high * highConstant) << 16), Bits(low + lowConstant) | (Bits(high + highConstant) << 16)];
+        }
+
+        return new ComputeCase(PackedHalfMath, Program, 2, Results);
     }
 
     private static ComputeCase ExecLowHalfCase()
