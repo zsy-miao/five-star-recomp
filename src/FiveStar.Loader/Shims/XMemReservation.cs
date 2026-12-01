@@ -59,6 +59,12 @@ internal sealed unsafe class XMemReservation
     /// </summary>
     public XMemPageChunk? Bar { get; set; }
 
+    /// <summary>
+    /// For a range with a second home in plain video memory (<see cref="XMemPlainPages"/>), its default heap: a frame
+    /// mapped into the range (or its part with the home) is bound to a heap page; the views here stay as for any range.
+    /// </summary>
+    public XMemPageChunk? Plain { get; set; }
+
     /// <summary>Records <paramref name="frame"/> (0 for none) at the slot holding <paramref name="address"/> of a range in video memory.</summary>
     public void SetFrame(nint address, ulong frame)
     {

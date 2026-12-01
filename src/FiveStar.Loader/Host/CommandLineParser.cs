@@ -1112,10 +1112,6 @@ internal sealed class CommandLineParser
                 _options.BarGraphicsMemory = false;
 
                 return true;
-            case "--bar-pool-pieces":
-                _options.BarPoolPieces = true;
-
-                return true;
             case "--bar-graphics-memory-mib":
                 _options.BarGraphicsMemory = true;
                 _options.BarGraphicsMebibytes = int.Parse(Next(), CultureInfo.InvariantCulture);
@@ -1131,6 +1127,41 @@ internal sealed class CommandLineParser
                 return true;
             case "--texture-upload-profile":
                 _options.TextureUploadProfile = Next();
+
+                return true;
+            default:
+                return ApplyPageHomes(option);
+        }
+    }
+
+    /// <summary>The homes of the game's page ranges in video memory (docs/physical-memory.md).</summary>
+    private bool ApplyPageHomes(string option)
+    {
+        switch (option)
+        {
+            case "--bar-pool-pieces":
+                _options.BarPoolPieces = true;
+
+                return true;
+            case "--no-bar-pool-pieces":
+                _options.BarPoolPieces = false;
+
+                return true;
+            case "--plain-video-pages":
+                _options.PlainVideoPages = true;
+
+                return true;
+            case "--no-plain-video-pages":
+                _options.PlainVideoPages = false;
+
+                return true;
+            case "--plain-video-pages-part":
+                _options.PlainVideoPages = true;
+                _options.PlainVideoPagesPart = HexPair(Next());
+
+                return true;
+            case "--local-memory-cap":
+                _options.LocalMemoryCapMebibytes = int.Parse(Next(), CultureInfo.InvariantCulture);
 
                 return true;
             default:
@@ -1413,6 +1444,29 @@ internal sealed class CommandLineParser
     private static uint[] ParseIndices(string text)
     {
         return [.. text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(ParseIndex)];
+    }
+
+    /// <summary>The parts of offset:bytes.</summary>
+    private const int PairParts = 2;
+
+    /// <summary>"offset:bytes" in hex (with or without 0x) of <c>--plain-video-pages-part</c>.</summary>
+    private static (ulong Offset, ulong Bytes) HexPair(string text)
+    {
+        string[] parts = text.Split(':');
+        ulong offset = 0;
+        ulong bytes = 0;
+        var style = System.Globalization.NumberStyles.HexNumber;
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+
+        bool parsed = parts.Length == PairParts && ulong.TryParse(parts[0].Replace(HexPrefix, string.Empty, StringComparison.OrdinalIgnoreCase), style, culture, out offset)
+            && ulong.TryParse(parts[1].Replace(HexPrefix, string.Empty, StringComparison.OrdinalIgnoreCase), style, culture, out bytes);
+
+        if (!parsed || bytes == 0)
+        {
+            throw new CommandLineException($"--plain-video-pages-part: {text} is not <offset>:<bytes> in hex");
+        }
+
+        return (offset, bytes);
     }
 
     private static uint ParseIndex(string text)

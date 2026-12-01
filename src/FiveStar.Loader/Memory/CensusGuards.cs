@@ -87,7 +87,10 @@ internal sealed unsafe class CensusGuards
     private long _refused;
     private long _scans;
 
-    /// <summary>Whether the census guards pages: <see cref="EntryCode"/> is emitted only then (set before the fault reporter installs).</summary>
+    /// <summary>
+    /// Whether the census guards pages, or without it the plain-page guards do (<see cref="Shims.XMemPlainPages.Guarded"/>):
+    /// <see cref="EntryCode"/> is emitted only then (set before the fault reporter installs).
+    /// </summary>
     public static bool Enabled { get; set; }
 
     /// <summary>One mapped page in this many is guarded per scan.</summary>
@@ -195,25 +198,39 @@ internal sealed unsafe class CensusGuards
         }
     }
 
-    private void DrainRing(CensusBlocks blocks, Func<ulong, bool> isGame)
+    /// <summary>
+    /// Hands each hit the ring took since <paramref name="seen"/> to <paramref name="hit"/> (address, write, Rip) and
+    /// moves <paramref name="seen"/> on; returns the hits taken, of which <paramref name="lost"/> fell off a full ring.
+    /// One reader: the census, or without it the plain-page guards (<see cref="Shims.XMemPlainPages"/>).
+    /// </summary>
+    public static uint ReadRing(ref uint seen, out uint lost, Action<ulong, bool, ulong> hit)
     {
         uint written = Volatile.Read(ref *(uint*)Ring);
-        uint count = written - _seen;
-        _hits += count;
+        uint count = written - seen;
+        lost = 0;
 
         if (count > RingEntries)
         {
-            _lost += count - RingEntries;
-            _seen = written - RingEntries;
+            lost = count - RingEntries;
+            seen = written - RingEntries;
         }
 
-        for (; _seen != written; _seen++)
+        for (; seen != written; seen++)
         {
-            byte* entry = Ring + HeaderBytes + ((_seen % RingEntries) * EntryBytes);
+            byte* entry = Ring + HeaderBytes + ((seen % RingEntries) * EntryBytes);
             ulong address = *(ulong*)entry;
             bool write = *(ulong*)(entry + sizeof(ulong)) == WriteAccess;
-            ulong rip = *(ulong*)(entry + RipOffset);
 
+            hit(address, write, *(ulong*)(entry + RipOffset));
+        }
+
+        return count;
+    }
+
+    private void DrainRing(CensusBlocks blocks, Func<ulong, bool> isGame)
+    {
+        _hits += ReadRing(ref _seen, out uint lost, (address, write, rip) =>
+        {
             if (!isGame(rip))
             {
                 blocks.Bump(address, CensusCounter.LoaderAccess);
@@ -227,7 +244,9 @@ internal sealed unsafe class CensusGuards
                 blocks.Bump(address, CensusCounter.CpuRead);
                 GameRead?.Invoke(rip, address);
             }
-        }
+        });
+
+        _lost += lost;
     }
 
     /// <summary>Takes every guard of the last scan off (a page the game remapped since gets its view's protection again).</summary>

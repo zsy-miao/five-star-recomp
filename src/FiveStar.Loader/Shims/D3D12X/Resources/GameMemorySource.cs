@@ -43,6 +43,8 @@ internal sealed unsafe class GameMemorySource : IConstantSource
             return null;
         }
 
+        _memory.NotePlainRead(cpu);
+
         return (byte*)cpu;
     }
 
@@ -73,7 +75,7 @@ internal sealed unsafe class GameMemorySource : IConstantSource
 
             // The frame through the store's view of its section, which is never unmapped or guarded (the memory census
             // guards the game's views); else through the kernel, as a page may be unmapped meanwhile.
-            if (source != 0 && _memory.TryLocate(source, out var chunk, out ulong offset))
+            if (source != 0 && _memory.TryLocateCpu(source, out var chunk, out ulong offset))
             {
                 Copy(chunk, offset, destination + done, length);
                 copied++;
@@ -108,7 +110,7 @@ internal sealed unsafe class GameMemorySource : IConstantSource
 
         nint mapped = MappedAt((nint)address);
 
-        if (mapped == 0 || !_memory.TryLocate(mapped, out var chunk, out ulong offset))
+        if (mapped == 0 || !_memory.TryLocateCpu(mapped, out var chunk, out ulong offset))
         {
             return false;
         }
@@ -166,7 +168,7 @@ internal sealed unsafe class GameMemorySource : IConstantSource
 
             nint source = MappedAt((nint)at);
 
-            if (source != 0 && _memory.TryLocate(source, out var chunk, out ulong offset))
+            if (source != 0 && _memory.TryLocateCpu(source, out var chunk, out ulong offset))
             {
                 Copy(chunk, offset, destination + done, length);
             }

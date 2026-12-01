@@ -333,22 +333,33 @@ streams (895,654, 2,400 and 1,050 records) from the 0x2004 piece and its bone ma
 from the graphics heap; CS_MatMulAlignedOperation reads a 99,000-record buffer in the streaming pool (through its GPU
 alias) and a 3.1-million-record buffer in the 1.6 GiB range.
 
-**Design, not built: the 1.6 GiB range in plain video memory.** The CPU never touches the range (census: no CPU access,
-no DirectStorage write, each page mapped once), so it needs no CPU mapping and no BAR: a default heap of the
-reservation's size holds it. What the rest of the loader would need:
+**The 1.6 GiB range in plain video memory (`--plain-video-pages`, `XMemPlainPages`, `PlainHeapMemory`).** The CPU
+never touches the range (census: no CPU access, no DirectStorage write), so it needs no CPU mapping and no BAR: a
+default heap of the reservation's size is the GPU's home of every frame mapped into it.
 
-| Part | Needs |
+| Part | How |
 |---|---|
-| The reservation | stays the game's placeholder: the game computes addresses in it, and a CPU touch must fault so it is noticed (logged once; the census saw none) |
-| Mapping a frame | binds it to its page of the default heap as `--bar-pool-pieces` does, but the bytes go in by a GPU copy from an upload buffer, recorded before the next submission that can read the page |
-| Unmap, remap, free | copying back needs a GPU copy to a readback buffer and a wait (the census saw none); free only unbinds |
-| `TryLocate`, the address map, placed buffers | unchanged: they place buffers on `XMemPageChunk.Heap` at an offset and never need a CPU address (no ALLOW_CROSS_ADAPTER); the chunk's `Window` is 0 |
-| Everything that reads game memory on the CPU | must not reach the range: texture fills and refresh (`GameMemorySource`, `TextureRefreshWorker`), constant copies, the descriptor mirror and draw probes; textures over it would be filled by a GPU copy from the heap instead |
-| `WriteFrames` | a DirectStorage write into a bound frame would go through an upload buffer and a copy (the census saw none) |
-| Budget | 1.6 GiB of local memory; without room, the range stays system memory |
+| The reservation | stays the game's placeholder with views of the frames' sections: the game computes addresses in it, and the CPU's views stay as they were |
+| Mapping a frame | binds the frame to the heap page at its offset; its bytes come in by a GPU copy (none for a zero frame into a page never used) |
+| A second mapping | the game maps the range's frames at other addresses too (over the skinning outputs: 29 smaller buffers, 43.5 MiB): the GPU reaches the frame in its heap page there as well (`TryLocate`, the address map, placed buffers), so nothing is copied and nothing diverges |
+| Unmap, remap | the frame's bytes go back to its section by a GPU copy once the game's queues have finished; free only unbinds |
+| A page-list write (DirectStorage) | copied into the heap after it |
+| CPU reads | ours through the store's view are counted; the game's views of a bound frame are guarded (PAGE_GUARD): the first touch of each 4 KiB page is counted and warned with its instruction, and the touch reads or writes the section, not what the GPU wrote |
+| Budget | the range's size plus 1 GiB left in the local budget; without it, or on a unified-memory adapter, the range stays system memory with one log line. `--local-memory-cap <MiB>` reads the budget as a smaller card's |
 
-The gain to expect is small: the range's recorded GPU reads are few (6,519), and the matrix multiply that reads it costs
-about 1.2 ms per run in the frame against 0.005 ms replayed alone in either memory, so its time is not the memory's.
+`--plain-video-pages-part 49b0000:4b00000` puts only the two skinning output buffers (75 MiB) there. With the graphics
+heap in video memory in both, at the first prompt: 187.4 against 141.1 ms a frame, ped skinning 51.9 against 2.1 ms of
+pass time, hair simulation 29.7 against 3.7 ms, the same 15 skinning passes a frame. The skinning programs' stores into
+host memory (about 10.8 MB a frame) were most of their time; the census's count of recorded GPU reads (6,519) missed
+them, as the programs reach the buffers through descriptor tables.
+
+**State: on by default** (`--no-plain-video-pages` turns it off), and with it `--bar-pool-pieces` (`--no-bar-pool-pieces`).
+At the first prompt, one build, the graphics heap in video memory in all ([Measured](#measured)): the whole range in
+plain video memory 134.2 ms a frame, with the pool's 0x2004 and 0x2404 pieces behind the BAR as well 127.3 ms, the
+pieces alone (the range left in system memory by the budget) 176.8 ms. The matrix multiply reads both: 13.1 ms of pass
+time a frame with neither, 10.8 with the range, 6.5 with the pieces, 3.7 with both. The range costs 1,617 MiB of local
+memory and the pieces 147 MiB, on top of the graphics heap's 2,199 MiB. In a boot 5,084 of the range's frames were bound
+and mapped 20,790 times elsewhere, none copied in or back, and no CPU touch of a guarded view was seen.
 
 `--memory-census` also writes `<census>.passes.txt` (`CensusPasses`): the accesses a list names with its pipeline
 bound (root addresses, vertex and index buffers, indirect arguments) by pipeline and allocation, and with
@@ -374,6 +385,9 @@ RTX 4090 unless named; queue #1 GPU ms a frame where a scene is named.
 | `--bar-graphics-memory` against without on a later main, one boot each | queue #1 busy 51 and 57 against 119 and 132 ms a frame at 90 and 120 s; 222 and 237 frames in 30 s against 140; per run (all queues): smh_sim CS_SolvePerVertConstraint 2.0 against 6.6 ms, smh_gen CS_InterpolateStrands 3.9 against 11.5, the pipelines past the top fifteen 0.032 against 0.081; CS_PedStandardSkinning_5 1.36 against 1.38, CS_MatMulAlignedOperation 1.25 against 1.21 (the boot with it ended at 135 s in a constant copy of an unmapped page, since fixed) |
 | On by default against `--no-bar-graphics-memory`, one build on the main with the glass fix, two boots against one, complete GPU timings | the "Move around" prompt at 167 and 171 s against 190 s; frames there 181.7 and 180.5 against 273.3 ms (108, 108 and 71 frames of the frame log before the capture run; ten timeline frames: 181.1 and 180.6 against 272.4); queue #1's pass time 175 and 175 against 261 ms a frame; by family, pass time a frame: hair simulation 27 and 26 against 75 ms, ped skinning 46 and 46 against 59, the matrix multiply 11 and 11 against 13; the gate passes at the prompt in all three (a run of 200 presents): one-frame check 0 frames over (worst block 4.7, 4.6 and 7.5; 74 allowed), frame to frame worst block 74, 72 and 180; no pale blocks on the diner glass in the cutscene runs |
 | The GPU pool's write-combined pieces in video memory too (trial, two boots) | a loss: 30 to 65 frames in 30 s against 140 without; the loader's submit path takes 0.8 to 1.1 s a frame, of it descriptor mirroring 0.6 to 0.8 s, reading table records in the pieces through the BAR |
+| The two skinning output buffers (75 MiB of the 1.6 GiB range) in plain video memory against not, graphics heap in video memory in both, one boot each, frames at the first prompt | 141.1 against 187.4 ms a frame; queue #1 136.4 against 183.2; ped skinning 2.1 against 51.9 ms of pass time, hair simulation 3.7 against 29.7, the same 15 skinning passes a frame; none of the range's frames copied back |
+| The whole range in plain video memory; with `--bar-pool-pieces` too; the pieces alone (`--local-memory-cap 4096`: the range does not fit and stays system memory, logged); one boot each on one build | 134.2, 127.3 and 176.8 ms a frame; queue #1 136.0, 116.6 and 169.2; the matrix multiply 10.8, 3.7 and 6.5 ms of pass time |
+| Shader stores and loads by the heap a 256 MiB buffer lives in (`HeapRateProbeTests`, one dispatch of 64 Mi threads) | scattered stores 9.1, scattered loads 7.7, stores in order 0.4 ms in a default heap, the same in a GPU upload heap and in reserved buffers with tiles on either; 296.5, 244.2 and 10.7 ms in write-combined system memory |
 
 The twin and replay rows said a frame is bound by how its work is serialized, not by where game memory lives; the
 heap in video memory says otherwise for the passes reading the graphics heap: system memory read over PCIe costs them
@@ -397,7 +411,9 @@ two to three times their time.
 | `--evict-windows` | prototype, off: section windows as a cache over the budget ([GPU visibility](#gpu-visibility)) |
 | `--reserve-gpu-system-memory <GB>` | debugging: upload buffers of this size held from device creation, so the budget is as tight as on a machine with less RAM; they take that much RAM |
 | `--bar-graphics-memory`, `--no-bar-graphics-memory`, `--bar-graphics-memory-mib <n>` | on (the second turns it off): the game's committed write-combined graphics memory (at least 32 MiB, address left to the system) is a GPU upload heap at the game's address; the third puts only the first n MiB of each such allocation there (a bisect by range). `FIVESTAR_BAR_PROBE=1` adds the probe ([Homes by attribute](#homes-by-attribute)) |
-| `--bar-pool-pieces` | off, an A/B: the GPU pool's placeholder pieces the GPU writes and the CPU writes without reading back (the 100 MiB 0x2004 one, whose only CPU access is a cache-line write-back, and the 47 MiB 0x2404 one) are GPU upload heaps at their address; pages are copied in when mapped and back to their section when unmapped or remapped; the 0x8404 piece, whose table records the descriptor mirror reads, stays system memory ([Homes by attribute](#homes-by-attribute)) |
+| `--bar-pool-pieces`, `--no-bar-pool-pieces` | on (the second turns it off): the GPU pool's placeholder pieces the GPU writes and the CPU writes without reading back (the 100 MiB 0x2004 one, whose only CPU access is a cache-line write-back, and the 47 MiB 0x2404 one) are GPU upload heaps at their address; pages are copied in when mapped and back to their section when unmapped or remapped; the 0x8404 piece, whose table records the descriptor mirror reads, stays system memory ([Homes by attribute](#homes-by-attribute)) |
+| `--plain-video-pages`, `--no-plain-video-pages`, `--plain-video-pages-part <offset>:<bytes>` | on (the second turns it off): the write-combined, GPU-writable range the game reserves anew (1.6 GiB) has its GPU home in a default heap, the CPU's views guarded; the third puts only that part of the range there (hex; `49b0000:4b00000` is the two skinning output buffers) ([Homes by attribute](#homes-by-attribute)) |
+| `--local-memory-cap <MiB>` | debugging: the GPU's local budget reads as at most this much, so the video-memory homes are chosen as on a card with less video memory, their fallbacks included |
 | `--gpu-upload-heaps` | an A/B, off: the descriptor window, address map and user-data ring in GPU upload heaps where the device has them (D3D12 options 16; `GpuUploadHeaps`, after Kelvaroq's patches 0022 and 0039) |
 | `--vram-twin-ceiling <presents>[,pool][,<MiB>]` | a measurement, not for play: twins in video memory ([the ceiling](#the-ceiling-twins-that-are-never-synced), `VramTwins`) |
 | `--memory-census <file>`, `--memory-census-guards <n>` | the census ([Memory census](#memory-census)) |

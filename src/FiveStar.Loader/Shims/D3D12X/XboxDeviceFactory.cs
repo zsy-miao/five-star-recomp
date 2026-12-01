@@ -69,6 +69,7 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
         Binding.VramTwins.Log = log;
         PlacedResources = new XboxPlacedResources(memory, SectionHeaps, Objects, Textures, log);
         BarHeaps = new BarHeapMemory(EarlyDevice, log);
+        PlainHeaps = new PlainHeapMemory(EarlyDevice, SectionHeaps, log);
         HomeInVideoMemory(memory);
 
         GameMemory = new XboxGameMemoryBuffers(Objects, PlacedResources.Addresses, memory.Graphics, BarHeaps, log);
@@ -103,7 +104,7 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
         XboxBindings.Register(Objects);
     }
 
-    /// <summary>The game memory that lives in GPU upload heaps: <c>--bar-graphics-memory</c>, <c>--bar-pool-pieces</c>.</summary>
+    /// <summary>The game memory that lives in video memory: <c>--bar-graphics-memory</c>, <c>--bar-pool-pieces</c> (GPU upload heaps), <c>--plain-video-pages</c> (default heaps).</summary>
     private void HomeInVideoMemory(XMemPhysicalMemory memory)
     {
         BarHeaps.Activate();
@@ -116,6 +117,12 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
         if (XMemBarPages.Enabled)
         {
             memory.BarPages.Heaps = (address, bytes) => BarHeaps.AllocateAt(address, bytes);
+        }
+
+        if (XMemPlainPages.Enabled)
+        {
+            memory.PlainPages.Heaps = PlainHeaps.Create;
+            memory.PlainPages.Copies = PlainHeaps.Copy;
         }
     }
 
@@ -166,6 +173,9 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
 
     /// <summary>Write-combined graphics memory the game commits, in GPU upload heaps at its address (<c>--bar-graphics-memory</c>).</summary>
     public BarHeapMemory BarHeaps { get; }
+
+    /// <summary>The default heaps of game ranges with a plain home in video memory (<c>--plain-video-pages</c>).</summary>
+    public PlainHeapMemory PlainHeaps { get; }
 
     /// <summary>The address map through which programs read game memory at console GPU addresses.</summary>
     public GameMemoryViews MemoryViews { get; }
@@ -326,7 +336,7 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
     {
         string groups = SectionHeaps.Budget?.Sample() ?? "GPU memory unknown";
 
-        return $"{groups}; in place: {SectionHeaps.Opened >> MebibyteShift} MiB of section heaps, {GameMemory.CoveredBytes >> MebibyteShift} MiB of the game's own memory, {BarHeaps.Bytes >> MebibyteShift} MiB in GPU upload heaps{BarHeapMemory.WriteSummary}";
+        return $"{groups}; in place: {SectionHeaps.Opened >> MebibyteShift} MiB of section heaps, {GameMemory.CoveredBytes >> MebibyteShift} MiB of the game's own memory, {BarHeaps.Bytes >> MebibyteShift} MiB in GPU upload heaps{BarHeapMemory.WriteSummary}, {PlainHeaps.Bytes >> MebibyteShift} MiB in default heaps";
     }
 
     /// <summary>The steps before D3D12CreateDevice, once; under the device gate.</summary>
@@ -581,6 +591,7 @@ internal sealed unsafe class XboxDeviceFactory : IDisposable
     public void Dispose()
     {
         BarHeaps.Dispose();
+        PlainHeaps.Dispose();
         _log.Info($"  [d3d12_xs] {ListSubmissions.Summary}");
         _log.Info($"  [d3d12_xs] {Bindings.Layouts.Summary}");
 

@@ -294,7 +294,17 @@ internal static class HostUsage
                                  memory right after it as before (a bisect by range)
           --bar-pool-pieces      GPU-writable pieces of the game's placeholders (the GPU pool's 100 MiB and 47 MiB ones)
                                  live in video memory at their address; pages are copied in when mapped, back when
-                                 unmapped
+                                 unmapped; on by default, system memory where the device cannot (logged)
+          --no-bar-pool-pieces   those pieces stay system memory
+          --plain-video-pages    the write-combined, GPU-writable page range the game reserves anew (1.6 GiB: what its
+                                 compute passes write) has its GPU home in plain video memory, a default heap; the CPU
+                                 keeps its views, guarded: a touch is counted and warned; on by default, system memory
+                                 where the local budget lacks room or the adapter has unified memory (logged)
+          --no-plain-video-pages  that range stays system memory
+          --plain-video-pages-part <offset>:<bytes>  the same for only that part of the range (hex; 49b0000:4b00000 is
+                                 the two buffers the skinning programs write), the rest system memory as before
+          --local-memory-cap <MiB>  the GPU's local budget reads as at most this much: the homes in video memory are
+                                 chosen as on a card with less of it (their fallback to system memory)
           --d3d12-describe-views <index,...>  at each captured present, the view the trace saw written at these
                                  desktop heap indices (decimal or 0x hex): resource, size, format
           --d3d12-watch-target WxH:format  with the draw trace, every pass that renders into a target of this shape

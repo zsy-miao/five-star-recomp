@@ -27,6 +27,10 @@ internal static unsafe class ViewTrace
     /// <summary>Record dwords shown: the console descriptor's first 8 (a 32-byte T#, or a V# in its first 4).</summary>
     private const int RecordDwords = 8;
 
+    /// <summary>Records shown of a table passed in a root constant, whose extent no root signature gives.</summary>
+    private const uint ConstantTableRecords = 16;
+
+    private const int GroupCounters = 2;
     private const int RecordsDword = 2;
     private const int FieldDwords = 4;
     private const int StrideDword = 1;
@@ -41,6 +45,9 @@ internal static unsafe class ViewTrace
 
     private static readonly ConcurrentDictionary<nint, bool> Matching = new();
     private static readonly ConcurrentDictionary<nint, (long Start, int Count)> Windows = new();
+
+    /// <summary>Per traced pipeline: its dispatches and their thread groups so far.</summary>
+    private static readonly ConcurrentDictionary<nint, long[]> Groups = new();
 
     /// <summary>Texts (comma-separated) one of which the traced pipelines' names hold; null when off.</summary>
     public static string? Filter { get; set; }
@@ -79,6 +86,12 @@ internal static unsafe class ViewTrace
             {
                 Table(text, views, parameter, data[sgpr], layout->Extents[parameter]);
             }
+            else if (sgpr < CommandListBindings.UserDataDwords && layout->Kind(parameter) == RootParameterKind.Constants && IsTablePointer(data[sgpr]))
+            {
+                // A table the game passes by its window address in a root constant (the skinning programs' second and third).
+                text.Append(CultureInfo.InvariantCulture, $"\n      constant {parameter} (0x{data[sgpr]:x}) read as a table:");
+                Table(text, views, parameter, data[sgpr], ConstantTableRecords);
+            }
         }
 
         if (!compute)
@@ -87,7 +100,39 @@ internal static unsafe class ViewTrace
         }
 
         string work = compute ? "dispatch" : "draw";
-        ShimContext.Runtime.Log.Info($"  [view trace] {QueueProgress.PipelineName(pipeline)} ({work}, present {ShimContext.Runtime.D3D12X.Presenter.Presents}):{text}");
+        ShimContext.Runtime.Log.Info($"  [view trace] {QueueProgress.PipelineName(pipeline)} ({work}, present {ShimContext.Runtime.D3D12X.Presenter.Presents}{Dispatched(pipeline)}):{text}");
+    }
+
+    /// <summary>After a dispatch of <paramref name="groups"/> thread groups: counted for a traced pipeline, so two traces give its groups a present.</summary>
+    public static void AfterDispatch(XboxObject* list, uint groups)
+    {
+        nint pipeline = ListActivity.Of(list)->Pipeline;
+
+        if (pipeline == 0 || !Matching.TryGetValue(pipeline, out bool matches) || !matches)
+        {
+            return;
+        }
+
+        long[] counts = Groups.GetOrAdd(pipeline, static _ => new long[GroupCounters]);
+        Interlocked.Increment(ref counts[0]);
+        Interlocked.Add(ref counts[1], groups);
+    }
+
+    /// <summary>"; N dispatches of G groups so far" of a traced pipeline; empty before its first dispatch.</summary>
+    private static string Dispatched(nint pipeline)
+    {
+        if (!Groups.TryGetValue(pipeline, out long[]? counts))
+        {
+            return string.Empty;
+        }
+
+        return string.Create(CultureInfo.InvariantCulture, $"; {Interlocked.Read(ref counts[0])} dispatches of {Interlocked.Read(ref counts[1])} groups so far");
+    }
+
+    /// <summary>Whether a root constant can be a table's window address: a record's offset past the first.</summary>
+    private static bool IsTablePointer(uint value)
+    {
+        return value != 0 && value < DescriptorWindow.NullTableBase && value % DescriptorWindow.ViewRecordBytes == 0;
     }
 
     /// <summary>The first <see cref="TracesPerWindow"/> of a pipeline in each window.</summary>

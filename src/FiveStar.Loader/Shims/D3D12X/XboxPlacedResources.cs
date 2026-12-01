@@ -153,6 +153,7 @@ internal sealed unsafe class XboxPlacedResources
             }
 
             Addresses.Add(new AddressRange(address + run.Start, run.Length, GpuAddress(buffer), buffer));
+            NotePlainHome(run, desktop.Flags);
 
             if (first == 0)
             {
@@ -165,6 +166,18 @@ internal sealed unsafe class XboxPlacedResources
         }
 
         return first;
+    }
+
+    /// <summary>
+    /// <c>--plain-video-pages</c> (<see cref="XMemPlainPages"/>): a GPU-writable run placed in a default heap is noted
+    /// there: a CPU read of its pages would miss the GPU's writes.
+    /// </summary>
+    private void NotePlainHome(PageRun run, int flags)
+    {
+        if (run.Chunk!.Heap != 0 && run.Chunk.Window == 0 && (flags & AllowUnorderedAccess) != 0)
+        {
+            _memory.PlainPages.NoteBuffer(run.Chunk, run.Offset, run.Length);
+        }
     }
 
     /// <summary>Splits the range into runs of pages that are consecutive in one section (or unmapped).</summary>

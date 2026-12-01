@@ -20,6 +20,7 @@ internal sealed class GpuMemoryBudget : IDisposable
 {
     private const double BytesPerGibibyte = 1UL << 30;
     private const int LuidHighShift = 32;
+    private const int MebibyteShift = 20;
 
     private readonly IDXGIAdapter3 _adapter;
 
@@ -68,10 +69,29 @@ internal sealed class GpuMemoryBudget : IDisposable
         return TryRead(MemorySegmentGroup.NonLocal, out budget, out usage) && budget != 0;
     }
 
-    /// <summary>The local (video-memory) segment group's budget and the process's use of it; false when DXGI fails.</summary>
+    /// <summary>
+    /// A cap on the local budget in bytes (<c>--local-memory-cap</c>): what decides homes by it sees a card with that much
+    /// video memory; 0 for none.
+    /// </summary>
+    public static ulong LocalCap { get; set; }
+
+    /// <summary>Sets <see cref="LocalCap"/> to <paramref name="mebibytes"/> MiB; 0 or less for none.</summary>
+    public static void CapLocal(int mebibytes)
+    {
+        LocalCap = (ulong)Math.Max(0, mebibytes) << MebibyteShift;
+    }
+
+    /// <summary>The local (video-memory) segment group's budget, at most <see cref="LocalCap"/>, and the process's use of it; false when DXGI fails.</summary>
     public bool TryReadLocal(out ulong budget, out ulong usage)
     {
-        return TryRead(MemorySegmentGroup.Local, out budget, out usage) && budget != 0;
+        bool read = TryRead(MemorySegmentGroup.Local, out budget, out usage) && budget != 0;
+
+        if (read && LocalCap != 0)
+        {
+            budget = Math.Min(budget, LocalCap);
+        }
+
+        return read;
     }
 
     /// <summary>Both segment groups, for the log.</summary>
