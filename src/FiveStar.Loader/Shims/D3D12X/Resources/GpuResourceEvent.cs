@@ -66,7 +66,10 @@ internal enum GpuResourceEvent
     /// <summary>A slot-70 view made a texture over reserved memory no page of which is mapped yet (filled when pages map).</summary>
     ViewCreatedUnmapped,
 
-    /// <summary>A slot-70 view over reserved memory with no page mapped got a null descriptor: such textures reached <see cref="GpuTextures.UnmappedViewBudget"/>.</summary>
+    /// <summary>
+    /// A slot-70 view over reserved memory with no page mapped got no texture: such textures reached
+    /// <see cref="GpuTextures.UnmappedViewBudget"/>. Its descriptor is a null view until a page is mapped (<see cref="ViewDeferred"/>).
+    /// </summary>
     ViewUnmappedOverBudget,
 
     /// <summary>A view of a texture retired over unmapped memory, no record naming it, became a null view.</summary>
@@ -132,7 +135,7 @@ internal enum GpuResourceEvent
     /// <summary>A slot-70 view that skips a texture's large levels read a texture of the levels it reads (<see cref="ResidentLevels"/>).</summary>
     ViewResident,
 
-    /// <summary>A texture another one was placed inside kept the levels before it, in a smaller texture its views read (<see cref="GpuTextures.CreateForView"/>).</summary>
+    /// <summary>A texture another one was placed inside kept the levels before it, in a smaller texture its views read (<see cref="GpuTextures.CreateForView(nint, ulong, ResourceDescription*, int)"/>).</summary>
     TextureShrunk,
 
     /// <summary>A slot-70 view read a texture of the levels that lie before the next texture whose views are held (<see cref="GpuTextures.RoomAt"/>).</summary>
@@ -158,4 +161,13 @@ internal enum GpuResourceEvent
 
     /// <summary>A partial refresh held back to the next frame: the texture was already uploaded in this one (<c>--texture-convert-once</c>).</summary>
     UploadDeferred,
+
+    /// <summary>A slot-70 view past the budget of textures over unmapped memory was remembered at its descriptor (<see cref="DeferredTextureViews"/>).</summary>
+    ViewDeferred,
+
+    /// <summary>A deferred view's descriptor was written over its texture once a page under it was mapped.</summary>
+    ViewDeferredWritten,
+
+    /// <summary>A deferred view was given up: another texture took its address since, or no texture can be made of it.</summary>
+    ViewDeferredDropped,
 }

@@ -51,6 +51,7 @@ internal static unsafe class ViewTrace
     public static void Before(XboxObject* list, bool compute)
     {
         nint pipeline = ListActivity.Of(list)->Pipeline;
+        DeferredViewReads.Before(list, compute);
 
         if (pipeline == 0 || !Matching.GetOrAdd(pipeline, static key => NanScan.Matches(QueueProgress.PipelineName(key), Filter!)) || !Admit(pipeline))
         {

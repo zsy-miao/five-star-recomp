@@ -72,6 +72,7 @@ internal sealed unsafe class GpuTextures : IDisposable
     private GpuTexture[] _watched = [];
     private long _unreadableLogged;
     private long _unmappedViewBytes;
+    private long _registered;
     private nint _device;
     private long _checkedFrame = -1;
 
@@ -91,7 +92,14 @@ internal sealed unsafe class GpuTextures : IDisposable
         Registry.Held = texture => Views.Of(texture).Count > 0;
 
         Detiles = new GpuDetiles(this, log);
+        Deferrals = new DeferredViewWrites(Views.Deferred, source, Counters, log, () => Volatile.Read(ref _checkedFrame));
     }
+
+    /// <summary>The views left null until their memory is mapped, and their writing then (<see cref="DeferredViewWrites"/>).</summary>
+    public DeferredViewWrites Deferrals { get; }
+
+    /// <summary>The textures registered so far: a texture's <see cref="GpuTexture.Order"/> is its count.</summary>
+    public long Registered => Interlocked.Read(ref _registered);
 
     /// <summary>Which textures are converted once and which are polled (<c>--texture-convert-once</c>).</summary>
     public TextureConversion Conversion { get; }
@@ -153,8 +161,21 @@ internal sealed unsafe class GpuTextures : IDisposable
     /// </summary>
     public GpuTexture? CreateForView(nint device, ulong address, ResourceDescription* description, int viewFormat)
     {
+        return CreateForView(device, address, description, viewFormat, later: false, out _);
+    }
+
+    /// <summary>
+    /// As <see cref="CreateForView(nint, ulong, ResourceDescription*, int)"/>; <paramref name="deferred"/> is the bytes the
+    /// texture would span when it was not made only because no page of them is mapped and such textures are at their
+    /// budget (the view waits for a page, <see cref="DeferredTextureViews"/>), else 0. With <paramref name="later"/> (a
+    /// view written at a submission, not in the game's call) the texture holds zeros and the refresh worker reads its
+    /// memory, as for a texture whose pages were just mapped.
+    /// </summary>
+    public GpuTexture? CreateForView(nint device, ulong address, ResourceDescription* description, int viewFormat, bool later, out ulong deferred)
+    {
         XgLayoutBuilder.Build(ToXg(description), out var layout);
         Shrink(device, address);
+        deferred = 0;
 
         // A view over an XMem reservation gets its texture even before the pages are mapped: the game streams them in
         // later, and a null descriptor made now would stay null (hundreds of null views of 4x4 to 1024x1024
@@ -163,17 +184,12 @@ internal sealed unsafe class GpuTextures : IDisposable
 
         if (_source.Find(address, layout.Size) == null)
         {
-            if (!_source.InReservation(address))
-            {
-                return null;
-            }
+            charge = Unreadable(address, layout.Size, ref deferred);
+        }
 
-            charge = UnmappedCharge(address, layout.Size);
-
-            if (charge < 0)
-            {
-                return null;
-            }
+        if (charge < 0)
+        {
+            return null;
         }
 
         // Read-only: without the GPU-written flags, so a render-target format keeps its own bytes (no substitute).
@@ -201,9 +217,52 @@ internal sealed unsafe class GpuTextures : IDisposable
         }
 
         Conversion.BeforeRead(texture);
-        FillMade(device, texture, forView: true);
+
+        if (later)
+        {
+            FillLater(device, texture);
+        }
+        else
+        {
+            FillMade(device, texture, forView: true);
+        }
 
         return texture;
+    }
+
+    /// <summary>
+    /// A texture made at a submission for a view that waited for its memory: zeros now, and every page marked for the
+    /// refresh worker, which fills it as it fills a texture whose pages were just mapped. Filled here, the views of a
+    /// load that wait at once would be detiled and uploaded one after another on the submitting thread.
+    /// </summary>
+    private void FillLater(nint device, GpuTexture texture)
+    {
+        TextureCreationFills.Creating(forView: true, () => ZeroIfUnfilled(device, texture));
+        texture.MarkPages(0, texture.Size);
+        texture.MarkCause(TextureRefreshCauses.Reported);
+        Writes.Add(texture);
+    }
+
+    /// <summary>
+    /// The bytes a texture of <paramref name="size"/> for a view at <paramref name="address"/>, whose memory is not all
+    /// readable, counts as over unmapped memory (0 with a page mapped); -1 when it cannot be made: memory outside the
+    /// XMem reservations, or, with <paramref name="deferred"/> set to its size, such textures are at their budget.
+    /// </summary>
+    private long Unreadable(ulong address, ulong size, ref ulong deferred)
+    {
+        if (!_source.InReservation(address))
+        {
+            return -1;
+        }
+
+        long charge = UnmappedCharge(address, size);
+
+        if (charge < 0)
+        {
+            deferred = size;
+        }
+
+        return charge;
     }
 
     /// <summary>
@@ -260,7 +319,8 @@ internal sealed unsafe class GpuTextures : IDisposable
     /// The bytes of textures made for views over reserved memory no page of which is mapped yet. Nothing releases such
     /// a texture until another takes its range, and the game makes views over memory it never maps: One boot made 226,732 of
     /// them and its private bytes passed the working-set guard (22 GB write-combined). Default 1 GiB; past it such a
-    /// view is a null descriptor, as before f684f08. Textures over memory with a page mapped do not count.
+    /// view is a null descriptor until a page under it is mapped (<see cref="DeferredTextureViews"/>). Textures over
+    /// memory with a page mapped do not count.
     /// </summary>
     public static long UnmappedViewBudget { get; set; } = DefaultUnmappedViewBudget;
 
@@ -436,12 +496,20 @@ internal sealed unsafe class GpuTextures : IDisposable
     {
         XgLayoutBuilder.Build(ToXg(description), out var layout);
 
+        // A view waiting for its memory holds its range as a texture with views does.
+        ulong next = Views.Deferred.FirstInside(address, layout.Size);
+
         foreach (var entry in Registry.Overlapping(address, layout.Size))
         {
-            if (entry.Address > address && !entry.GpuWritten && Views.Of(entry).Count > 0)
+            if (entry.Address > address && !entry.GpuWritten && Views.Of(entry).Count > 0 && (next == 0 || entry.Address < next))
             {
                 return entry.Address - address;
             }
+        }
+
+        if (next != 0)
+        {
+            return next - address;
         }
 
         return 0;
@@ -465,8 +533,8 @@ internal sealed unsafe class GpuTextures : IDisposable
     /// <summary>The bytes of live textures made for views over memory with no page mapped (<see cref="UnmappedViewBudget"/>).</summary>
     public long UnmappedViewBytes => Interlocked.Read(ref _unmappedViewBytes);
 
-    /// <summary>"views' textures over memory never mapped X GB of Y, upload buffers Z GB": the memory this class holds besides the registered textures.</summary>
-    public string MemorySummary => FormattableString.Invariant($"views' textures over memory never mapped {UnmappedViewBytes / BytesPerGigabyte:F2} GB of {UnmappedViewBudget / BytesPerGigabyte:F2}, upload buffers {Uploader.StagingBytes / BytesPerGigabyte:F2} GB ({Uploader.StagingPeakBytes / BytesPerGigabyte:F2} GB at their peak)");
+    /// <summary>"views' textures over memory never mapped X GB of Y, deferred views: ..., upload buffers Z GB": the memory this class holds besides the registered textures, and the views that wait for theirs.</summary>
+    public string MemorySummary => FormattableString.Invariant($"views' textures over memory never mapped {UnmappedViewBytes / BytesPerGigabyte:F2} GB of {UnmappedViewBudget / BytesPerGigabyte:F2}, {Deferrals.Summary}, upload buffers {Uploader.StagingBytes / BytesPerGigabyte:F2} GB ({Uploader.StagingPeakBytes / BytesPerGigabyte:F2} GB at their peak)");
 
     /// <summary>
     /// A read-only texture its first refresh did not fill (its memory not mapped or not readable yet) is filled with zeros:
@@ -706,6 +774,8 @@ internal sealed unsafe class GpuTextures : IDisposable
             NoteWritten(address, bytes);
         }
 
+        Deferrals.Mapped(address, bytes);
+
         foreach (var texture in Registry.Overlapping(address, bytes))
         {
             // Memory under it is mapped or written now: it no longer stands for memory the game never mapped.
@@ -759,6 +829,8 @@ internal sealed unsafe class GpuTextures : IDisposable
     /// </summary>
     public void RefreshWritten(nint device)
     {
+        // First the views that waited for memory mapped since: their textures are made here and filled with the rest.
+        Deferrals.Write(device);
         Writes.Settle(device);
     }
 
@@ -966,10 +1038,12 @@ internal sealed unsafe class GpuTextures : IDisposable
     private GpuTexture Register(ulong address, ResourceDescription* description, nint desktop, int format, int state, bool gpuWritten)
     {
         XgLayoutBuilder.Build(ToXg(description), out var layout);
-        var texture = new GpuTexture(address, *description, desktop, format, state, gpuWritten, layout);
+        var texture = new GpuTexture(address, *description, desktop, format, state, gpuWritten, layout) { Order = Interlocked.Increment(ref _registered) };
         ((delegate* unmanaged<nint, uint>)ComObject.Slot(desktop, AddRefSlot))(desktop);
+
         Conversion.Registered(texture);
         Registry.Register(texture);
+        Deferrals.Registered(texture);
         AddressWatch.Made(address, texture.Size, description->Width, description->Height, description->Format);
 
         if (_log.DetailEnabled)

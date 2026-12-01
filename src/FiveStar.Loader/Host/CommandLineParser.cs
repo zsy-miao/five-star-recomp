@@ -770,6 +770,10 @@ internal sealed class CommandLineParser
                 _options.KeepUnmappedTextures = true;
 
                 return true;
+            case "--no-deferred-views":
+                _options.DeferredViews = false;
+
+                return true;
             case "--min-free-memory":
                 return SetMemoryFloor();
             case "--max-commit":
