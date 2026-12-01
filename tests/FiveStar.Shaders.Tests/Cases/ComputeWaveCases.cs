@@ -123,6 +123,7 @@ public static class ComputeWaveCases
             .Append(VccLoopExitCase())
             .Append(ExecLowHalfCase())
             .Append(LdsWriteAfterReadCase())
+            .Append(LdsClearRunCase())
             .Append(PackedHalfMathCase())
             .Append(MaskHighHalfPathCase())
             .Append(MoveLowHalfAfterMaskCase())
@@ -403,6 +404,56 @@ public static class ComputeWaveCases
         }
 
         return new ComputeCase("cs_lds_write_after_read_w64", Program, 2, thread => [Slot(thread, 1, 0x100), Slot(thread, 2, 0x200)])
+        {
+            Wave = 64,
+            LdsBytes = 256,
+        };
+    }
+
+    /// <summary>The name of <see cref="LdsClearRunCase"/>.</summary>
+    public const string LdsClearRun = "cs_lds_clear_run_w64";
+
+    // Wave64, cascadeshadows_classify's start: the group's first thread alone writes LDS words at literal addresses,
+    // one of them twice, and every lane then reads them with no s_barrier (its console wave is in lockstep). In the
+    // superstep form the stores are one step and the reads another (Waves.SuperstepSplitter.MemoryRuns). Lanes of
+    // another wave than the first thread's read in no order with it: don't-care.
+    private static ComputeCase LdsClearRunCase()
+    {
+        const string Program = """
+            v_mov_b32_e32 v20, 0
+            v_mov_b32_e32 v21, 0
+            v_mov_b32_e32 v22, 0
+            v_cmp_eq_u32_e32 vcc, 0, v0
+            s_and_saveexec_b64 s[30:31], vcc
+            s_cbranch_execz .Lskip
+            v_mov_b32_e32 v2, 0x40
+            v_mov_b32_e32 v3, 0x111
+            v_mov_b32_e32 v4, 0x222
+            ds_write_b32 v2, v3
+            ds_write_b32 v2, v4 offset:4
+            ds_write_b32 v2, v3 offset:8
+            ds_write_b32 v2, v4 offset:8
+            s_waitcnt lgkmcnt(0)
+            .Lskip:
+            s_mov_b64 exec, s[30:31]
+            v_mov_b32_e32 v5, 0x40
+            ds_read_b32 v20, v5
+            ds_read_b32 v21, v5 offset:4
+            ds_read_b32 v22, v5 offset:8
+            s_waitcnt lgkmcnt(0)
+            """;
+
+        static Expected Word(ComputeThread thread, uint value)
+        {
+            if (thread.WaveThreads.Contains(thread.Id - thread.GroupIndex))
+            {
+                return Expected.Exact(value);
+            }
+
+            return Expected.Any;
+        }
+
+        return new ComputeCase(LdsClearRun, Program, 3, thread => [Word(thread, 0x111), Word(thread, 0x222), Word(thread, 0x222)])
         {
             Wave = 64,
             LdsBytes = 256,

@@ -83,7 +83,7 @@ internal static partial class ProgramTranslator
             }
 
             DeadWaveOperations.Remove(state.Blocks, SuperstepWriter.Pinned(state, new MeshDeclarations(state)), wave32: state.Config.WaveSize == Wave32);
-            var splitter = new SuperstepSplitter();
+            var splitter = new SuperstepSplitter { MemoryRuns = state.Stage == ShaderStage.Compute };
             var blocks = splitter.Split(state.Blocks);
 
             state.Blocks.Clear();

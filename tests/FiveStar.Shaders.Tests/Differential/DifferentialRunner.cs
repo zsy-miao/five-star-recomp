@@ -447,6 +447,44 @@ public sealed class DifferentialRunner
     }
 
     /// <summary>
+    /// A wave64 compute program's superstep form with every memory access a step of its own and with memory runs
+    /// (Waves.SuperstepSplitter.MemoryRuns): skipped when the two are the same text, and when the form is large unless
+    /// <paramref name="anySize"/> (a program asked for by name: dxc takes minutes for it).
+    /// </summary>
+    public DifferentialOutcome RunMemorySteps(string path, bool anySize)
+    {
+        var name = Path.GetFileNameWithoutExtension(path);
+        var program = new ProgramLoader(new RdnaDecoder()).Load(path, null).Program;
+
+        if (program is null || program.Stage != ShaderStage.Compute || program.Config.WaveSize != 64)
+        {
+            return new DifferentialOutcome(name, "cs", DifferentialVerdict.Skipped, "not a wave64 compute program");
+        }
+
+        try
+        {
+            var rewritten = HlslTranslator.SuperstepVariant(program, Dispatch);
+            string plain;
+            SuperstepSplitter.PlainMemorySteps = true;
+
+            try
+            {
+                plain = HlslTranslator.SuperstepVariant(program, Dispatch);
+            }
+            finally
+            {
+                SuperstepSplitter.PlainMemorySteps = false;
+            }
+
+            return CompareForms(name, plain, rewritten, "runs", "no memory steps in a row", anySize);
+        }
+        catch (UnsupportedProgramException exception)
+        {
+            return new DifferentialOutcome(name, "cs", DifferentialVerdict.Skipped, Cut("unsupported: " + exception.Message));
+        }
+    }
+
+    /// <summary>
     /// A compute program with packed f16 arithmetic with the runtime's integer f32-to-f16 conversion and with the
     /// arithmetic one (Core.EvenHalf), both in the unpinned structured form: skipped when the two are the same text.
     /// </summary>

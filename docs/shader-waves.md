@@ -284,6 +284,7 @@ cost is its stops times its rounds, so the translator removes stops, and where i
 | `DeadWaveOperations` | drops wave operations whose result nothing reads (a ballot into an SGPR half or an SCC write that is dead after it, by liveness over the block graph; a mesh yield keeps every register, so liveness crosses it) | stops of the 8,765 mesh programs: 1,340,858 to 406,824 |
 | `BallotBits` | a lane's own bit of a ballot is read from the mask it came from, while neither is written | `CS_PedStandardSkinning`: 57 ballots to 20 |
 | `SuperstepSplitter` | one round serves every ballot, `vw_any` and `vw_count` of the mask the last round took, and up to four readfirstlanes of one mask in a row | stops: 406,824 to 299,243; no program above 300 |
+| Memory runs (`SuperstepSplitter.MemoryRuns`, compute) | memory steps that follow each other share the stop between them; LDS reads in a row are one step; LDS stores in a row are one step when every storing lane holds a literal address and EXEC is not written between them (below) | `cascadeshadows_classify`'s two list builders: 1,716 and 1,624 stops to 80 and 23, 2.5-2.8 and 2.8-3.1 ms a dispatch to 1.0 and 1.5 ms on an RTX 4090, every output word as before |
 | `UniformWaveOperations` | a wave operation whose result every lane of the console wave already holds takes no round: `readfirstlane(x)` of a uniform value is `x`, `vw_any(m)` of a uniform mask is `m`; a branch on "any active lane" whose path changes nothing when no lane is active is always entered (never a loop's exit test or a path holding a loop) | superstep forms in every 4th mesh program: 23,912 stops to 11,663 |
 | `FirstLaneExchange` | a two-phase mesh program held back by a `v_readfirstlane` under a full EXEC deposits console lane 0's value in groupshared memory, yields to the group's barrier and reads it on every thread | in every 4th mesh program 255 of 625 with a floor of 64 drop to 4, for two or three barriers |
 | `WaterfallLoops` | a descriptor walked by readfirstlane, compare, run the matching lanes runs its body once with each lane's own value | 55 more programs drop to 4 |
@@ -297,6 +298,21 @@ An exchange is kept only when the window analysis then passes, and its result is
 or second body is needed. No exchange may lie in a region windows decide for themselves or after one that holds a
 yield (`WindowAnalysis.Divergent`, `FirstLaneExchange.Converged`). A program that would need more than 48 any-lane
 exchanges keeps its whole-wave form: the driver's compile of such a pipeline took minutes and many gigabytes.
+
+**Memory runs.** A memory access is a step between two stops, so that the hardware waves of one console wave do it
+together, after everything before it and before everything after it, as the console's one wave does in lockstep. In
+a compute program accesses that follow each other need less than that, with the same results:
+
+| Rule | Why the result is the same |
+|---|---|
+| a step that would begin where the last one ended is that step | two stops with nothing between them order what one orders |
+| LDS reads in a row (`if (active) v = g_lds[..];`, other statements between them free of stores, atomics and wave operations) are one step | reads do not see each other, and the console wave's writes before and after them are other steps |
+| LDS stores in a row are one step when each storing lane's address is a literal (the register was written with a constant under the same EXEC, `v4 = select(active, (uint)(0xc00u), v4)`) and EXEC is not written between them | every hardware wave with a lane in EXEC writes the same words in the same order, so each word ends with a value of the last store that names it, whichever wave ran last; with each store a step it ends the same way |
+
+A run ends where EXEC or the program counter is written. A store to a computed address, an atomic and a buffer store
+stay steps of their own: two lanes of the console wave may meet in one word in an order the hardware waves would not
+keep. `cascadeshadows_classify`'s two list builders begin with one lane zeroing the group's LDS, about 800 stores in a
+row, which was 1,600 rounds of a group of 1,024 threads in every dispatch.
 
 The same value rewrite runs on the superstep form of compute programs and, for the values only, on the native mesh
 form. Left with a floor of 64 after all of it: branches on a VCC held as an integer (461 programs), on

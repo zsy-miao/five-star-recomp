@@ -15,6 +15,9 @@ public sealed class ComputeShaderTests : IClassFixture<WarpFixture>
 {
     private const int HalfWave = 32;
 
+    /// <summary>A superstep stop at a wave operation or a memory step.</summary>
+    private const string Stop = "pc = PC_WAVE;";
+
     private const string FullWaveReason = "needs a PC wave as wide as the AMD wave (32 or 64 lanes); WARP runs 4-lane waves";
 
     private readonly WarpFixture _fixture;
@@ -112,6 +115,36 @@ public sealed class ComputeShaderTests : IClassFixture<WarpFixture>
 
         Assert.Contains("s23 = v12;", hlsl, StringComparison.Ordinal);
         Assert.DoesNotContain("s24 = v13;", hlsl, StringComparison.Ordinal);
+    }
+
+    [WarpFact]
+    public void Lds_stores_and_reads_in_a_row_take_one_superstep_stop_each_run()
+    {
+        var runner = new ComputeCaseRunner(_fixture);
+        var testCase = ComputeCases.Find(ComputeWaveCases.LdsClearRun);
+        var runs = runner.TranslateSupersteps(testCase).Split(Stop);
+        string[] plain;
+        FiveStar.Shaders.Translation.Waves.SuperstepSplitter.PlainMemorySteps = true;
+
+        try
+        {
+            plain = runner.TranslateSupersteps(testCase).Split(Stop);
+        }
+        finally
+        {
+            FiveStar.Shaders.Translation.Waves.SuperstepSplitter.PlainMemorySteps = false;
+        }
+
+        // The four LDS stores between two stops, the three LDS reads between two; each a step of its own without runs.
+        Assert.Contains(runs, step => Count(step, "] = v") == 4);
+        Assert.Contains(runs, step => Count(step, " = g_lds[") == 3);
+        Assert.All(plain, step => Assert.True(Count(step, "g_lds[") <= 1));
+        Assert.True(runs.Length < plain.Length);
+
+        static int Count(string text, string part)
+        {
+            return text.Split(part).Length - 1;
+        }
     }
 
     [WarpFact]
