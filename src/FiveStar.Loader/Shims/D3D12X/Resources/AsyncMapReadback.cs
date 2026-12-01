@@ -106,6 +106,7 @@ internal sealed unsafe class AsyncMapReadback : IDisposable
             _queue!.ExecuteCommandList(_lists[list]!);
             _value++;
             _queue.Signal(_fence!, _value).CheckError();
+            DebugLayer.GpuTimings.OwnExecuted(DebugLayer.GpuTimings.ReadbackQueue, _queue.NativePointer, _fence!.NativePointer, _value, _lists[list]!.NativePointer);
 
             _listValues[list] = _value;
             target!.Pending = _value;
@@ -225,6 +226,7 @@ internal sealed unsafe class AsyncMapReadback : IDisposable
         }
 
         var list = _lists[index]!;
+        DebugLayer.GpuTimings.OwnBegin(list.NativePointer, DebugLayer.GpuTimings.ReadbackPass);
         bool transition = resting != ResourceStates.CopySource;
 
         if (transition)
@@ -239,6 +241,7 @@ internal sealed unsafe class AsyncMapReadback : IDisposable
             list.ResourceBarrierTransition(texture, ResourceStates.CopySource, resting);
         }
 
+        DebugLayer.GpuTimings.OwnEnd(list.NativePointer);
         list.Close();
     }
 

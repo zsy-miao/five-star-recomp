@@ -67,12 +67,14 @@ internal static unsafe class DepthTwinPrelude
             var prelude = Take();
             prelude.Allocator.Reset();
             prelude.List.Reset(prelude.Allocator, null);
+            DebugLayer.GpuTimings.OwnBegin(prelude.List.NativePointer, DebugLayer.GpuTimings.PreludePass);
 
             foreach (var copy in copies)
             {
                 Record(device, prelude.List.NativePointer, copy);
             }
 
+            DebugLayer.GpuTimings.OwnEnd(prelude.List.NativePointer);
             prelude.List.Close();
             Submit(gameQueue, prelude);
             Count++;
@@ -281,6 +283,7 @@ internal static unsafe class DepthTwinPrelude
 
         _doneValue++;
         _queue.Signal(_done!, _doneValue);
+        DebugLayer.GpuTimings.OwnExecuted(DebugLayer.GpuTimings.PreludeQueue, _queue.NativePointer, _done!.NativePointer, _doneValue, prelude.List.NativePointer);
         prelude.Value = _doneValue;
         Running.Add(prelude);
         _ = ((delegate* unmanaged<nint, nint, ulong, int>)ComObject.Slot(gameQueue, QueueWaitSlot))(gameQueue, _done!.NativePointer, _doneValue);

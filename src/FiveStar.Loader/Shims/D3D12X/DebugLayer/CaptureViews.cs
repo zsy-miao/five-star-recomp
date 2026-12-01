@@ -15,8 +15,13 @@ namespace FiveStar.Loader.Shims.D3D12X.DebugLayer;
 /// </summary>
 internal static unsafe class CaptureViews
 {
-    /// <summary>Bytes a capture keeps at most, before and after together, and of one texture or buffer view.</summary>
-    public const ulong MaxSourceBytes = 768UL << 20;
+    /// <summary>
+    /// Bytes a capture keeps at most, before and after together (<c>--capture-dispatch-cap</c> in MiB, under 2048: the
+    /// readback is one buffer; the tables of a skinning dispatch name about 1.1 GiB), and of one texture or buffer view.
+    /// </summary>
+    public static ulong MaxSourceBytes { get; set; } = DefaultSourceBytes;
+
+    private const ulong DefaultSourceBytes = 768UL << 20;
     private const ulong MaxTextureBytes = 256UL << 20;
     private const ulong MaxBufferViewBytes = 64UL << 20;
 

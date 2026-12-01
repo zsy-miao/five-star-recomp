@@ -27,7 +27,11 @@ internal static class CaptureMemory
     {
         uint pair = firstPair;
 
-        foreach (var (start, end) in Merged(plan.Memory))
+        // The ranges the tables name come first: the cap then cuts what was only found through a buffer.
+        var named = Merged(plan.Memory);
+        var all = Merged(plan.Memory.Concat(plan.Pointed));
+
+        foreach (var (start, end) in all.OrderBy(range => !named.Exists(known => known.Start < range.End && range.Start < known.End)).ThenBy(range => range.Start))
         {
             ulong bytes = end - start;
 
@@ -39,6 +43,12 @@ internal static class CaptureMemory
             }
 
             var pieces = Pieces(views, start, end, out ulong missing);
+
+            // No page of it in the map: the program reads the null views there, as a replay does without the range.
+            if (pieces.Count == 0)
+            {
+                continue;
+            }
 
             if (missing != 0)
             {

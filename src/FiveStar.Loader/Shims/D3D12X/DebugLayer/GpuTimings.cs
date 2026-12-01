@@ -112,6 +112,25 @@ internal static unsafe class GpuTimings
     /// <summary>The pipeline slot of what a list records after a dispatch of <see cref="Each"/> up to its next work.</summary>
     private static readonly nint Between = -3;
 
+    /// <summary>
+    /// The pipeline slots of the loader's own lists (<see cref="OwnBegin"/>): texture uploads from the CPU, textures
+    /// detiled on the GPU, Map readbacks and depth-twin preludes; their passes are named <see cref="OwnPasses"/>.
+    /// </summary>
+    public static readonly nint UploadPass = -4;
+    public static readonly nint DetilePass = -5;
+    public static readonly nint ReadbackPass = -6;
+    public static readonly nint PreludePass = -7;
+
+    /// <summary>The numbers the loader's own queues take in the report and on the timeline; the game's count from 1.</summary>
+    public const int UploadQueue = 101;
+    public const int GameUploadQueue = 102;
+    public const int ReadbackQueue = 103;
+    public const int PreludeQueue = 104;
+
+    private const int FirstOwnPass = 4;
+
+    private static readonly string[] OwnPasses = ["loader:texture-upload", "loader:texture-detile", "loader:map-readback", "loader:depth-twin-prelude"];
+
     private static readonly ConcurrentDictionary<nint, bool> EachPipelines = new();
 
     private static readonly ConcurrentDictionary<nint, ListTimes> Lists = new();
@@ -334,6 +353,32 @@ internal static unsafe class GpuTimings
         {
             Interlocked.CompareExchange(ref Owners[block], 0, owner);
         }
+    }
+
+    /// <summary>
+    /// A list of the loader's own (no wrapper, so no hook here sees it), where its recording starts: one pass named by
+    /// <paramref name="what"/> up to <see cref="OwnEnd"/>. The loader's queues share the GPU with the game's: untimed,
+    /// their work showed only as the game's passes taking longer.
+    /// </summary>
+    public static void OwnBegin(nint list, nint what)
+    {
+        if (_heap is not null)
+        {
+            Reset(list);
+            Work(list, list, compute: true, what);
+        }
+    }
+
+    /// <summary>Before the Close of a list begun with <see cref="OwnBegin"/>.</summary>
+    public static void OwnEnd(nint list)
+    {
+        BeforeClose(list, list);
+    }
+
+    /// <summary>After such a list ran on the loader's queue <paramref name="number"/>, which then signalled <paramref name="value"/> on <paramref name="fence"/>.</summary>
+    public static void OwnExecuted(int number, nint queue, nint fence, ulong value, nint list)
+    {
+        Executed(number, queue, fence, value, new ReadOnlySpan<nint>(in list));
     }
 
     /// <summary>OMSetRenderTargets: the next work begins a pass.</summary>
@@ -792,7 +837,7 @@ internal static unsafe class GpuTimings
     /// <summary>A pipeline's label in the top-pipelines list: each program's short name (<see cref="PassName"/>), joined by " + ".</summary>
     private static string PipelineLabel(nint pipeline)
     {
-        if (pipeline == MemoryWait || pipeline == IndirectClampPipeline || pipeline == Between)
+        if (pipeline < 0)
         {
             return Named(pipeline);
         }
@@ -816,6 +861,13 @@ internal static unsafe class GpuTimings
         if (pipeline == Between)
         {
             return BetweenPass;
+        }
+
+        int own = (int)(-pipeline) - FirstOwnPass;
+
+        if (own >= 0 && own < OwnPasses.Length)
+        {
+            return OwnPasses[own];
         }
 
         return PassName(Name(pipeline));
