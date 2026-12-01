@@ -246,6 +246,51 @@ public sealed unsafe class BvhBuildTests
         }
     }
 
+    /// <summary>
+    /// A geometry of vertex format R32G32_FLOAT with stride 8 whose stream has a packed-position header before it is
+    /// read as packed positions (docs/models.md), not as two floats: header minimum 0, step 1, field C holding z.
+    /// </summary>
+    [Fact]
+    public void A_packed_position_stream_is_decoded_not_read_as_two_floats()
+    {
+        using var physical = new XMemPhysicalMemory(new LoaderLog(TextWriter.Null, null, false));
+        var memory = new GameMemorySource(physical);
+        var triangles = new List<BvhTriangle>();
+        byte* block = (byte*)NativeMemory.AllocZeroed(0x200);
+
+        try
+        {
+            float* header = (float*)block;
+            header[3] = BitConverter.UInt32BitsToSingle(2);
+            header[4] = 1;
+            header[5] = 1;
+            header[6] = 1;
+            header[7] = 4;
+
+            // Vertices (1, 2, 3), (4, 0, 0), (0, 5, 0): A = x in word 0 bits 8-31, B = y in word 0 bits 0-7, C = z in word 1 bits 16-31.
+            uint* stream = (uint*)(block + 0x20);
+            stream[0] = (1 << 8) | 2;
+            stream[1] = 3 << 16;
+            stream[2] = 4 << 8;
+            stream[4] = 5;
+
+            byte* geometry = block + 0x100;
+            *(uint*)(geometry + 0x14) = 16;
+            *(uint*)(geometry + 0x1C) = 3;
+            *(ulong*)(geometry + 0x28) = (ulong)stream;
+            *(ulong*)(geometry + 0x30) = 8;
+
+            Assert.True(TriangleGeometry.TryAppend(geometry, 0, memory, triangles));
+            Assert.Equal(new System.Numerics.Vector3(1, 2, 3), triangles[0].V0);
+            Assert.Equal(new System.Numerics.Vector3(4, 0, 0), triangles[0].V1);
+            Assert.Equal(new System.Numerics.Vector3(0, 5, 0), triangles[0].V2);
+        }
+        finally
+        {
+            NativeMemory.Free(block);
+        }
+    }
+
     [Fact]
     public void Counters_list_skips_by_reason_most_frequent_first()
     {

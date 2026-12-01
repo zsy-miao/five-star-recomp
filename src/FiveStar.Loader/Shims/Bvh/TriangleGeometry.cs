@@ -56,6 +56,10 @@ internal static unsafe class TriangleGeometry
     /// <summary>DXGI_FORMAT_R32G32_FLOAT: the DLL's CPU rehydration reads x and y and puts z at 0.</summary>
     private const uint VertexR32G32 = 16;
 
+    /// <summary>DXGI_FORMAT_R32G32B32_FLOAT and its stride: what a packed stream is decoded to.</summary>
+    private const uint VertexR32G32B32 = 6;
+    private const ulong Float3Stride = 12;
+
     /// <summary>A packed position stream's header in the 32 bytes before it (docs/models.md): the axis word and the 4.0 mark.</summary>
     private const ulong PackedHeaderBytes = 0x20;
     private const int PackedAxisOffset = 0x0C;
@@ -93,7 +97,14 @@ internal static unsafe class TriangleGeometry
 
         if (*(uint*)(geometry + IndexFormatOffset) == MeshletBuffer)
         {
-            return TranslateMeshlets(copy, stride, memory, owned);
+            string? refused = TranslateMeshlets(copy, stride, memory, owned);
+
+            if (refused != null)
+            {
+                return refused;
+            }
+
+            return UnpackInto(geometry, copy, memory, owned);
         }
 
         bool mapped = Translate(copy + VertexStartOffset, vertices, memory)
@@ -105,7 +116,82 @@ internal static unsafe class TriangleGeometry
             return "geometry buffers not mapped";
         }
 
+        return UnpackInto(geometry, copy, memory, owned);
+    }
+
+    /// <summary>
+    /// For a geometry whose stream holds packed positions (<see cref="Unpack"/>): the copy names a float3 stream of ours
+    /// (R32G32B32_FLOAT, stride 12) decoded from it, as the DLL's CPU rehydration would read the format as two floats and
+    /// z = 0. The stream is added to <paramref name="owned"/>; null when done or not packed, else why not.
+    /// </summary>
+    private static string? UnpackInto(byte* geometry, byte* copy, GameMemorySource memory, List<nint> owned)
+    {
+        string? refused = Unpack(geometry, memory, *(uint*)(copy + VertexCountOffset), out float[]? positions);
+
+        if (refused != null || positions == null)
+        {
+            return refused;
+        }
+
+        nint stream = (nint)NativeMemory.Alloc((nuint)Math.Max(positions.Length, 1), sizeof(float));
+        owned.Add(stream);
+        positions.AsSpan().CopyTo(new Span<float>((void*)stream, positions.Length));
+
+        *(uint*)(copy + VertexFormatOffset) = VertexR32G32B32;
+        *(ulong*)(copy + VertexStrideOffset) = Float3Stride;
+        *(ulong*)(copy + VertexStartOffset) = (ulong)stream;
+
         return null;
+    }
+
+    /// <summary>
+    /// The first <paramref name="count"/> positions of a geometry whose vertex format is R32G32_FLOAT with stride 8 and
+    /// whose stream has a packed-position header in the 32 bytes before it (docs/models.md, <see cref="PackedPositions"/>):
+    /// in one boot every such geometry had the header and no float3 geometry did, so those streams are packed positions,
+    /// not two floats. <paramref name="positions"/> is null for any other geometry; the result says why a packed stream
+    /// could not be read.
+    /// </summary>
+    private static string? Unpack(byte* geometry, GameMemorySource memory, ulong count, out float[]? positions)
+    {
+        positions = null;
+        ulong stream = *(ulong*)(geometry + VertexStartOffset);
+
+        if (*(uint*)(geometry + VertexFormatOffset) != VertexR32G32 || *(ulong*)(geometry + VertexStrideOffset) != PackedPositions.Stride)
+        {
+            return null;
+        }
+
+        byte* header = PackedHeader(stream, memory);
+
+        if (header == null)
+        {
+            return null;
+        }
+
+        ulong bytes = count * PackedPositions.Stride;
+        byte* data = bytes <= int.MaxValue ? memory.Find(stream, bytes) : null;
+
+        if (data == null && bytes != 0)
+        {
+            return "packed position stream unreadable";
+        }
+
+        positions = PackedPositions.Decode(new ReadOnlySpan<byte>(header, PackedPositions.HeaderBytes), new ReadOnlySpan<byte>(data, (int)bytes), (int)count);
+
+        return null;
+    }
+
+    /// <summary>The packed-position header in the 32 bytes before <paramref name="stream"/>, or null when there is none.</summary>
+    private static byte* PackedHeader(ulong stream, GameMemorySource memory)
+    {
+        byte* header = stream < PackedHeaderBytes ? null : memory.Find(stream - PackedHeaderBytes, PackedHeaderBytes);
+
+        if (header == null || *(uint*)(header + PackedAxisOffset) > PackedLastAxis || *(float*)(header + PackedMarkOffset) != PackedMark)
+        {
+            return null;
+        }
+
+        return header;
     }
 
     /// <summary>
@@ -243,19 +329,28 @@ internal static unsafe class TriangleGeometry
             return false;
         }
 
-        ReadOnlySpan<byte> indexBytes = Bytes(indices, IndexSize(shape.IndexFormat) * shape.IndexCount);
+        ReadOnlySpan<byte> vertexBytes = Bytes(vertices, shape.VertexBytes);
+        uint vertexFormat = shape.VertexFormat;
+        ulong stride = shape.Stride;
 
-        if (shape.Expanded != null)
+        if (Unpack(geometry, memory, shape.VertexCount, out float[]? positions) != null)
         {
-            indexBytes = MemoryMarshal.AsBytes(shape.Expanded.AsSpan());
+            return false;
+        }
+
+        if (positions != null)
+        {
+            vertexBytes = MemoryMarshal.AsBytes(positions.AsSpan());
+            vertexFormat = VertexR32G32B32;
+            stride = Float3Stride;
         }
 
         var buffers = new TriangleBuffers(
-            Bytes(vertices, shape.VertexBytes),
-            (int)shape.Stride,
-            shape.VertexFormat,
+            vertexBytes,
+            (int)stride,
+            vertexFormat,
             shape.VertexCount,
-            indexBytes,
+            IndexBytes(indices, shape),
             shape.IndexFormat,
             shape.IndexCount,
             MemoryMarshal.Cast<byte, float>(Bytes(transform, TransformSize)),
@@ -263,6 +358,43 @@ internal static unsafe class TriangleGeometry
             *(geometry + FlagsOffset));
 
         return TriangleDecoder.Append(triangles, buffers);
+    }
+
+    /// <summary>The vertex format of a geometry desc.</summary>
+    public static uint VertexFormat(byte* geometry)
+    {
+        return *(uint*)(geometry + VertexFormatOffset);
+    }
+
+    /// <summary>The console address of a geometry desc's vertex stream.</summary>
+    public static ulong StreamAddress(byte* geometry)
+    {
+        return *(ulong*)(geometry + VertexStartOffset);
+    }
+
+    /// <summary>
+    /// For a translated copy (<see cref="Translate(byte*, byte*, GameMemorySource, List{nint})"/>) whose stream is R32G32B32_FLOAT: its CPU stream, stride, vertex
+    /// count and transform (null when none); false for any other format.
+    /// </summary>
+    public static bool Float3Stream(byte* copy, out byte* stream, out ulong stride, out uint vertices, out float* transform)
+    {
+        stream = *(byte**)(copy + VertexStartOffset);
+        stride = *(ulong*)(copy + VertexStrideOffset);
+        vertices = *(uint*)(copy + VertexCountOffset);
+        transform = *(float**)(copy + TransformOffset);
+
+        return *(uint*)(copy + VertexFormatOffset) == VertexR32G32B32;
+    }
+
+    /// <summary>The index bytes the decoder reads: the expanded list of a meshlet geometry, else the game's buffer at <paramref name="indices"/>.</summary>
+    private static ReadOnlySpan<byte> IndexBytes(byte* indices, Shape shape)
+    {
+        if (shape.Expanded != null)
+        {
+            return MemoryMarshal.AsBytes(shape.Expanded.AsSpan());
+        }
+
+        return Bytes(indices, IndexSize(shape.IndexFormat) * shape.IndexCount);
     }
 
     /// <summary>
