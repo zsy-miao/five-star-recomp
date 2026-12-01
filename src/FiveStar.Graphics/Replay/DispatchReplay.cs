@@ -33,6 +33,22 @@ public sealed class DispatchReplay
     /// </summary>
     public bool ImportGameMemory { get; init; }
 
+    /// <summary>
+    /// The compute pipeline of <paramref name="dxil"/>; <see cref="ReplayPipelineException"/> when the device refuses it
+    /// (a program pinned to a wave size the device does not have, <c>[WaveSize(64)]</c> on a 32-lane GPU, is one cause).
+    /// </summary>
+    private ID3D12PipelineState Pipeline(ID3D12RootSignature root, byte[] dxil)
+    {
+        try
+        {
+            return _device.CreateComputePipelineState<ID3D12PipelineState>(new ComputePipelineStateDescription { RootSignature = root, ComputeShader = dxil });
+        }
+        catch (SharpGen.Runtime.SharpGenException exception)
+        {
+            throw new ReplayPipelineException($"the device refused the program's compute pipeline (0x{exception.HResult:x8}); a program pinned to a wave size the device does not have ([WaveSize(n)]) is one cause", exception);
+        }
+    }
+
     /// <summary>Runs the dispatch <paramref name="runs"/> times with <paramref name="dxil"/>; the first run's outputs and every run's time.</summary>
     public ReplayOutcome Run(CaptureFolder folder, DispatchCapture capture, byte[] dxil, int runs)
     {
@@ -41,7 +57,7 @@ public sealed class DispatchReplay
         using var queue = new ReplayQueue(_device);
         using var bindings = new ReplayBindings(_device, folder, capture, ImportGameMemory);
         using var root = _device.CreateRootSignature(BindlessRootSignature.Description(capture.UserConstants));
-        using var pipeline = _device.CreateComputePipelineState<ID3D12PipelineState>(new ComputePipelineStateDescription { RootSignature = root, ComputeShader = dxil });
+        using var pipeline = Pipeline(root, dxil);
         using var queries = _device.CreateQueryHeap<ID3D12QueryHeap>(new QueryHeapDescription(QueryHeapType.Timestamp, (uint)(runs * QueriesPerRun)));
         using var stamps = _device.CreateCommittedResource(new HeapProperties(HeapType.Readback), HeapFlags.None, ResourceDescription.Buffer((ulong)(runs * QueriesPerRun * sizeof(ulong))), ResourceStates.CopyDest);
 
@@ -75,7 +91,7 @@ public sealed class DispatchReplay
         using var queue = new ReplayQueue(_device);
         using var bindings = new ReplayBindings(_device, folder, capture, ImportGameMemory);
         using var root = _device.CreateRootSignature(BindlessRootSignature.Description(capture.UserConstants));
-        using var pipeline = _device.CreateComputePipelineState<ID3D12PipelineState>(new ComputePipelineStateDescription { RootSignature = root, ComputeShader = dxil });
+        using var pipeline = Pipeline(root, dxil);
         int perRun = QueriesPerRun;
 
         if (bench.StampEach)

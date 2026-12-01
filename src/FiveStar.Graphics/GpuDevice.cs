@@ -44,6 +44,22 @@ public sealed class GpuDevice : IDisposable
 
     public string AdapterName { get; }
 
+    /// <summary>The most lanes one of the device's waves has (D3D12_OPTIONS1); 0 when the driver does not say.</summary>
+    public int WaveLaneCountMax
+    {
+        get
+        {
+            var options1 = default(FeatureDataD3D12Options1);
+
+            if (!_device.CheckFeatureSupport(Vortice.Direct3D12.Feature.Options1, ref options1))
+            {
+                return 0;
+            }
+
+            return (int)options1.WaveLaneCountMax;
+        }
+    }
+
     /// <summary>Whether the device was removed (a driver fault); it must then be recreated.</summary>
     public bool Removed => _device.DeviceRemovedReason.Failure;
 

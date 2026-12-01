@@ -25,6 +25,8 @@ public sealed class ShaderReplayTests : IDisposable
     private const uint OutputIndex = 11;
     private const uint ImageIndex = 12;
     private const uint FallbackTable = 2;
+    private const int WideWave = 128;
+    private const int RefusedExit = 2;
 
     /// <summary>A console address for the buffers, which makes them ranges of game memory.</summary>
     private const ulong ConsoleAddress = 0x2_0000_0000;
@@ -93,6 +95,34 @@ public sealed class ShaderReplayTests : IDisposable
         Assert.Equal(Side * Side, report.Differences.Single(difference => difference.Resource == "image").Differing);
         Assert.True(report.Differences.Single(difference => difference.Resource == "input").Same);
         Assert.NotNull(candidate.CompileMilliseconds);
+    }
+
+    /// <summary>
+    /// A candidate pinned to a wave size the device does not have: creating its pipeline fails with E_INVALIDARG, which
+    /// ended the replay with an unhandled exception (a wave64-pinned translation on an RTX 4090). It is a replay error
+    /// now, and the command ends with its own exit code.
+    /// </summary>
+    [DxcFact]
+    public void A_candidate_the_device_refuses_ends_the_replay_with_its_own_exit_code()
+    {
+        using var device = GpuDevice.CreateWarp(debugLayer: false);
+        var (folder, capture) = WriteCapture(device);
+        var pinned = Path.Combine(_folder, "pinned.hlsl");
+        File.WriteAllText(pinned, Program.Replace("[numthreads(64, 1, 1)]", "[WaveSize(128)]\n[numthreads(64, 1, 1)]", StringComparison.Ordinal));
+        var candidate = ReplayCandidate.FromHlsl(folder, capture, pinned, Compiler());
+
+        Assert.True(device.WaveLaneCountMax < WideWave, $"WARP has {device.WaveLaneCountMax}-lane waves");
+        Assert.Throws<ReplayPipelineException>(() => ReplayCommand.Replay(device, folder, capture, candidate, runs: 1, tolerance: null, shown: 4));
+        Assert.Equal(RefusedExit, ReplayCommand.Run([_folder, "--adapter", "warp", "--hlsl", pinned, "--runs", "1"]));
+    }
+
+    /// <summary>A translation pinned to 64-lane waves replays as its wave32 variant on a device without them, as the loader runs it.</summary>
+    [Fact]
+    public void A_wave64_pinned_translation_replays_as_its_wave32_variant_where_the_device_has_no_64_lane_waves()
+    {
+        Assert.True(ReplayCandidate.UsesWave32Variant(hasVariant: true, waveLaneCountMax: 32));
+        Assert.False(ReplayCandidate.UsesWave32Variant(hasVariant: true, waveLaneCountMax: 64));
+        Assert.False(ReplayCandidate.UsesWave32Variant(hasVariant: false, waveLaneCountMax: 32));
     }
 
     /// <summary>

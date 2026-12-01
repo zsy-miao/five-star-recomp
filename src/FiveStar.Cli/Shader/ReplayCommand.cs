@@ -16,6 +16,9 @@ internal static class ReplayCommand
 {
     private const int Success = 0;
     private const int Different = 1;
+
+    /// <summary>The device refused the candidate's pipeline: nothing ran.</summary>
+    private const int Refused = 2;
     private const int DefaultRuns = 10;
     private const int DefaultShown = 8;
     private const string DebugLayerFlag = "debug-layer";
@@ -39,9 +42,24 @@ internal static class ReplayCommand
 
         var folder = new CaptureFolder(arguments.Positional[0]);
         var capture = folder.Read();
-        var candidate = Candidate(arguments, folder, capture);
 
         using var device = Device(arguments.Option("adapter") ?? Hardware, arguments.Flag(DebugLayerFlag));
+        var candidate = Candidate(arguments, folder, capture, device.WaveLaneCountMax);
+
+        try
+        {
+            return Run(arguments, device, folder, capture, candidate);
+        }
+        catch (ReplayPipelineException exception)
+        {
+            Console.Error.WriteLine($"{capture.Program.Name} on {device.AdapterName}: {candidate.Source}: {exception.Message}");
+
+            return Refused;
+        }
+    }
+
+    private static int Run(CommandArguments arguments, GpuDevice device, CaptureFolder folder, DispatchCapture capture, ReplayCandidate candidate)
+    {
         var tolerance = Tolerance(arguments.Option("tolerance"));
         var import = ImportGameMemory(arguments.Option("game-memory"));
         var bench = arguments.IntegerOption("bench");
@@ -144,7 +162,7 @@ internal static class ReplayCommand
         }
     }
 
-    private static ReplayCandidate Candidate(CommandArguments arguments, CaptureFolder folder, DispatchCapture capture)
+    private static ReplayCandidate Candidate(CommandArguments arguments, CaptureFolder folder, DispatchCapture capture, int waveLaneCountMax)
     {
         var hlsl = arguments.Option("hlsl");
         var translator = arguments.Option("translator");
@@ -169,7 +187,7 @@ internal static class ReplayCommand
             throw new ArgumentException($"--translator {translator}: only 'current' (this build's translator)");
         }
 
-        return ReplayCandidate.FromTranslator(folder, capture, ShaderTools.Backend(arguments, retry: false), arguments.Flag(GroupWaveFlag));
+        return ReplayCandidate.FromTranslator(folder, capture, ShaderTools.Backend(arguments, retry: false), arguments.Flag(GroupWaveFlag), waveLaneCountMax);
     }
 
     /// <summary>WARP, the first hardware adapter, or the adapter of that DXGI index.</summary>

@@ -17,6 +17,9 @@ namespace FiveStar.Cli.Shader;
 internal sealed record ReplayCandidate(string Source, byte[] Dxil, double? CompileMilliseconds)
 {
     private const string WorkFolder = "replay-work";
+
+    /// <summary>The wave size a wave64-pinned translation asks for.</summary>
+    private const int PinnedLanes = 64;
     private static readonly TimeSpan CompileTimeout = TimeSpan.FromMinutes(10);
 
     /// <summary>The captured DXIL, as the pipeline was built from it.</summary>
@@ -40,9 +43,10 @@ internal sealed record ReplayCandidate(string Source, byte[] Dxil, double? Compi
 
     /// <summary>
     /// The captured FSSM translated by this build, with the defines the loader put before the program; with
-    /// <paramref name="groupWave"/> the wave32 variant of a wave64-pinned program, as the loader runs it on such GPUs.
+    /// <paramref name="groupWave"/>, or on a device whose waves have fewer than 64 lanes
+    /// (<paramref name="waveLaneCountMax"/>), the wave32 variant of a wave64-pinned program, as the loader runs it there.
     /// </summary>
-    public static ReplayCandidate FromTranslator(CaptureFolder folder, DispatchCapture capture, IShaderCompiler compiler, bool groupWave = false)
+    public static ReplayCandidate FromTranslator(CaptureFolder folder, DispatchCapture capture, IShaderCompiler compiler, bool groupWave = false, int waveLaneCountMax = PinnedLanes)
     {
         if (capture.Program.Fssm is null)
         {
@@ -65,11 +69,25 @@ internal sealed record ReplayCandidate(string Source, byte[] Dxil, double? Compi
             body = program.GroupWave?.Hlsl ?? throw new InvalidOperationException($"{capture.Program.Name} has no wave32 variant: {program.GroupWave?.Reason ?? "not wave64-pinned"}");
             source += ", wave32 variant";
         }
+        else if (UsesWave32Variant(program.GroupWave?.Hlsl is not null, waveLaneCountMax))
+        {
+            body = program.GroupWave!.Hlsl!;
+            source += $", wave32 variant (the device's waves have at most {waveLaneCountMax} lanes)";
+        }
 
         var work = Work(folder, capture, useCaptured: false);
         var hlsl = (capture.Program.Header ?? string.Empty) + body;
 
         return Compile(compiler, work, capture.Program, hlsl, source);
+    }
+
+    /// <summary>
+    /// Whether a translation runs as its wave32 variant without being asked: the program is pinned to 64-lane waves (it
+    /// has such a variant) and the device has none, as the loader decides. The pinned form would not load there.
+    /// </summary>
+    public static bool UsesWave32Variant(bool hasVariant, int waveLaneCountMax)
+    {
+        return hasVariant && waveLaneCountMax < PinnedLanes;
     }
 
     private static ReplayCandidate Compile(IShaderCompiler compiler, string work, CapturedProgram program, string hlsl, string source)
