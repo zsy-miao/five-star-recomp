@@ -259,7 +259,9 @@ fence. Windows refuses VirtualProtect, decommit and release on the mapping, so t
 it from under the GPU. Adjacent 64 MiB pieces of one range can have different homes. Without GPU upload heaps (D3D12
 options 16: no resizable BAR, or an older driver or Windows), without the heap's size plus 1 GiB left in the local
 budget, or when the heap cannot be made or placed at the game's address, the memory stays system memory with one
-warning naming why, and the boot goes on.
+warning naming why, and the boot goes on. On an adapter with unified memory (the D3D12 architecture query:
+UMA or cache-coherent UMA; integrated GPUs, handhelds) no video-memory home applies, as system memory is the GPU's own
+there: the memory stays in place and the log names the rule (`memory homes: ...`, `AdapterMemory`).
 
 **Why the device was lost.** The heap was made with flag 0x800, meant as ALLOW_WRITE_WATCH (0x200) but
 D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT: the GPU's first write into the never-resident heap hung it (Aftermath: a
