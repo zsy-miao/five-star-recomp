@@ -50,6 +50,10 @@ internal static class TextureUploadProfile
     private static readonly long[] FrameBytes = new long[Kinds];
     private static readonly long[] TotalBytes = new long[Kinds];
     private static readonly long[] GameFrames = new long[Bounds.Length + 1];
+
+    /// <summary>The game threads' waits for a slot's previous copy: fills from memory at 0, zero fills at 1.</summary>
+    private static readonly long[] GameWaitTicks = new long[2];
+    private static readonly long[] GameWaits = new long[2];
     private static readonly object FileGate = new();
 
     [ThreadStatic]
@@ -154,6 +158,28 @@ internal static class TextureUploadProfile
         Interlocked.Add(ref FrameTicks[(_kind * Stages) + Read], Stopwatch.GetTimestamp() - start);
     }
 
+    /// <summary>
+    /// A fill on a game thread waited since <paramref name="start"/> for the copy that had its slot before: counted
+    /// apart for zero fills and for fills from memory (which of the two a copy route off the graphics queue would spare).
+    /// </summary>
+    public static void Waited(bool zeros, long start)
+    {
+        if (_kind != Game)
+        {
+            return;
+        }
+
+        int index = 0;
+
+        if (zeros)
+        {
+            index = 1;
+        }
+
+        Interlocked.Add(ref GameWaitTicks[index], Stopwatch.GetTimestamp() - start);
+        Interlocked.Increment(ref GameWaits[index]);
+    }
+
     /// <summary>A game submission had its queue wait on the GPU for uploads still running.</summary>
     public static void GpuWait()
     {
@@ -220,8 +246,9 @@ internal static class TextureUploadProfile
         }
 
         var buckets = Bounds.Select(b => $"<{b}").Append($">={Bounds[^1]}").Select((label, i) => $"{label} {Interlocked.Read(ref GameFrames[i])}");
+        string waits = string.Create(CultureInfo.InvariantCulture, $"game threads waited for a slot's previous copy: fills from memory {Interlocked.Read(ref GameWaits[0])} times, {Milliseconds(Interlocked.Read(ref GameWaitTicks[0])):F0} ms; zero fills {Interlocked.Read(ref GameWaits[1])} times, {Milliseconds(Interlocked.Read(ref GameWaitTicks[1])):F0} ms");
 
-        return $"; texture fill ms by thread and stage: {string.Join("; ", kinds)}; game-thread fill ms a frame: {string.Join(", ", buckets)}; {Interlocked.Read(ref _gpuWaits)} submissions waited on the GPU for uploads";
+        return $"; texture fill ms by thread and stage: {string.Join("; ", kinds)}; game-thread fill ms a frame: {string.Join(", ", buckets)}; {waits}; {Interlocked.Read(ref _gpuWaits)} submissions waited on the GPU for uploads";
     }
 
     private static void Count(long[] ticks)

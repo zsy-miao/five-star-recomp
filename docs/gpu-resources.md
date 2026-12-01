@@ -115,8 +115,8 @@ flowchart LR
   texture's state. The CPU does not wait: an upload takes one of 16 slots (list, allocator, upload buffer, a reference
   to the texture) and waits only for that slot's previous upload, and every game ExecuteCommandLists first has its
   queue wait on the GPU for the uploads before it. A fill on a game thread (a texture made, filled before the game's
-  call returns) takes one of 4 slots of its own, on a second, high-priority queue, so it no longer waits for a slot
-  behind the refresh worker's uploads (11 s of a load's game-thread time); a later copy of the same texture on the
+  call returns) takes a slot of the game threads' own (slot pools, below), on a second, high-priority queue, so
+  it does not wait for a slot behind the refresh worker's uploads (11 s of a load's game-thread time); a later copy of the same texture on the
   shared queue waits on the GPU for that queue's copy (`GpuTexture.GameCopy`), so the two never write it out of order.
   A block-swizzled mip is detiled run by run (`XgDetile`: the elements the swizzle's low x bits keep side by side are
   one copy, each block and row addressed once), split over the thread pool from 4 MiB of rows; element by element it
@@ -281,7 +281,7 @@ nowhere, and 11.2 GB of those were uploaded again by a refresh when the data lan
 frame). Only 2.1 GB held data that stayed. A fill whose pages are all zero (and the zero fill of a texture whose memory
 cannot be read yet) now copies from a zeroed buffer in video memory (`GpuTextureUploader.UploadZeros`): nothing is
 detiled, no upload buffer is written or crosses the bus, and the texture holds the same zeros as before. Zero fills take
-32 slots of their own without upload buffers, on the game threads' queue; a copy on either queue waits on the GPU for
+slots of their own without upload buffers, on the game threads' queue; a copy on either queue waits on the GPU for
 the texture's last copy on the other (`GpuTexture.GameCopy`, `SharedCopy`).
 
 Measured on the same load and walk (one boot a side, RTX 4090), game threads:
@@ -296,6 +296,39 @@ Measured on the same load and walk (one boot a side, RTX 4090), game threads:
 Frames with 256 ms or more of game-thread fills went from 42 to 34, frames with 64 ms or more of upload work from 429
 of 1,797 to 377 of 1,716. The CPU's share of a zero fill is gone; the wait for the GPU is not, although these copies
 stay inside video memory: the copies wait for their turn on the graphics engine, not for the bus.
+
+**Slot pools.** A slot's allocator can be reset only once its copy has run, so with rings of 4 and of 32 slots the
+thread making a texture waited for the copy that had its slot before. The game threads' fills from memory and the zero
+fills now take their slots from a pool each (`UploadSlotPool`): any slot whose copy has finished, else a new one within
+the pool's caps, else the slot whose copy is oldest, which the fill waits for. Copies, their order and the game
+submissions' wait for them on the GPU are the same.
+
+| Pool | Caps | In one load |
+|---|---|---|
+| game threads' fills from memory | 256 slots, and 256 MiB of upload buffers past the first 4 slots | 256 slots, 73 MiB; 37 fills waited at the cap, 0.2 s |
+| zero fills | 512 slots (a list and an allocator each, no buffer) | 121 slots; no fill waited |
+
+A new slot the desktop refuses its upload buffer (system memory, issue #13) is dropped, the fill takes a slot the pool
+has and the pool makes no more; all upload buffers together peaked at 245 MiB in that load (`upload buffers ... at
+their peak` on the sample line, with the pools). A slot lets its texture go when a later fill finds its copy finished.
+
+Same load and walk again (one boot a side), game threads:
+
+| | zero fills | slot pools |
+|---|---|---|
+| waiting for the slot's previous GPU copy, s | 29.7 | 1.6 |
+| all stages, s | 41.2 | 13.5 |
+| frames with 256 ms or more of game-thread fills | 34 | 3 |
+| game-thread fills in frames past 100 ms, s | 37.5 of 173.8 | 9.7 of 169.4 |
+
+The frames themselves did not get shorter (507 and 493 past 100 ms; the prompt reached at 185.0 s and 180.3 s, within
+what one boot a side tells): the graphics queue was busy 267 ms of a frame with the game's own passes, and the refresh
+worker's uploads (22 GB, on the ring of 16) wait for the GPU as before, off the game's threads.
+
+What a copy queue would have to deal with (`creation fills by kind`, `read-only textures` on the sample line): of the
+17.8 GB of creation fills 7.1 GB go to 116,379 textures made for views, which the game cannot name in a barrier, and
+10.7 GB (10.6 GB of it all zero) to 5,592 textures the game placed; those rest in a read state, and the game named them
+in 4,246 barriers (2,522 to COPY_DEST, 1,724 to a read state) and copied into them 3,380 times.
 
 The CPU-mapped textures still cost 9.6 GB of uploads: the video planes are rewritten every frame, so they are given
 up (6,649 textures polled for `CpuWrites`) and checked every frame as before.

@@ -27,7 +27,7 @@ internal static unsafe class ResourceBarrierSlots
     private static long _restored;
 
     /// <summary>"N texture transitions back home at M list closes" for the sample line: what resolving states at submission would save.</summary>
-    public static string Summary => $"{Interlocked.Read(ref _restored)} texture transitions back home at {Interlocked.Read(ref _restoringCloses)} list closes";
+    public static string Summary => $"{Interlocked.Read(ref _restored)} texture transitions back home at {Interlocked.Read(ref _restoringCloses)} list closes; {ReadOnlyTextureUses.Summary}";
 
     private static XboxDeviceFactory D3D12X => ShimContext.Runtime.D3D12X;
 
@@ -185,6 +185,11 @@ internal static unsafe class ResourceBarrierSlots
         int home = wrapper->HomeState;
         int current = states.Current(resource, home);
         after = ResourceStates.DepthReadable(ResourceStates.ShaderReadable(ResourceStates.Allowed(after, wrapper->Flags)), wrapper->Flags);
+
+        if (ResourceStates.ReadOnly(wrapper->Flags))
+        {
+            ReadOnlyTextureUses.Barrier(current, after);
+        }
 
         if (current == after)
         {

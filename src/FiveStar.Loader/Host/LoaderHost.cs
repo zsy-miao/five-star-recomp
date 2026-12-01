@@ -878,6 +878,7 @@ internal sealed class LoaderHost
             _summaries.Appended("texture upload frames", () => Shims.D3D12X.Resources.TextureUploadFrames.Summary()),
             _summaries.Appended("texture upload profile", () => Shims.D3D12X.Resources.TextureUploadProfile.Summary()),
             _summaries.Appended("texture creation fills", () => Shims.D3D12X.Resources.TextureCreationFills.Summary()),
+            _summaries.Appended("texture upload slots", () => d3d12.Textures.Uploader.Summary()),
             _summaries.Appended("memory census", () => Memory.MemoryCensus.Summary()),
         ];
     }

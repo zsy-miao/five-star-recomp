@@ -35,10 +35,6 @@ public sealed unsafe class D3D12XGpuResourceTests
     private const int UploadHeap = 2;
     private const int GenericRead = 0xAC3;
 
-    /// <summary>The texture uploader's slots (GpuTextureUploader).</summary>
-    /// <summary>The upload slots a game thread's fills take (the test's thread is one).</summary>
-    private const int UploadSlots = GpuTextureUploader.GameSlots;
-
     [Fact]
     public void A_texture_whose_memory_went_to_another_is_released_after_its_grace_period()
     {
@@ -576,12 +572,12 @@ public sealed unsafe class D3D12XGpuResourceTests
         var textures = test.Runtime.D3D12X.Textures;
         var texture = textures.Registry.Find((ulong)gpu)!;
 
-        // The references besides the slots' (each upload so far holds one).
+        // The references besides the slots' (a slot holds one until a fill finds its copy finished).
         byte[][] linear = [];
-        long before = textures.Counters[GpuResourceEvent.Upload];
-        int references = References(texture.Desktop) - (int)before;
+        var uploader = textures.Uploader;
+        int references = References(texture.Desktop) - uploader.HeldTextures;
 
-        // More uploads than the uploader has slots, none waited for: slots are reused once their copies finish.
+        // Many uploads, none waited for: a fill takes a slot whose copy has finished, or a new one.
         for (int round = 0; round < 40; round++)
         {
             linear = [Pattern(Size, round), Pattern(Size / 2, round + 1)];
@@ -589,12 +585,74 @@ public sealed unsafe class D3D12XGpuResourceTests
             textures.Refresh(test.Runtime.D3D12X.Objects.DesktopDevice, texture);
         }
 
-        uint[] texels = probe.Read(Size, Size, 0, textures.Uploader.OrderBefore);
+        uint[] texels = probe.Read(Size, Size, 0, uploader.OrderBefore);
         Assert.Equal(linear[0], texels.SelectMany(BitConverter.GetBytes).ToArray());
 
-        // Each of the game thread's slots holds the texture its last copy wrote until it is reused: a texture retired and released
-        // right after a fill stays alive under the copy.
-        Assert.Equal(references + UploadSlots, References(texture.Desktop));
+        // A slot holds the texture its last copy wrote until a fill finds that copy finished: a texture retired and
+        // released right after a fill stays alive under the copy. The last fill's slot holds it still.
+        Assert.True(uploader.HeldTextures >= 1);
+        Assert.Equal(references + uploader.HeldTextures, References(texture.Desktop));
+    }
+
+    /// <summary>
+    /// The game threads' slots stop growing at the cap of their upload buffers: past it a fill takes a slot there is,
+    /// waiting for its copy if it must, and the bytes still arrive in order.
+    /// </summary>
+    [Fact]
+    public void Game_thread_fills_make_no_slot_past_the_cap_of_their_upload_buffers()
+    {
+        using var test = TestRuntime.Create();
+        var (cpu, gpu) = AliasedPages(test);
+        var device = new XboxDevice(test);
+        var description = Description();
+        var textures = test.Runtime.D3D12X.Textures;
+        textures.Uploader.GamePoolByteCap = 0;
+
+        Tile(description, cpu, [Pattern(Size, 100), Pattern(Size / 2, 101)]);
+        PlaceTexture(device, gpu, description);
+        using var probe = new TextureProbe(test.Runtime.D3D12X.Objects.DesktopDevice);
+        CreateView(device, gpu, description, (nint)probe.Heap.GetCPUDescriptorHandleForHeapStart().Ptr);
+        var texture = textures.Registry.Find((ulong)gpu)!;
+        byte[][] linear = [];
+
+        for (int round = 0; round < 40; round++)
+        {
+            linear = [Pattern(Size, round), Pattern(Size / 2, round + 1)];
+            Tile(description, cpu, linear);
+            textures.Refresh(test.Runtime.D3D12X.Objects.DesktopDevice, texture);
+        }
+
+        Assert.InRange(textures.Uploader.GamePoolSlots, 1, GpuTextureUploader.GameSlots);
+        Assert.Equal(linear[0], probe.Read(Size, Size, 0, textures.Uploader.OrderBefore).SelectMany(BitConverter.GetBytes).ToArray());
+    }
+
+    /// <summary>
+    /// A new slot the desktop refuses its upload buffer does not fail a game thread's fill while there is another slot:
+    /// the fill takes that one, and the pool makes no more.
+    /// </summary>
+    [Fact]
+    public void A_fill_whose_new_slot_gets_no_upload_buffer_takes_a_slot_there_is()
+    {
+        using var test = TestRuntime.Create();
+        var (cpu, gpu) = AliasedPages(test);
+        var device = new XboxDevice(test);
+        var description = Description();
+        var textures = test.Runtime.D3D12X.Textures;
+
+        Tile(description, cpu, [Pattern(Size, 100), Pattern(Size / 2, 101)]);
+        PlaceTexture(device, gpu, description);
+        using var probe = new TextureProbe(test.Runtime.D3D12X.Objects.DesktopDevice);
+        CreateView(device, gpu, description, (nint)probe.Heap.GetCPUDescriptorHandleForHeapStart().Ptr);
+        var texture = textures.Registry.Find((ulong)gpu)!;
+        textures.Uploader.CreateStaging = (_, _) => throw new SharpGen.Runtime.SharpGenException(SharpGen.Runtime.Result.OutOfMemory);
+
+        byte[][] linear = [Pattern(Size, 9), Pattern(Size / 2, 10)];
+        Tile(description, cpu, linear);
+        textures.Refresh(test.Runtime.D3D12X.Objects.DesktopDevice, texture);
+
+        Assert.Equal(0, textures.Counters[GpuResourceEvent.UploadFailed]);
+        Assert.Equal(1, textures.Uploader.GamePoolSlots);
+        Assert.Equal(linear[0], probe.Read(Size, Size, 0, textures.Uploader.OrderBefore).SelectMany(BitConverter.GetBytes).ToArray());
     }
 
     /// <summary>
