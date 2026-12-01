@@ -30,6 +30,10 @@ public sealed class DrawableTests
 
         Assert.Equal([4, 5, 6, 2, 1, 0], Meshlets.Triangles(meshlets, 7));
 
+        // The buffer's size comes from its header.
+        Assert.Equal(meshlets.Length, Meshlets.Size(meshlets.AsSpan(0, Meshlets.HeaderBytes)));
+        Assert.Equal(0, Meshlets.Size(new byte[Meshlets.HeaderBytes]));
+
         // Axis word 1: field C (16 bits) holds y, A holds z, B holds x; value = minimum + field * step.
         var header = new ByteWriter().U32(F(1)).U32(F(2)).U32(F(3)).U32(1).U32(F(0.5f)).U32(F(0.25f)).U32(F(2)).U32(F(4)).ToArray();
         var vertex = new ByteWriter().U32((10u << 8) | 0x34).U32((7u << 16) | 0x12).ToArray();

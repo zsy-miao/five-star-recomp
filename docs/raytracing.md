@@ -83,7 +83,7 @@ the first 32 MiB carved, every one in that place). Header fields, as the DLL's C
 |---|---|
 | 0 | flags: bit 31 bottom level, bit 24 serialized (cleared by rehydration), bit 18 writes the root's parent entry, bits 23..20 `n`, bit 17 set in every sample, low 16 bits format version 6 (names after Leonida's notes) |
 | 1 | total size / 64 − 1; the last dword of the structure is the level count, preceded by one (box32 end, box16 end) offset pair per level |
-| 2 | CRC32 of the build inputs (NumDescs and per-geometry counts and formats), checked by `ValidateRehydrateAccelerationStructureBuildDesc` |
+| 2 | checksum of the build inputs, checked by `ValidateRehydrateAccelerationStructureBuildDesc`: a table-driven 32-bit CRC (the table is built at run time) started at 0 with no final inversion, over NumDescs and then per geometry its Flags and, for triangles, IndexFormat, IndexCount and VertexCount, compared with dword 2 at the desc's own Source (read as a CPU pointer); E_INVALIDARG on a mismatch. The game does not import it, and the CPU rehydration does not call it |
 | 3 | triangle count |
 | 4..9 | bounds: min xyz, max xyz (f32) |
 | 10 | offset of the box nodes |
@@ -129,7 +129,11 @@ Vertex formats decoded: DXGI 10, 11, 13, 16, 24, 28, 31, 34, 35, 37, 49 and 51 (
 and half formats, R32G32_FLOAT), any other as three f32; indices R16_UINT, R32_UINT or none.
 
 The DLL does this twice: on the GPU (compute shaders recorded on the list, which the desktop cannot run) and on the
-CPU (`RehydrateRaytracingAccelerationStructureX`, CPU addresses only, no device use).
+CPU (`RehydrateRaytracingAccelerationStructureX`, CPU addresses only, no device use). The CPU path reads R32_UINT
+and R16_UINT indices only and takes any other index format as unindexed (vertices 3p, 3p + 1, 3p + 2 for primitive
+p), and uses the vertex stride as it stands, bit 15 included (0x8008 and 0x800C on some meshlet geometries). So with
+`--raytracing` a meshlet geometry (index format 53) reaches it as an R32_UINT list the loader expands from the meshlet
+buffer, and one with stride bit 15 set is skipped.
 
 ## PC design
 

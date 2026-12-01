@@ -31,7 +31,16 @@ internal static unsafe class AlignedReservations
     /// <summary>The same on a multiple of <paramref name="alignment"/>, a power of two of 64 KiB or more.</summary>
     public static nint Allocate(nint process, nuint size, uint allocationType, uint protect, ulong alignment)
     {
-        var requirements = new AddressRequirements { Alignment = alignment };
+        return Allocate(process, size, allocationType, protect, alignment, 0, 0);
+    }
+
+    /// <summary>
+    /// The same with the whole range inside [<paramref name="lowest"/>, <paramref name="highest"/>]: the first a multiple
+    /// of 64 KiB, the last one byte below a page boundary; 0 leaves that end to the system.
+    /// </summary>
+    public static nint Allocate(nint process, nuint size, uint allocationType, uint protect, ulong alignment, ulong lowest, ulong highest)
+    {
+        var requirements = new AddressRequirements { LowestStartingAddress = (nint)lowest, HighestEndingAddress = (nint)highest, Alignment = alignment };
         var parameter = new ExtendedParameter { Type = AddressRequirementsType, Pointer = &requirements };
 
         return KernelBase.VirtualAlloc2(process, 0, size, allocationType, protect, &parameter, 1);

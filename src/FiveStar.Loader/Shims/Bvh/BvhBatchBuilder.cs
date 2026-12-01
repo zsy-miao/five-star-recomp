@@ -22,6 +22,7 @@ internal sealed unsafe class BvhBatchBuilder
     private const int DestOffset = 0x00;
     private const int InputsOffset = 0x08;
     private const int TypeOffset = 0x08;
+    private const int FlagsOffset = 0x0C;
     private const int CountOffset = 0x10;
     private const int LayoutOffset = 0x14;
     private const int GeometriesOffset = 0x18;
@@ -42,6 +43,9 @@ internal sealed unsafe class BvhBatchBuilder
 
     /// <summary>D3D12_ELEMENTS_LAYOUT_ARRAY_OF_POINTERS.</summary>
     private const uint ArrayOfPointers = 1;
+
+    /// <summary>D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PERFORM_UPDATE.</summary>
+    private const uint PerformUpdate = 0x20;
 
     private const int PrebuildFields = 3;
     private const int ResultField = 0;
@@ -67,6 +71,9 @@ internal sealed unsafe class BvhBatchBuilder
     }
 
     public BvhCounters Counters => _counters;
+
+    /// <summary>Notes where each structure is written; null in tests.</summary>
+    public StructureAddresses? Addresses { get; init; }
 
     /// <summary>Builds <paramref name="count"/> descs; returns how many structures were written.</summary>
     public int Build(uint count, byte* descs)
@@ -104,12 +111,37 @@ internal sealed unsafe class BvhBatchBuilder
             return Skip("unknown acceleration-structure type");
         }
 
+        NoteGeometries(desc);
+
         if (!TryReadTriangles(desc))
         {
             return Skip("geometry unreadable or in an unsupported format");
         }
 
         return Store(desc, XdxrBlas.Build(_triangles), topLevel: false);
+    }
+
+    /// <summary>Tells <see cref="Addresses"/> the state of each geometry of a bottom-level desc before it is read (<see cref="TriangleGeometry.State"/>).</summary>
+    private void NoteGeometries(byte* desc)
+    {
+        var addresses = Addresses;
+
+        if (addresses is null)
+        {
+            return;
+        }
+
+        uint flags = *(uint*)(desc + FlagsOffset);
+        uint count = *(uint*)(desc + CountOffset);
+        bool pointers = *(uint*)(desc + LayoutOffset) == ArrayOfPointers;
+        byte* array = *(byte**)(desc + GeometriesOffset);
+
+        for (uint i = 0; i < count; i++)
+        {
+            byte* geometry = pointers ? ((byte**)array)[i] : array + ((nint)i * TriangleGeometry.Size);
+            string state = TriangleGeometry.State(geometry, _memory, out ulong vertices);
+            addresses.Geometry(flags, state, vertices);
+        }
     }
 
     private bool BuildTopLevel(byte* desc)
@@ -130,6 +162,7 @@ internal sealed unsafe class BvhBatchBuilder
         }
 
         _counters.Dropped(_instances.Count(instance => instance.BlasRoot == AmdBvhLayout.InvalidNode));
+        Addresses?.TopLevel(*(ulong*)(desc + DestOffset), _instances);
 
         return true;
     }
@@ -151,8 +184,22 @@ internal sealed unsafe class BvhBatchBuilder
         structure.CopyTo(new Span<byte>(dest, structure.Length));
         WritePostbuild(desc, (ulong)structure.Length);
         _counters.Built(topLevel);
+        Addresses?.Written(Kind(desc, topLevel), *(ulong*)(desc + DestOffset), (ulong)structure.Length);
 
         return true;
+    }
+
+    /// <summary>"BLAS" or "TLAS", with "(update)" for a desc that asks for an update in place.</summary>
+    private static string Kind(byte* desc, bool topLevel)
+    {
+        string kind = topLevel ? "TLAS" : "BLAS";
+
+        if ((*(uint*)(desc + FlagsOffset) & PerformUpdate) != 0)
+        {
+            kind += " (update)";
+        }
+
+        return kind;
     }
 
     private bool TryReadTriangles(byte* desc)

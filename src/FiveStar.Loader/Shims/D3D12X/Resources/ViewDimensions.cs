@@ -26,6 +26,10 @@ internal static unsafe class ViewDimensions
     /// <summary>The ViewDimension dword of D3D12_SHADER_RESOURCE_VIEW_DESC and D3D12_UNORDERED_ACCESS_VIEW_DESC.</summary>
     private const int ViewDimensionDword = 1;
 
+    /// <summary>D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE, and the byte offset of the desc's union (its Location).</summary>
+    private const int AccelerationStructure = 11;
+    private const int LocationOffset = 16;
+
     /// <summary>Dwords of the view desc the warning shows: format, dimension, and the union's first four.</summary>
     private const int ShownDwords = 7;
 
@@ -34,6 +38,22 @@ internal static unsafe class ViewDimensions
 
     /// <summary>The resource dimension each D3D12_UAV_DIMENSION takes (6 and 7 are 2D multisample views).</summary>
     private static readonly int[] UnorderedAccess = [0, Buffer, Texture1D, Texture1D, Texture2D, Texture2D, Texture2D, Texture2D, Texture3D];
+
+    /// <summary>
+    /// Whether a D3D12_SHADER_RESOURCE_VIEW_DESC views an acceleration structure (D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE):
+    /// the game writes such a view without a resource, the structure's address in the desc.
+    /// </summary>
+    [HotPath]
+    public static bool IsStructure(void* description)
+    {
+        return description != null && ((int*)description)[ViewDimensionDword] == AccelerationStructure;
+    }
+
+    /// <summary>RaytracingAccelerationStructure.Location of such a desc: the structure's GPU address.</summary>
+    public static ulong StructureLocation(void* description)
+    {
+        return *(ulong*)((byte*)description + LocationOffset);
+    }
 
     /// <summary>The resource dimension <paramref name="viewDimension"/> takes, or 0 when unknown.</summary>
     public static int ResourceDimension(int viewDimension, bool unordered)

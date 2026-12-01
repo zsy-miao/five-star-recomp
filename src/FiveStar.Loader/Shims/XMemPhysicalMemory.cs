@@ -25,6 +25,9 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
     /// <summary>winnt.h PAGE_WRITECOMBINE: the CPU writes the memory combined and is not meant to read it.</summary>
     private const uint PageWriteCombine = 0x400;
 
+    /// <summary>The lowest address a range under <see cref="AddressCeiling"/> starts at: 16 GiB, clear of the game's image at 0x1_4000_0000.</summary>
+    private const ulong AddressFloor = 4 * AlignedReservations.Alignment;
+
     private readonly LoaderLog _log;
     private readonly nint _process;
     private readonly XMemPageStore _pages;
@@ -59,6 +62,15 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
     /// choice, by size; 0 leaves it to VirtualAlloc. Set with <c>--bar-graphics-memory</c> (<see cref="D3D12X.BarHeapMemory"/>).
     /// </summary>
     public Func<nuint, nint>? WriteCombinedGraphicsMemory { get; set; }
+
+    /// <summary>
+    /// With <c>--raytracing</c>, 1 TiB: ranges whose address the game leaves to the system lie below it, as on the
+    /// console, whose GPU addresses have 40 bits. The traversal programs keep bits 39..8 of an acceleration structure's
+    /// address, so a structure above it is never reached (docs/raytracing.md). 0, the default, leaves the address to
+    /// the system. That the console keeps title memory below 2^40 is VKtory's finding (GPL-3.0,
+    /// github.com/vktory6/VKtory, crates/victory-hle/src/modules/xmem.rs at 74587c3); the code is ours.
+    /// </summary>
+    public ulong AddressCeiling { get; set; }
 
     /// <summary>
     /// <c>void* XMemVirtualAlloc(void* address, SIZE_T size, DWORD allocationType, uint64 xmemFlags, DWORD protect)</c>.
@@ -666,7 +678,7 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
     /// </summary>
     private nint OnLine(nuint size, uint type, uint protection)
     {
-        nint result = AlignedReservations.Allocate(_process, size, type, protection);
+        nint result = Aligned(size, type, protection);
 
         if (result != 0)
         {
@@ -676,6 +688,29 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
         _log.Warn($"[xmem] no 4 GiB-aligned range of 0x{size:x} bytes (error {Marshal.GetLastPInvokeError()}): allocated anywhere");
 
         return KernelBase.VirtualAlloc2(_process, 0, size, type, protection, null, 0);
+    }
+
+    /// <summary>
+    /// A range on a 4 GiB line: below <see cref="AddressCeiling"/> when one is set and the system has room there, else
+    /// anywhere (0 when it has no such line at all).
+    /// </summary>
+    private nint Aligned(nuint size, uint type, uint protection)
+    {
+        ulong ceiling = AddressCeiling;
+
+        if (ceiling != 0)
+        {
+            nint low = AlignedReservations.Allocate(_process, size, type, protection, AlignedReservations.Alignment, AddressFloor, ceiling - 1);
+
+            if (low != 0)
+            {
+                return low;
+            }
+
+            _log.Warn($"[xmem] no range of 0x{size:x} bytes below 0x{ceiling:x} (error {Marshal.GetLastPInvokeError()}): allocated above it, where the ray-tracing programs cannot reach");
+        }
+
+        return AlignedReservations.Allocate(_process, size, type, protection);
     }
 
     private nint ReserveMappable(nint address, nuint size, uint allocationType, uint protect)
@@ -798,7 +833,7 @@ internal sealed unsafe class XMemPhysicalMemory : IDisposable
 
         if (address == 0)
         {
-            result = AlignedReservations.Allocate(_process, size, watchedType, protection);
+            result = Aligned(size, watchedType, protection);
         }
         else
         {

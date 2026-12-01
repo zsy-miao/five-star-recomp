@@ -129,6 +129,71 @@ public sealed unsafe class BvhBuildTests
         }
     }
 
+    /// <summary>
+    /// The DLL's CPU rehydration reads no meshlet buffer (it takes the format as no indices), so a meshlet geometry is
+    /// handed to it as an R32_UINT list of ours, and its vertex stream is checked up to the highest vertex that list
+    /// names; one that reaches a page that is not there is refused, and so is a stride with bit 15 set.
+    /// </summary>
+    [Fact]
+    public void A_meshlet_geometry_is_handed_over_as_an_index_list_checked_up_to_its_highest_vertex()
+    {
+        const int Page = 0x10000;
+        const int Stride = 8;
+        const int Declared = 4;
+
+        using var physical = new XMemPhysicalMemory(new LoaderLog(TextWriter.Null, null, false));
+        var memory = new GameMemorySource(physical);
+        var owned = new List<nint>();
+        nint pages = Native.Kernel32.VirtualAlloc(0, 2 * Page, Native.Win32Constants.MemReserve, Native.Win32Constants.PageNoAccess);
+        _ = Native.Kernel32.VirtualAlloc(pages, Page, Native.Win32Constants.MemCommit, Native.Win32Constants.PageReadWrite);
+        byte* block = (byte*)NativeMemory.AllocZeroed(0x200);
+
+        try
+        {
+            // One meshlet of one triangle (local vertices 1, 2, 3) over four remap entries; the four declared vertices
+            // end where the first page ends.
+            uint* meshlets = (uint*)block;
+            meshlets[0] = 0x80000001;
+            meshlets[1] = 1;
+            meshlets[2] = Declared;
+            meshlets[7] = 1 | (2 << 7) | (3 << 14);
+
+            ushort* remap = (ushort*)(block + 12 + 16 + 4);
+            remap[1] = 1;
+            remap[2] = 2;
+            remap[3] = 3;
+
+            byte* geometry = block + 0x100;
+            byte* copy = block + 0x180;
+
+            *(uint*)(geometry + 0x10) = 53;
+            *(uint*)(geometry + 0x14) = 16;
+            *(uint*)(geometry + 0x18) = 3;
+            *(uint*)(geometry + 0x1C) = Declared;
+
+            *(ulong*)(geometry + 0x20) = (ulong)meshlets;
+            *(ulong*)(geometry + 0x28) = (ulong)pages + Page - (Declared * Stride);
+            *(ulong*)(geometry + 0x30) = Stride;
+
+            Assert.Null(TriangleGeometry.Translate(geometry, copy, memory, owned));
+            Assert.Equal(42u, *(uint*)(copy + 0x10));
+            Assert.Equal(3u, *(uint*)(copy + 0x18));
+            Assert.Equal([1, 2, 3], new ReadOnlySpan<int>(*(int**)(copy + 0x20), 3).ToArray());
+
+            remap[3] = 5;
+            Assert.Equal("geometry buffers not mapped", TriangleGeometry.Translate(geometry, copy, memory, owned));
+
+            *(ulong*)(geometry + 0x30) = 0x8000 | Stride;
+            Assert.Equal("vertex stride with bit 15 set", TriangleGeometry.Translate(geometry, copy, memory, owned));
+        }
+        finally
+        {
+            owned.ForEach(list => NativeMemory.Free((void*)list));
+            NativeMemory.Free(block);
+            _ = Native.Kernel32.VirtualFree(pages, 0, Native.Win32Constants.MemRelease);
+        }
+    }
+
     [Fact]
     public void Counters_list_skips_by_reason_most_frequent_first()
     {

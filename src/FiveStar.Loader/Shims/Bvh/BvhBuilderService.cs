@@ -6,6 +6,7 @@ using FiveStar.Loader.Diagnostics;
 using FiveStar.Loader.Loading;
 using FiveStar.Loader.Native;
 using FiveStar.Loader.Shims.D3D12X;
+using FiveStar.Loader.Shims.D3D12X.Binding;
 using FiveStar.Loader.Shims.D3D12X.Pipelines;
 using FiveStar.Loader.Shims.D3D12X.Resources;
 
@@ -39,7 +40,7 @@ internal sealed unsafe class BvhBuilderService
     private readonly LoaderLog _log;
     private nint _device5;
 
-    public BvhBuilderService(XboxObjects objects, ImageLoader loader, XMemPhysicalMemory memory, LoaderLog log)
+    public BvhBuilderService(XboxObjects objects, ImageLoader loader, XMemPhysicalMemory memory, GameMemoryViews views, LoaderLog log)
     {
         _objects = objects;
         _log = log;
@@ -47,12 +48,16 @@ internal sealed unsafe class BvhBuilderService
         _console = new ConsoleBvhModule(loader, log);
 
         _memory = new GameMemorySource(memory);
-        _rehydrator = new BvhRehydrator(_console, _memory, _once, Counters);
-        _builder = new BvhBatchBuilder(_memory, _console, _once, Counters);
+        Addresses = new StructureAddresses(_memory, views, log);
+        _rehydrator = new BvhRehydrator(_console, _memory, _once, Counters) { Addresses = Addresses };
+        _builder = new BvhBatchBuilder(_memory, _console, _once, Counters) { Addresses = Addresses };
     }
 
     /// <summary>Structures written and skips by reason since the start.</summary>
     public BvhCounters Counters { get; } = new();
+
+    /// <summary>Where the structures were written and which addresses the game's structure views name.</summary>
+    public StructureAddresses Addresses { get; }
 
     /// <summary>"; " and <see cref="BvhCounters.Summary"/> for the sample line with ray tracing on; else empty.</summary>
     public string Summary
@@ -64,7 +69,7 @@ internal sealed unsafe class BvhBuilderService
                 return string.Empty;
             }
 
-            return $"; {Counters.Summary}";
+            return $"; {Counters.Summary}{Addresses.Summary}";
         }
     }
 
@@ -185,6 +190,7 @@ internal sealed unsafe class BvhBuilderService
         }
 
         Buffer.MemoryCopy(from, to, size, size);
+        Addresses.Written("compacted copy", destination, size);
         Counters.Copied();
         Counters.Spent(start);
     }
