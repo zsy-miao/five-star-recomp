@@ -55,6 +55,9 @@ internal sealed unsafe class BvhRehydrator
     /// <summary>Notes where each structure is written; null in tests.</summary>
     public StructureAddresses? Addresses { get; init; }
 
+    /// <summary>Compares packed-position geometry with the serialized header's bounds; null in tests.</summary>
+    public PackedCheck? Packed { get; init; }
+
     /// <summary>Rehydrates <paramref name="count"/> descs; <paramref name="sources"/> optionally holds their CPU source addresses.</summary>
     public int Rehydrate(uint count, byte* descs, ulong* sources)
     {
@@ -109,6 +112,7 @@ internal sealed unsafe class BvhRehydrator
                 return Skip(refused, HResult.Ok);
             }
 
+            Packed?.Compare(source, _geometries, *(byte**)(desc + GeometriesOffset), *(uint*)(desc + LayoutOffset) == ArrayOfPointers, *(uint*)(desc + CountOffset));
             PrepareDesc(desc, dest, source, _geometries);
             result = _module.Rehydrate(_desc);
         }

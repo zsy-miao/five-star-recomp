@@ -49,7 +49,8 @@ internal sealed unsafe class BvhBuilderService
 
         _memory = new GameMemorySource(memory);
         Addresses = new StructureAddresses(_memory, views, log);
-        _rehydrator = new BvhRehydrator(_console, _memory, _once, Counters) { Addresses = Addresses };
+        Packed = new PackedCheck(_memory, log);
+        _rehydrator = new BvhRehydrator(_console, _memory, _once, Counters) { Addresses = Addresses, Packed = Packed };
         _builder = new BvhBatchBuilder(_memory, _console, _once, Counters) { Addresses = Addresses };
     }
 
@@ -58,6 +59,9 @@ internal sealed unsafe class BvhBuilderService
 
     /// <summary>Where the structures were written and which addresses the game's structure views name.</summary>
     public StructureAddresses Addresses { get; }
+
+    /// <summary>How packed-position geometry compares with the bounds the console stored (<see cref="PackedCheck"/>).</summary>
+    public PackedCheck Packed { get; }
 
     /// <summary>"; " and <see cref="BvhCounters.Summary"/> for the sample line with ray tracing on; else empty.</summary>
     public string Summary
@@ -69,7 +73,7 @@ internal sealed unsafe class BvhBuilderService
                 return string.Empty;
             }
 
-            return $"; {Counters.Summary}{Addresses.Summary}";
+            return $"; {Counters.Summary}{Addresses.Summary}{Packed.Summary}";
         }
     }
 
