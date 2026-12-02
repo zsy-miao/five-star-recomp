@@ -68,6 +68,9 @@ internal sealed unsafe class ShaderVisibleHeap
     [ThreadStatic]
     private static int _bindsCounted;
 
+    [ThreadStatic]
+    private static bool _inBind;
+
     private readonly object[] _ranges = [.. Enumerable.Range(0, Ranges).Select(_ => new object())];
 
     /// <param name="title">The title memory of the heap (its CPU and GPU start for the game).</param>
@@ -91,11 +94,17 @@ internal sealed unsafe class ShaderVisibleHeap
         _layout = layout;
 
         _shadow = new UInt128[count];
+
+        if (ring is null)
+        {
+            BindPages.Size((ulong)count * increment);
+        }
+
         Array.Fill(_shadow, NotMirrored);
     }
 
     /// <summary>Records compared at table binds and of them found changed, over every heap (sampled per thread in runs of <see cref="BindsPerCount"/> binds).</summary>
-    public static string BindSummary => $"{Interlocked.Read(ref _compared)} records compared at table binds, {Interlocked.Read(ref _changed)} of them found changed";
+    public static string BindSummary => $"{Interlocked.Read(ref _compared)} records compared at table binds, {Interlocked.Read(ref _changed)} of them found changed{BindPages.Summary}";
 
     public uint Count { get; }
 
@@ -431,7 +440,14 @@ internal sealed unsafe class ShaderVisibleHeap
             extent = left;
         }
 
+        _inBind = true;
         uint changed = Mirror(index, extent, epoch, pipeline);
+        _inBind = false;
+
+        if (BindPages.Enabled)
+        {
+            BindPages.Bind(extent, changed);
+        }
 
         // How much of a bind's compare finds work: records the game wrote into the heap's memory itself (the shims' own
         // writes are mirrored as they are made). Counted per run of binds, not per bind, to stay off the hot path's atomics.
@@ -549,6 +565,11 @@ internal sealed unsafe class ShaderVisibleHeap
             {
                 Write(i, (uint*)record, ref seen, window, epoch);
                 changed++;
+
+                if (_inBind && BindPages.Enabled)
+                {
+                    BindPages.Changed((ulong)i * Increment);
+                }
             }
 
             if (epoch != 0 && TableRewrites.Enabled && _layout.RecordBytes == DescriptorWindow.ViewRecordBytes)
