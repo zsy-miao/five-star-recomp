@@ -122,8 +122,8 @@ internal sealed record HostOptions
     /// <summary>Integer texture views loaded, gathered and stored through integer declarations (on; <c>--no-typed-image-views</c> turns it off); part of the program cache identity.</summary>
     public bool TypedImageViews { get; set; } = true;
 
-    /// <summary>Mesh programs held back on 32-lane waves take the paired form where eligible (<c>--paired-lanes</c>, off); part of the program cache identity.</summary>
-    public bool PairedLanes { get; set; }
+    /// <summary>Mesh programs held back on 32-lane waves take the paired form where eligible (on; <c>--no-paired-lanes</c> keeps the superstep form); part of the program cache identity.</summary>
+    public bool PairedLanes { get; set; } = true;
 
     /// <summary>Each R9G9B9E5 shadow's first copies are logged with their states (<c>--trace-shadows</c>).</summary>
     public bool TraceShadows { get; set; }

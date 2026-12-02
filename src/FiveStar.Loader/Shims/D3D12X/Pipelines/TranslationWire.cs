@@ -9,7 +9,7 @@ namespace FiveStar.Loader.Shims.D3D12X.Pipelines;
 /// <summary>
 /// The translator choices a make request carries to the compile host (<see cref="CompileHostProtocol"/>), field by field:
 /// the host translates as the loader does, not with the defaults (typed image views, loop caps, shared-exponent programs,
-/// and the mesh launch payload were left out of the programs it made).
+/// the mesh launch payload and the paired form were left out of the programs it made).
 /// </summary>
 internal static class TranslationWire
 {
@@ -35,6 +35,7 @@ internal static class TranslationWire
         writer.Write(options.TypedImageViews);
         writer.Write(options.SharedExponentSamples);
         writer.Write(options.MeshPayload);
+        writer.Write(options.PairedLanes);
 
         writer.Write(options.SharedExponentPrograms.Count);
 
@@ -64,6 +65,7 @@ internal static class TranslationWire
             TypedImageViews = reader.ReadBoolean(),
             SharedExponentSamples = reader.ReadBoolean(),
             MeshPayload = reader.ReadBoolean(),
+            PairedLanes = reader.ReadBoolean(),
         };
 
         var count = reader.ReadInt32();

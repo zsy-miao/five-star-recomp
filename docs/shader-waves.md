@@ -342,7 +342,7 @@ cascade-shadow programs (`CascadeShadows_drawTexture`, `CascadeShadows_drawskinn
 
 ## Paired lanes
 
-`--paired-lanes` (loader; off by default, part of the program cache identity; `TranslationOptions.PairedLanes`)
+The loader (on by default, `--no-paired-lanes` turns it off; part of the program cache identity; `TranslationOptions.PairedLanes`)
 gives a mesh program whose floor is above 32 lanes the paired form (`Waves.PairedLanes`) as its wave32 variant
 instead of the superstep form. One thread runs console lanes n and n + 32 of its console wave, so a 32-lane hardware
 wave is exactly one console wave: no wave operation exchanges anything between hardware waves, and nothing is carried

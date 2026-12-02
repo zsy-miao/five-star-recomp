@@ -24,6 +24,7 @@ public sealed class TranslationWireTests
             TypedImageViews = true,
             SharedExponentSamples = true,
             MeshPayload = true,
+            PairedLanes = true,
             SharedExponentPrograms = ["TiledLighting", "Probe"],
         };
 
@@ -47,7 +48,7 @@ public sealed class TranslationWireTests
     public void The_wire_knows_every_choice_the_translator_has()
     {
         // A new translator choice must be written to the compile host too (TranslationWire), or its programs lose it.
-        string[] known = ["StructuredControlFlow", "PinWaveSize", "EmulateWaveSize", "Loops", "RoundsPerStop", "SuperstepCarry", "FastWaves", "AnyLaneExchange", "TypedImageViews", "SharedExponentSamples", "MeshPayload", "SharedExponentPrograms"];
+        string[] known = ["StructuredControlFlow", "PinWaveSize", "EmulateWaveSize", "Loops", "RoundsPerStop", "SuperstepCarry", "FastWaves", "AnyLaneExchange", "TypedImageViews", "SharedExponentSamples", "MeshPayload", "PairedLanes", "SharedExponentPrograms"];
 
         Assert.Equal(known.Order(StringComparer.Ordinal), typeof(FiveStar.Shaders.Translation.TranslationOptions).GetProperties().Select(property => property.Name).Order(StringComparer.Ordinal));
     }
