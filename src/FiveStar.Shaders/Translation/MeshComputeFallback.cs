@@ -57,6 +57,13 @@ public static partial class MeshComputeFallback
 
     private static (string Compute, string Vertex) Rewrite(string meshHlsl, ReplaySlots? replay)
     {
+        var paired = meshHlsl.StartsWith(TranslationOptions.PairedLanesComment, StringComparison.Ordinal) || meshHlsl.Contains("\n" + TranslationOptions.PairedLanesComment, StringComparison.Ordinal);
+
+        if (paired)
+        {
+            meshHlsl = PairedOutputs(meshHlsl);
+        }
+
         var layout = OutLayout(meshHlsl);
         var entry = EntryPattern().Match(meshHlsl);
 
@@ -84,13 +91,18 @@ public static partial class MeshComputeFallback
         var structIndex = head.IndexOf(layout.StructText, StringComparison.Ordinal);
         head = head[..structIndex] + layout.StructText + "\n" + Declarations(layout, maxVertices, maxPrimitives, replay)
             + head[(structIndex + layout.StructText.Length)..];
-        head += $"[numthreads({threads}, 1, 1)]\nvoid main(uint3 in_gid : SV_GroupID, uint in_gi : SV_GroupIndex) {{\n"
+        head += $"[numthreads({threads}, 1, 1)]\nvoid main(uint3 in_gid : SV_GroupID, uint {entry.Groups["index"].Value} : SV_GroupIndex) {{\n"
             + "  Out vo = (Out)0; uint3 to = uint3(0, 0, 0); bool tc = true;\n";
         var body = meshHlsl[bodyStart..].TrimEnd()[..^1];
 
+        if (paired)
+        {
+            head += "  Out vo_h = (Out)0; uint3 to_h = uint3(0, 0, 0); bool tc_h = true;\n";
+        }
+
         if (replay is null)
         {
-            return (head + RewriteBody(body, Allocation(maxVertices, maxPrimitives)) + StoreTail, VertexShader(layout));
+            return (head + RewriteBody(body, Allocation(maxVertices, maxPrimitives)) + Tail(StoreTail, paired), VertexShader(layout));
         }
 
         head += $"  RWByteAddressBuffer g_msfb_vtx = ResourceDescriptorHeap[{replay.Heap}u];\n"
@@ -98,7 +110,59 @@ public static partial class MeshComputeFallback
             + $"  RWByteAddressBuffer g_msfb_cnt = ResourceDescriptorHeap[{replay.Heap + CountSlot}u];\n";
         var tail = StoreTail.Replace(StoreCall, ReplayStore(layout), StringComparison.Ordinal);
 
-        return (head + RewriteBody(body, ReplayAllocation(maxVertices, maxPrimitives, replay.X, replay.Y)) + tail, VertexShader(layout));
+        return (head + RewriteBody(body, ReplayAllocation(maxVertices, maxPrimitives, replay.X, replay.Y)) + Tail(tail, paired), VertexShader(layout));
+    }
+
+    /// <summary>
+    /// A paired program (Waves.PairedLanes) without its wave-width guard (the form runs only where hardware waves have
+    /// 32 lanes), with the upper lane's outputs, written in blocks where in_gi is the upper lane's thread, in their own
+    /// registers (vo_h, to_h, tc_h).
+    /// </summary>
+    private static string PairedOutputs(string meshHlsl)
+    {
+        var lines = meshHlsl.Split('\n').Where(line => line.Trim() != PairedGuard).ToList();
+        var depth = 0;
+
+        for (var index = 0; index < lines.Count; index++)
+        {
+            var upper = depth > 0 || lines[index].TrimStart().StartsWith(UpperBlock, StringComparison.Ordinal);
+
+            if (upper)
+            {
+                depth += lines[index].Count(c => c == '{') - lines[index].Count(c => c == '}');
+                lines[index] = UpperOutputs(lines[index]);
+            }
+        }
+
+        return string.Join("\n", lines);
+    }
+
+    private static string UpperOutputs(string line)
+    {
+        line = CullPattern().Replace(line, "tc_h");
+        line = VertexPattern().Replace(line, "vo_h");
+
+        return TrianglePattern().Replace(line, "to_h");
+    }
+
+    /// <summary>The store tail, and for a paired program the upper lane's stores before the closing brace.</summary>
+    private static string Tail(string tail, bool paired)
+    {
+        if (!paired)
+        {
+            return tail;
+        }
+
+        var stores = tail[..tail.LastIndexOf('}')];
+        var upper = UpperTailPattern().Replace(stores, name => name.Value switch
+        {
+            "in_gi" => "gi_h",
+            "vo" => "vo_h",
+            "to" => "to_h",
+            _ => "tc_h",
+        });
+
+        return stores + upper + "}\n";
     }
 
     /// <summary>The replay form's vertex store, inline (its buffer is a local of main).</summary>
@@ -210,6 +274,9 @@ public static partial class MeshComputeFallback
         return body;
     }
 
+    private const string PairedGuard = "if (WaveGetLaneCount() != 32u) return;";
+    private const string UpperBlock = "{ uint in_gi = gi_h;";
+
     private const string StoreCall = "msfb_store((g_ms_bv + in_gi) * MSFB_STRIDE, vo);";
 
     private const string StoreTail =
@@ -279,8 +346,11 @@ public static partial class MeshComputeFallback
     [GeneratedRegex(@"^\s*(?:(?:nointerpolation|linear|noperspective|centroid|sample)\s+)*(float|uint|int)(?<width>[1-4]?)\s+(?<name>\w+)\s*:")]
     private static partial Regex MemberPattern();
 
-    [GeneratedRegex(@"\[numthreads\((?<threads>\d+), 1, 1\)\]\n\[outputtopology\(""triangle""\)\]\nvoid main\(uint3 in_gid : SV_GroupID, uint in_gi : SV_GroupIndex, out vertices Out verts\[(?<verts>\d+)\], out indices uint3 tris\[(?<prims>\d+)\], out primitives MSPrim prims\[\d+\](?:, in payload LaunchPayload \w+)?\) \{\n")]
+    [GeneratedRegex(@"\[numthreads\((?<threads>\d+), 1, 1\)\]\n\[outputtopology\(""triangle""\)\]\nvoid main\(uint3 in_gid : SV_GroupID, uint (?<index>in_gi|in_t) : SV_GroupIndex, out vertices Out verts\[(?<verts>\d+)\], out indices uint3 tris\[(?<prims>\d+)\], out primitives MSPrim prims\[\d+\](?:, in payload LaunchPayload \w+)?\) \{\n")]
     private static partial Regex EntryPattern();
+
+    [GeneratedRegex(@"\b(?:in_gi|vo|to|tc)\b")]
+    private static partial Regex UpperTailPattern();
 
     [GeneratedRegex(@"\breturn\b")]
     private static partial Regex ReturnPattern();

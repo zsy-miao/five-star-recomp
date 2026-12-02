@@ -21,6 +21,11 @@ internal static class MeshForms
         var heads = hlsl.Split('\n').Take(HeaderLines).Where(line => line.StartsWith(Comment, StringComparison.Ordinal)).Select(line => line[Comment.Length..].Trim());
         var facts = string.Join("; ", heads.Where(line => line.StartsWith("program wave", StringComparison.Ordinal) || line.StartsWith("wave exchanges", StringComparison.Ordinal)));
 
+        if (superstep && hlsl.Contains(FiveStar.Shaders.Translation.TranslationOptions.PairedLanesComment, StringComparison.Ordinal))
+        {
+            return $"paired lanes (wave32 variant); {facts}";
+        }
+
         if (superstep)
         {
             return $"superstep (wave32 variant); {facts}";

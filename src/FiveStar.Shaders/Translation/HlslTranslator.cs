@@ -121,6 +121,35 @@ public static partial class HlslTranslator
     }
 
     /// <summary>
+    /// The paired form of a wave64 mesh program for 32-lane hardware waves (<see cref="Waves.PairedLanes"/>: one thread
+    /// runs console lanes n and n + 32), made from its emulated native form translated without exchanges and with every
+    /// wave operation kept. Throws <see cref="UnsupportedProgramException"/> with the reason when the program is not
+    /// eligible.
+    /// </summary>
+    public static string PairedVariant(ShaderProgram program, TranslationOptions options)
+    {
+        if (program.Stage != ShaderStage.Mesh)
+        {
+            throw new UnsupportedProgramException("paired: not a mesh program");
+        }
+
+        var kept = Waves.UniformWaveOperations.Disabled;
+        Waves.UniformWaveOperations.Disabled = true;
+
+        try
+        {
+            var native = Translate(program, options with { AnyLaneExchange = false, FastWaves = false, EmulateWaveSize = true }).Hlsl;
+            var (paired, reason) = Waves.PairedLanes.Rewrite(native);
+
+            return paired ?? throw new UnsupportedProgramException($"paired: {reason}");
+        }
+        finally
+        {
+            Waves.UniformWaveOperations.Disabled = kept;
+        }
+    }
+
+    /// <summary>
     /// Adds [WaveSize(n)] (compute only in SM 6.7) when the program reads other lanes by lane number. A wave64 program
     /// whose group has at most 32 threads never has lanes 32..63, so it gets the wave32 pin every GPU offers. A wave32
     /// program with any wave operation gets it too: a wider hardware wave holds two console waves, whose masks hold 32

@@ -467,7 +467,29 @@ public sealed partial class CorpusTranslator
             return null;
         }
 
+        if (options.PairedLanes && Paired(program, options) is string paired)
+        {
+            return new GroupWaveVariant(paired, null);
+        }
+
         return Supersteps(program, options);
+    }
+
+    /// <summary>
+    /// The paired form of a mesh program (<see cref="Translation.Waves.PairedLanes"/>), from its emulated native form
+    /// translated without exchanges and with every wave operation kept (so each branch the form runs once reads a
+    /// scalar or a wave operation); null when the program is not eligible.
+    /// </summary>
+    private static string? Paired(ShaderProgram program, TranslationOptions options)
+    {
+        try
+        {
+            return HlslTranslator.PairedVariant(program, options);
+        }
+        catch (UnsupportedProgramException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Whether a mesh program's floor is above the narrowest hardware wave.</summary>

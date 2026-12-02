@@ -26,6 +26,9 @@ public sealed record TranslationOptions(bool StructuredControlFlow, bool PinWave
     /// <summary>The header line of a program that runs approximately under <see cref="FastWaves"/> (the loader logs it).</summary>
     public const string FastWavesComment = "// fast waves: ";
 
+    /// <summary>The first line of a paired program (<see cref="PairedLanes"/>; the loader names its form by it).</summary>
+    public const string PairedLanesComment = "// paired lanes: ";
+
     public Core.LoopCaps? Loops { get; init; }
 
     public int? RoundsPerStop { get; init; }
@@ -52,6 +55,13 @@ public sealed record TranslationOptions(bool StructuredControlFlow, bool PinWave
     /// (the loader's <c>--no-any-lane-exchange</c>, a test), such a program keeps its whole-wave floor and its superstep form.
     /// </summary>
     public bool AnyLaneExchange { get; init; } = true;
+
+    /// <summary>
+    /// Paired lanes (off by default; the loader's <c>--paired-lanes</c>): a mesh program whose floor is above 32-lane
+    /// waves gets the paired form (Waves.PairedLanes: one thread runs console lanes n and n + 32) as its wave32 variant
+    /// instead of the superstep form, when it is eligible; an ineligible program keeps the superstep form.
+    /// </summary>
+    public bool PairedLanes { get; init; }
 
     /// <summary>
     /// Typed image views (off by default): an image load, gather or store reads the view's component class from its
