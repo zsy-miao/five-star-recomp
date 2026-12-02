@@ -33,6 +33,7 @@ internal static class TranslationWire
         writer.Write(options.FastWaves);
         writer.Write(options.AnyLaneExchange);
         writer.Write(options.TypedImageViews);
+
         writer.Write(options.SharedExponentSamples);
         writer.Write(options.MeshPayload);
         writer.Write(options.PairedLanes);
