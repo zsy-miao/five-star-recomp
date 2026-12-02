@@ -41,6 +41,7 @@ public sealed class PairedLanesTests
               m_s0 = active && (v0 < 0x8u);
               uint _t1 = vw_ballot(m_s0).x;
               s4 = _t1;
+              s5 = vw_read(v1, 0x25u);
               s5 = vw_count(m_s0);
               if (vw_lane() == 0x25u) v1 = s0;
               active = lane_bit(s4, s5);
@@ -74,6 +75,7 @@ public sealed class PairedLanesTests
         Assert.Contains("uint _t1 = pr_ballot(m_s0, m_s0_h).x;", paired, StringComparison.Ordinal);
         Assert.Contains("active_h = pr_bit(s4, s5, g_pr_l + 32u);", paired, StringComparison.Ordinal);
 
+        Assert.Contains("s5 = pr_read(v1, v1_h, 0x25u);", paired, StringComparison.Ordinal);
         Assert.Contains("s5 = pr_count(m_s0, m_s0_h);", paired, StringComparison.Ordinal);
         Assert.Contains("if ((g_pr_l + 32u) == 0x25u) v1_h = s0;", paired, StringComparison.Ordinal);
         Assert.Contains("if (pr_any(active, active_h)) {", paired, StringComparison.Ordinal);
@@ -86,7 +88,7 @@ public sealed class PairedLanesTests
 
     [Theory]
     [InlineData("groupshared uint g_ms_live[3];", "groupshared uint g_ms_live[3];\ngroupshared uint g_lds[64];", "shares memory")]
-    [InlineData("s0 = readfirstlane(v1, active);", "s0 = vw_read(v1, 5u);", "vw_read")]
+    [InlineData("s0 = readfirstlane(v1, active);", "s0 = vw_read(v1, v0);", "vw_read of a lane each lane picks")]
     [InlineData("m_s0 = active && (v0 < 0x8u);", "if (active) s0 = readfirstlane(v1, active);", "wave operation under a lane's own condition")]
     [InlineData("if (vw_any(active)) {", "if (active) {", "branch on a lane's own value")]
     [InlineData("pc = PC_END;\n    } break;", "pc = PC_END; return;\n    } break;", "returns early")]

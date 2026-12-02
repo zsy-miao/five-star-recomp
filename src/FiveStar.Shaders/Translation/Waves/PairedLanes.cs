@@ -56,6 +56,7 @@ internal sealed partial class PairedLanes
         "}",
         "bool pr_bit(uint lo, uint hi, uint lane) { return ((lane < 32u ? lo >> lane : hi >> (lane - 32u)) & 1u) != 0u; }",
         "uint pr_count(bool a, bool b) { return WaveActiveCountBits(a) + WaveActiveCountBits(b); }",
+        "uint pr_read(uint a, uint b, uint lane) { lane &= 63u; return WaveActiveMax(g_pr_l == (lane & 31u) ? (lane < 32u ? a : b) : 0u); }",
     ];
 
     private static readonly HashSet<string> Shared = ["groupshared uint g_ms_nv, g_ms_np, g_ms_alloc;", "groupshared uint g_ms_live[3];"];
@@ -514,9 +515,21 @@ internal sealed partial class PairedLanes
             "vw_ballot" => $"pr_ballot({lower[0]}, {twins[0]})",
             "readfirstlane" => $"pr_first({lower[0]}, {twins[0]}, {lower[1]}, {twins[1]})",
             "vw_count" => $"pr_count({lower[0]}, {twins[0]})",
+            "vw_read" => Read(lower, twins),
             "vw_lane" => Lane(upper),
             _ => Bit(arguments, upper),
         };
+    }
+
+    /// <summary>A read of one console lane: its number must be the console wave's (a scalar), else not eligible.</summary>
+    private string Read(List<string> lower, List<string> twins)
+    {
+        if (lower[1] != twins[1] || WavePattern().IsMatch(lower[1]))
+        {
+            _reason ??= $"vw_read of a lane each lane picks: {Cut(lower[1])}";
+        }
+
+        return $"pr_read({lower[0]}, {twins[0]}, {lower[1]})";
     }
 
     /// <summary>The console lane of this copy: the thread's hardware lane, or that plus 32.</summary>
@@ -653,7 +666,7 @@ internal sealed partial class PairedLanes
     [GeneratedRegex(@"\[numthreads\((?<n>\d+), 1, 1\)\]")]
     private static partial Regex ThreadsPattern();
 
-    [GeneratedRegex(@"\b(?:vw_(?!any\b|ballot\b|count\b|lane\b)\w+|Wave\w+|Quad\w+|quad_perm|readlane)\b")]
+    [GeneratedRegex(@"\b(?:vw_(?!any\b|ballot\b|count\b|lane\b|read\b)\w+|Wave\w+|Quad\w+|quad_perm|readlane)\b")]
     private static partial Regex OtherLanePattern();
 
     [GeneratedRegex(@"(?:^|[;{]\s*)return\b")]
@@ -671,11 +684,11 @@ internal sealed partial class PairedLanes
     [GeneratedRegex(@"^(?:if \((?<guard>.*?)\) )?(?:(?:uint|int|float|bool|uint2|uint3|uint4|float2|float3|float4)\s+)?(?<target>[A-Za-z_]\w*)(?:\.\w+|\[[^\]]*\])?\s*[-+*/|&^]?=(?!=)\s*(?<value>.*?);\s*\}?\s*$")]
     private static partial Regex AssignmentPattern();
 
-    [GeneratedRegex(@"\b(?<name>vw_any|vw_ballot|vw_count|readfirstlane|lane_bit|vw_lane)\(")]
+    [GeneratedRegex(@"\b(?<name>vw_any|vw_ballot|vw_count|vw_read|readfirstlane|lane_bit|vw_lane)\(")]
     private static partial Regex WavePattern();
 
     // The operations that read other lanes of the console wave (lane_bit and vw_lane are a lane's own).
-    [GeneratedRegex(@"\b(?:vw_any|vw_ballot|vw_count|readfirstlane)\(")]
+    [GeneratedRegex(@"\b(?:vw_any|vw_ballot|vw_count|vw_read|readfirstlane)\(")]
     private static partial Regex CrossLanePattern();
 
     [GeneratedRegex(@"^(?<indent>\s*)(?:\} else )?if \((?<condition>.*)\) \{$")]
