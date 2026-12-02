@@ -18,6 +18,10 @@ namespace FiveStar.Shaders.Tests.Cases;
 /// </summary>
 public sealed class ComputeCaseRunner
 {
+    /// <summary>The cap table's slots and the dwords of a slot (the loader's WindowGuard).</summary>
+    public const int CapSlots = 1024;
+    public const int CapSlotDwords = 4;
+
     private const int FirstResult = 20;
 
     private readonly WarpFixture _fixture;
@@ -158,22 +162,31 @@ public sealed class ComputeCaseRunner
     /// </summary>
     public (IReadOnlyList<string> Mismatches, uint[] Slot) RunCapCounted(ComputeCase testCase, uint id)
     {
-        const int SlotDwords = 4;
-        const int Slots = 1024;
+        var (mismatches, table) = RunCapTable(testCase, id, new uint[CapSlots * CapSlotDwords], ShaderWorkbench.Translate);
+        var start = (int)(id & (CapSlots - 1)) * CapSlotDwords;
+
+        return (mismatches, table[start..(start + CapSlotDwords)]);
+    }
+
+    /// <summary>
+    /// Runs a case translated by <paramref name="translate"/> under program id <paramref name="id"/> over the cap table
+    /// <paramref name="table"/> (1,024 slots of four dwords, as the loader's): the case's mismatches and the table after.
+    /// </summary>
+    public (IReadOnlyList<string> Mismatches, uint[] Table) RunCapTable(ComputeCase testCase, uint id, uint[] table, Func<ShaderProgram, string> translate)
+    {
         var defines = $"#define FIVESTAR_PROGRAM_ID {id}u\n#define FIVESTAR_CAP_TABLE 0u\n";
-        var shader = Build(testCase with { Name = testCase.Name + "_caps" }, program => defines + ShaderWorkbench.Translate(program), direct: false);
+        var shader = Build(testCase with { Name = testCase.Name + "_caps" }, program => defines + translate(program), direct: false);
 
         uint[] user = [.. ComputeCase.Descriptor(ComputeCase.OutputHeap), .. testCase.SecondDescriptor, .. testCase.User, .. new uint[ComputeCase.UserSgprCount]];
         var output = new BufferResource(ComputeCase.OutputHeap, [.. Enumerable.Repeat(testCase.Fill, testCase.TotalThreads * testCase.Outputs)], Writable: true);
-        var table = new BufferResource(ProbeRingSlot, new uint[Slots * SlotDwords], Writable: true);
-        var bindings = new Bindings { UserSgprs = user[..ComputeCase.UserSgprCount], Buffers = [output, table, .. testCase.Buffers], Textures = testCase.Textures, Samplers = testCase.Samplers };
+        var slots = new BufferResource(ProbeRingSlot, [.. table], Writable: true);
+        var bindings = new Bindings { UserSgprs = user[..ComputeCase.UserSgprCount], Buffers = [output, slots, .. testCase.Buffers], Textures = testCase.Textures, Samplers = testCase.Samplers };
 
         var (x, y, z) = testCase.Groups;
         var result = _fixture.Runner.Compute(new ComputeJob(shader, x, y, z, bindings));
         var written = result.Buffers.Concat(result.Textures).ToDictionary(pair => pair.Key, pair => pair.Value);
-        var start = (int)(id & (Slots - 1)) * SlotDwords;
 
-        return (Compare(testCase, written, Math.Min(_fixture.ComputeWaveSize, testCase.Wave)), result.Buffers[ProbeRingSlot][start..(start + SlotDwords)]);
+        return (Compare(testCase, written, Math.Min(_fixture.ComputeWaveSize, testCase.Wave)), result.Buffers[ProbeRingSlot]);
     }
 
     private static string GroupWave(ShaderProgram program)

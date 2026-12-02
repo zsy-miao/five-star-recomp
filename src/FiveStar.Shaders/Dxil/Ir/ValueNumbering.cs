@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Parts follow VIctory (fork https://github.com/fxceless/victory-fork, crates/victory-shader/src/emit/bitcode/opt.rs,
-// commit 1684989; marked where they are): Copyright (c) the VIctory contributors, GPL-3.0-or-later. See
-// THIRD_PARTY_NOTICES.md.
+// commit 1684989; marked where they are): Copyright (c) the VIctory contributors, GPL-3.0-or-later.
 
 namespace FiveStar.Shaders.Dxil.Ir;
 

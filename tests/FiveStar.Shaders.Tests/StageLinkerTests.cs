@@ -210,6 +210,38 @@ public sealed class StageLinkerTests
         Assert.Contains("pos0 : SV_Position", linked, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void A_paired_mesh_program_drops_both_lanes_writes_of_an_unread_output()
+    {
+        // One thread runs console lanes n and n + 32: the upper lane writes under in_gi too, so dropping sees both.
+        const string producer = """
+            struct Out {
+              float4 p0_xyzw : TEXCOORD0;
+              float4 p1_xyzw : TEXCOORD1;
+              float4 pos0 : SV_Position;
+            };
+            [numthreads(64, 1, 1)]
+            [outputtopology("triangle")]
+            void main(uint in_t : SV_GroupIndex, out vertices Out verts[128], out indices uint3 tris[128]) {
+              uint in_gi = (in_t >> 5) * 64u + (in_t & 31u), gi_h = in_gi + 32u;
+              SetMeshOutputCounts(128, 0);
+              verts[in_gi].p0_xyzw = 1;
+              { uint in_gi = gi_h; verts[in_gi].p0_xyzw = 1; }
+              verts[in_gi].p1_xyzw = 2;
+              { uint in_gi = gi_h; verts[in_gi].p1_xyzw = 3; }
+              verts[in_gi].pos0 = 0;
+              { uint in_gi = gi_h; verts[in_gi].pos0 = 0; }
+            }
+            """;
+
+        var linked = StageLinker.Link(producer, [Element("TEXCOORD", 0, row: 0)], dropUnread: true);
+
+        Assert.DoesNotContain("p1_xyzw : TEXCOORD1", linked, StringComparison.Ordinal);
+        Assert.DoesNotContain("].p1_xyzw", linked, StringComparison.Ordinal);
+        Assert.Contains("unread_p1_xyzw = 2;", linked, StringComparison.Ordinal);
+        Assert.Contains("{ uint in_gi = gi_h; unread_p1_xyzw = 3; }", linked, StringComparison.Ordinal);
+    }
+
     // A parameter holding f16 pairs: channel x 1.0 (low) and 2.0 (high), channel y 3.0 and 4.0, at every vertex.
     private const string HalfProducer = """
         struct Out {

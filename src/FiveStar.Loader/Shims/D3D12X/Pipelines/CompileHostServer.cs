@@ -30,7 +30,7 @@ internal static class CompileHostServer
     /// <summary>Three compiles of a source of <see cref="ProgramForm.HeavySourceLength"/> or more at a time: 16 at once took the host to 8 to 12 GB (offline, 33 such programs on 16 workers: 8.4 GB; with three at a time 3.0 GB at 1.7 instead of 2.8 programs/s).</summary>
     private static readonly SemaphoreSlim Heavy = new(3);
 
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Programs, string Folder, FiveStar.Graphics.AdapterInfo Adapter, string Header), ProgramProducer> Producers = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Programs, string Folder, FiveStar.Graphics.AdapterInfo Adapter, string Header, string Translation), ProgramProducer> Producers = new();
 
     public static int Run(string[] args)
     {
@@ -148,19 +148,21 @@ internal static class CompileHostServer
         }
     }
 
+    /// <summary>The producer that makes the programs of <paramref name="make"/>'s folder: its adapter's forms, its header and translator choices.</summary>
+    internal static ProgramProducer Producer(MakeRequest make, InProcessBackend backend, OnceLog warnings)
+    {
+        var picker = new ProgramVariantPicker(new ShaderManifest([]), make.Adapter, warnings);
+        var compiler = new DxilBackendCompiler(DxcOptions.Defaults(string.Empty, retry: false), null, backend);
+        var store = new FiveStar.Shaders.Cache.ProgramContentStore(FiveStar.Shaders.Cache.ProgramContentStore.FolderBeside(make.Folder), FiveStar.Shaders.Cache.ProgramContentStore.CompilerIdentity(compiler));
+
+        return new ProgramProducer(make.Programs, make.Folder, picker, compiler, SlowCompiles.Read([], compiler.Options.CompileTimeout)) { Header = make.Header, ContentStore = store, Translation = make.Translation };
+    }
+
     /// <summary>Translates, picks the form and compiles it into <c>&lt;folder&gt;/&lt;name&gt;.dxil</c>; a form the backend cannot take comes back for dxc.</summary>
     private static HostAnswer Make(InProcessBackend backend, OnceLog warnings, MakeRequest make)
     {
-        // One producer per folder and adapter: its program loader (the decoder's tables) is made once.
-        var producer = Producers.GetOrAdd((make.Programs, make.Folder, make.Adapter, make.Header), _ =>
-        {
-            var picker = new ProgramVariantPicker(new ShaderManifest([]), make.Adapter, warnings);
-            var compiler = new DxilBackendCompiler(DxcOptions.Defaults(string.Empty, retry: false), null, backend);
-
-            var store = new FiveStar.Shaders.Cache.ProgramContentStore(FiveStar.Shaders.Cache.ProgramContentStore.FolderBeside(make.Folder), FiveStar.Shaders.Cache.ProgramContentStore.CompilerIdentity(compiler));
-
-            return new ProgramProducer(make.Programs, make.Folder, picker, compiler, SlowCompiles.Read([], compiler.Options.CompileTimeout)) { Header = make.Header, ContentStore = store };
-        });
+        // One producer per folder, adapter, header and translator choices: its program loader (the decoder's tables) is made once.
+        var producer = Producers.GetOrAdd((make.Programs, make.Folder, make.Adapter, make.Header, make.Translation.ToString()), _ => Producer(make, backend, warnings));
         var form = producer.Prepare(make.Name);
 
         if (form.Failure is not null)

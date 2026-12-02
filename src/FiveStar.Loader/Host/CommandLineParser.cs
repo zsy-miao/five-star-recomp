@@ -876,6 +876,10 @@ internal sealed class CommandLineParser
                 _options.TypedImageViews = option == "--typed-image-views";
 
                 return true;
+            case "--paired-lanes" or "--no-paired-lanes":
+                _options.PairedLanes = option == "--paired-lanes";
+
+                return true;
             case "--shared-exponent-programs":
                 _options.SharedExponentPrograms = Next().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 

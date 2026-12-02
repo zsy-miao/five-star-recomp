@@ -45,6 +45,12 @@ internal sealed class OnDemandStart
     private const string ComputeProfile = "cs";
     private const string WarmUpFile = "warm-up.hlsl";
 
+    /// <summary>
+    /// Part of the identity: the compile host makes programs with the loader's translator choices (<see cref="TranslationWire"/>);
+    /// folders from before held programs the host had made with the defaults.
+    /// </summary>
+    private const string HostTranslation = "compile host: the loader's translation";
+
     private readonly Task<string> _identity;
     private readonly IShaderCompiler _compiler;
     private readonly DxilBackendCompiler? _backend;
@@ -82,7 +88,7 @@ internal sealed class OnDemandStart
     /// </summary>
     private static string Identity(IShaderCompiler compiler)
     {
-        string identity = ContentHash.OfText(ShadersIdentity(), nameof(RdnaDecoder), Translation.ToString(), compiler.Identity, Binding.DescriptorWindow.Header);
+        string identity = ContentHash.OfText(ShadersIdentity(), nameof(RdnaDecoder), Translation.ToString(), compiler.Identity, Binding.DescriptorWindow.Header, HostTranslation);
 
         if (DebugLayer.PoolStoreTrace.Enabled)
         {

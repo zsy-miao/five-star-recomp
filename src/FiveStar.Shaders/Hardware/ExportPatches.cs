@@ -3,7 +3,7 @@
 
 // The layout of the export patch table and the choice of its 32_ABGR slot follow VIctory
 // (https://github.com/marvisak/victory, crates/victory-shader/src/native.rs, NativeProgram::patched_code and ps_io,
-// commit 13f91ca): Copyright (c) the VIctory contributors, GPL-3.0-or-later. See THIRD_PARTY_NOTICES.md.
+// commit 13f91ca): Copyright (c) the VIctory contributors, GPL-3.0-or-later.
 
 namespace FiveStar.Shaders.Hardware;
 

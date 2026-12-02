@@ -156,7 +156,9 @@ program takes 40 to 60 us on an RTX 4090, so 4,096 rounds stay under a second wh
 timeout. Loops exist in 4,816 of 12,067 pixel programs, 1,944 of 2,689 compute programs and 1,366 mesh programs.
 
 **Seeing a hit.** Each hit is counted once per wave (`loop_cap_hit`, dword 3 of the program's slot in the window
-guard's cap table, beside the superstep block and round caps), and the loader names the programs at each captured
+guard's cap table, beside the superstep block and round caps; the dispatch form counts a wave that runs out of
+blocks the same way). A program counts in the first slot from its id's low ten bits that holds its id or is free, so
+two programs never share a slot or a name. The loader names the programs at each captured
 present: `[window guard] present N: K programs ran into a cap`. A superstep program names its cost in its first body
 line, `// superstep: <stops> stops, round bound <n>`, which the loader logs once per program: a round is a group
 barrier and a run to the next stop, so many stops can outlast the driver's timeout well before the round bound.

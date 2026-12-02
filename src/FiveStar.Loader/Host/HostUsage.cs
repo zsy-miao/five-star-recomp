@@ -76,6 +76,9 @@ internal static class HostUsage
           --wait-pipelines <name,...>
                                  a stand-in pipeline whose name holds one of these parts is waited for (up to 60 s, the
                                  game's hang watchdog paused) when a command list first sets it, instead of skipping its work
+          --paired-lanes         a mesh program held back on 32-lane waves runs its paired form (one thread, two console
+                                 lanes) instead of the superstep form where it is eligible (off by default; --no-paired-lanes);
+                                 part of the cache identity
           --no-typed-image-views  image loads, gathers and stores of integer views (UINT/SINT, the stencil plane) read as
                                  float4 again; by default they go through uint4/int4 declarations chosen by a class the
                                  descriptor carries; part of the cache identity

@@ -15,7 +15,8 @@ namespace FiveStar.Shaders.Tests.Toolchain;
 /// </summary>
 public sealed class ShaderWorkbench
 {
-    private static readonly TimeSpan CompileTimeout = TimeSpan.FromMinutes(2);
+    // The compute fallback of a large paired mesh program (1.8 MB of HLSL) takes dxc about 160 s.
+    private static readonly TimeSpan CompileTimeout = TimeSpan.FromMinutes(5);
     private static readonly TranslationOptions Options = new(StructuredControlFlow: true, PinWaveSize: false, EmulateWaveSize: true);
 
     private readonly RdnaAssembler _assembler;

@@ -201,7 +201,7 @@ file per distinct output signature ([vtables](d3d12x-vtables.md#rectangle-lists)
 fivestar shader replay <capture> [--adapter hardware|warp|<index>] [--hlsl <file> | --translator current] [--runs N]
                        [--tolerance F] [--shown N] [--backend hlsl|dxil|dxil-only] [--dxc <path>] [--debug-layer]
                        [--group-wave] [--save-outputs <dir>] [--expected <dir>] [--game-memory video|system]
-                       [--bench N] [--mesh-form native|superstep] [--repeat N]
+                       [--bench N] [--mesh-form native|superstep|paired] [--repeat N]
 ```
 
 Runs a compute dispatch the loader captured (`--capture-dispatch`, [loader.md](loader.md)) on a fresh device: the
@@ -253,6 +253,7 @@ words whatever order the groups ran in, so two forms of a program can be compare
 ```
 fivestar shader replay <capture> --translator current --save-outputs native
 fivestar shader replay <capture> --translator current --mesh-form superstep --expected native
+fivestar shader replay <capture> --translator current --mesh-form paired --expected native
 ```
 
 The mesh outputs have no captured reference (the game's draw rasterized them): they are compared with `--expected`

@@ -286,7 +286,7 @@ public static class Simplifier
 
     // The folds below follow VIctory (fork https://github.com/fxceless/victory-fork,
     // crates/victory-shader/src/emit/bitcode/opt.rs, Module::simplify, commit 1684989): Copyright (c) the VIctory
-    // contributors, GPL-3.0-or-later. See THIRD_PARTY_NOTICES.md.
+    // contributors, GPL-3.0-or-later.
 
     /// <summary>A bit widened and compared with 0 again (<c>zext i1 x != 0</c>) is the bit.</summary>
     private static Value? WidenedBit(Instruction compare)
