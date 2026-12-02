@@ -1,6 +1,6 @@
 # Status
 
-The game starts and reaches its first moment of control; it is not playable yet (about eight frames a second on an RTX 4090). Updated 1 December 2026.
+The game starts and reaches its first moment of control; it is not playable yet (about eight frames a second on an RTX 4090). Updated 2 December 2026.
 
 ## Where it is
 
@@ -12,7 +12,7 @@ The game starts and reaches its first moment of control; it is not playable yet 
 | Lighting | sun with cascade shadows, sky and a stand-in ambient term reach the frame | ray-traced distant shadows, some ped shadow casters skipped at first use |
 | Hair | drawn; passes no longer read half-written memory since memory waits hold until their write lands | strands flung for a frame in some runs (a program running past its step cap; being traced) |
 | Post-processing | posterized rings, smear and the orange motion-blur tiles are gone | |
-| Frame stability | consecutive frames at the first prompt pass the gate (`fivestar stability`: invariant rows, frame-to-frame and one-frame checks); the one-frame bright sliver is gone (draws read their indirect records after the pass that writes them), and so are the pale blocks on glass (with ray tracing off, two passes gave untraced reflection rays the sky's light; they are held now) | views of memory mapped late can stay empty in some boots |
+| Frame stability | consecutive frames at the first prompt pass the gate (`fivestar stability`: invariant rows, frame-to-frame and one-frame checks); the one-frame bright sliver is gone (draws read their indirect records after the pass that writes them), and so are the pale blocks on glass (with ray tracing off, two passes gave untraced reflection rays the sky's light; they are held now); textures whose memory is mapped late fill in once it is (same fix as the walls) | |
 | Device loss (NVIDIA) | gone in a 14-minute boot since the driver's background recompiles are off (`--driver-background-work` turns them on) | may need Windows developer mode; an RTX 5090 report (#64) loses the device another way |
 | Speed | a frame at the first prompt takes about 123 ms on an RTX 4090 and the GPU is busy for nearly all of it (cascade shadows, the G-buffer passes and mesh draws in the emulated wave form are the largest parts); since 1 December the game's graphics heap, its GPU-written range and the GPU pool's read-write pieces live in video memory by default (about 181 ms without the last two, 273 ms with none) | per-thread loads of table data the console reads once per wave, 64-lane mesh programs on 32-lane cards; see [Roadmap](Roadmap.md) |
 | AMD | world geometry draws since #55 | not tuned |
@@ -28,7 +28,6 @@ before the boot.
 | Character depth pass (LinearDepthSkin) too slow to run | held; 333 of its mesh programs run native, the rest need fewer exchanges |
 | GPU reads of game memory in system RAM are slow | video-memory homes by allocation attributes: the graphics heap, the GPU-written range and the GPU pool's read-write pieces are there by default (`--no-bar-graphics-memory`, `--no-plain-video-pages`, `--no-bar-pool-pieces` to compare); one pool piece our own code reads on the CPU is next |
 | Teal patches seen once on people through a lit window in the opening cutscene | seen in 1 of 6 runs with the new video-memory homes, never reproduced; every counted path for stale data was zero. If it shows again, `--no-plain-video-pages` and `--no-bar-pool-pieces` split it |
-| Magenta lines in the yard | the game's own fill of a decoration atlas that never receives real tiles; not traced further yet |
 | Ray tracing | off by default: those passes are held and stand-ins fill some outputs; with `--raytracing` the game's ray programs run, and work is on giving them structures they can read (#34) |
 
 ![Progress](progress.svg)
