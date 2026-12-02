@@ -54,6 +54,23 @@ internal sealed unsafe class ShaderVisibleHeap
     private readonly UInt128[] _shadow;
 
     /// <summary>The locks of the mirror, one for each run of 1,024 records (a table's most), shared round.</summary>
+    private const int BindsPerCount = 256;
+
+    private static long _compared;
+    private static long _changed;
+
+    [ThreadStatic]
+    private static long _boundRecords;
+
+    [ThreadStatic]
+    private static long _changedAtBinds;
+
+    [ThreadStatic]
+    private static int _bindsCounted;
+
+    [ThreadStatic]
+    private static bool _inBind;
+
     private readonly object[] _ranges = [.. Enumerable.Range(0, Ranges).Select(_ => new object())];
 
     /// <param name="title">The title memory of the heap (its CPU and GPU start for the game).</param>
@@ -77,8 +94,17 @@ internal sealed unsafe class ShaderVisibleHeap
         _layout = layout;
 
         _shadow = new UInt128[count];
+
+        if (ring is null)
+        {
+            BindPages.Size((ulong)count * increment);
+        }
+
         Array.Fill(_shadow, NotMirrored);
     }
+
+    /// <summary>Records compared at table binds and of them found changed, over every heap (sampled per thread in runs of <see cref="BindsPerCount"/> binds).</summary>
+    public static string BindSummary => $"{Interlocked.Read(ref _compared)} records compared at table binds, {Interlocked.Read(ref _changed)} of them found changed{BindPages.Summary}";
 
     public uint Count { get; }
 
@@ -414,7 +440,26 @@ internal sealed unsafe class ShaderVisibleHeap
             extent = left;
         }
 
-        Mirror(index, extent, epoch, pipeline);
+        _inBind = true;
+        uint changed = Mirror(index, extent, epoch, pipeline);
+        _inBind = false;
+
+        if (BindPages.Enabled)
+        {
+            BindPages.Bind(extent, changed);
+        }
+
+        // How much of a bind's compare finds work: records the game wrote into the heap's memory itself (the shims' own
+        // writes are mirrored as they are made). Counted per run of binds, not per bind, to stay off the hot path's atomics.
+        _boundRecords += extent;
+        _changedAtBinds += changed;
+
+        if (++_bindsCounted == BindsPerCount)
+        {
+            Interlocked.Add(ref _compared, _boundRecords);
+            Interlocked.Add(ref _changed, _changedAtBinds);
+            (_bindsCounted, _boundRecords, _changedAtBinds) = (0, 0, 0);
+        }
 
         return index * _layout.RecordBytes;
     }
@@ -494,13 +539,13 @@ internal sealed unsafe class ShaderVisibleHeap
     /// compare, no bounds checks): 1,024 unchanged records took 1.14 µs before, through <see cref="MirrorOne"/> each.
     /// </summary>
     [HotPath]
-    private void Mirror(uint index, uint count, ulong epoch = 0, nint pipeline = 0)
+    private uint Mirror(uint index, uint count, ulong epoch = 0, nint pipeline = 0)
     {
         byte* window = _window.Data;
 
         if (_ring is not null || window == null || index >= Count)
         {
-            return;
+            return 0;
         }
 
         if (count > Count - index)
@@ -510,6 +555,7 @@ internal sealed unsafe class ShaderVisibleHeap
 
         ref UInt128 shadow = ref MemoryMarshal.GetArrayDataReference(_shadow);
         byte* record = (byte*)Record(index);
+        uint changed = 0;
 
         for (uint i = index; i < index + count; i++, record += Increment)
         {
@@ -518,6 +564,12 @@ internal sealed unsafe class ShaderVisibleHeap
             if (Vector128.Load(record) != Vector128.LoadUnsafe(ref Unsafe.As<UInt128, byte>(ref seen)))
             {
                 Write(i, (uint*)record, ref seen, window, epoch);
+                changed++;
+
+                if (_inBind && BindPages.Enabled)
+                {
+                    BindPages.Changed((ulong)i * Increment);
+                }
             }
 
             if (epoch != 0 && TableRewrites.Enabled && _layout.RecordBytes == DescriptorWindow.ViewRecordBytes)
@@ -525,6 +577,8 @@ internal sealed unsafe class ShaderVisibleHeap
                 TableRewrites.Read(i, epoch, pipeline);
             }
         }
+
+        return changed;
     }
 
     /// <summary>

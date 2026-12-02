@@ -20,7 +20,11 @@ internal sealed unsafe class AddressShaderViews
     private const int DesktopShaderResourceViewSlot = 18;
 
     /// <summary>Views between two log lines with the counters (after the powers of two up to it).</summary>
-    private const int SummaryInterval = 4096;
+    /// <summary>Views between the counters' lines past the first ones (at powers of two): about one a minute in play.</summary>
+    private const int SummaryInterval = 1 << 20;
+
+    /// <summary>The kinds of buffer views without a desktop buffer already warned of (outcome, format, flags, whether the record keeps the heap index).</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(BufferViewOutcome, int, int, bool), byte> WarnedBufferViews = new();
 
     private readonly GpuTextures _textures;
     private readonly AddressBufferViews _buffers;
@@ -284,6 +288,13 @@ internal sealed unsafe class AddressShaderViews
         }
 
         var desc = (Binding.BufferViewDescription*)view;
+
+        // Hundreds of such views a frame: the warning's texts are made once per kind, not at every view.
+        if (!WarnedBufferViews.TryAdd((outcome, desc->Format, desc->SrvFlags, record.Base == 0), 0))
+        {
+            return false;
+        }
+
         _warnings.Warn($"slot70-buffer-{outcome}-{desc->Format}-{desc->SrvFlags}-{record.Base == 0}", $"[d3d12_xs] ID3D12Device.X::Slot70: a buffer view at 0x{view->Address:x} (format {desc->Format}, first element {desc->SrvFirstElement}, {desc->SrvElements} elements, stride {desc->SrvStride}, flags {desc->SrvFlags}; record {Based(record)}): {outcome}, null descriptor");
 
         return false;

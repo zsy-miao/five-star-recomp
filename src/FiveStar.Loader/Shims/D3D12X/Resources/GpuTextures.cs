@@ -398,17 +398,7 @@ internal sealed unsafe class GpuTextures : IDisposable
         nint start = Binding.DesktopCalls.HeapCpuStart(d3d12.Bindings.Window.ViewHeap);
         var records = d3d12.Bindings.Window.Records;
 
-        foreach (var (handle, _) in Views.Of(texture))
-        {
-            ulong offset = (ulong)(handle - start);
-
-            if (handle >= start && records.Referenced((uint)(offset / heap.Increment)))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return Views.AnyReferenced(texture, start, heap.Increment, records);
     }
 
     /// <summary>
