@@ -48,6 +48,11 @@ internal static unsafe class ResourceBarrierSlots
             ListSegments.Of(self)->Commands++;
             IndirectGather.SyncedBy(self, count, barriers);
 
+            if (DebugLayer.CopyReads.Enabled && count != 0)
+            {
+                DebugLayer.CopyReads.Barrier((nint)self);
+            }
+
             if (barriers == null || count == 0)
             {
                 return;
@@ -78,6 +83,11 @@ internal static unsafe class ResourceBarrierSlots
             nint inner = self->Inner;
             var states = D3D12X.ListStates.Find(self);
             D3D12X.DrawTrace?.Closing(self);
+
+            if (DebugLayer.CopyReads.Enabled)
+            {
+                DebugLayer.CopyReads.Closed((nint)self);
+            }
 
             if (states is not null && states.Count > 0)
             {

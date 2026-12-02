@@ -46,6 +46,12 @@ internal static unsafe class InputBuffers
 
             var desktop = Translated(*view, ListActivity.Of(self)->Pipeline);
             state->Index = desktop;
+
+            if (DebugLayer.CopyReads.Enabled)
+            {
+                DebugLayer.CopyReads.Index((nint)self, view->Location, view->Size);
+            }
+
             state->Set |= ListReplayState.IndexBit;
             set(inner, &desktop);
         }

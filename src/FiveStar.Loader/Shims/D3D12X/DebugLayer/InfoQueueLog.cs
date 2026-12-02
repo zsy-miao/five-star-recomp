@@ -151,6 +151,8 @@ internal sealed unsafe class InfoQueueLog
             {
                 _log.Info($"  [queue hazards] {hazard}");
             }
+
+            _log.Info("  " + CopyReads.Summary);
         }
 
         if (severity > WarningSeverity)

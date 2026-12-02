@@ -33,6 +33,11 @@ internal static unsafe class BufferCopies
             Resources.TextureConversion.GpuWrote(GameAddress(destination, destinationOffset), bytes);
             Memory.MemoryCensus.Gpu(GameAddress(source, sourceOffset), bytes, write: false);
 
+            if (CopyReads.Enabled)
+            {
+                CopyReads.Copied((nint)self, GameAddress(destination, destinationOffset), bytes);
+            }
+
             nint desktopDestination = Desktop(destination, ref destinationOffset);
             nint desktopSource = Desktop(source, ref sourceOffset);
             GpuBreadcrumbs.Before(self, RecordedCommand.CopyBuffer);
