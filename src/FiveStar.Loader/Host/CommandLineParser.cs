@@ -154,8 +154,8 @@ internal sealed class CommandLineParser
                 return SetNetworkMode();
             case "--network-level":
                 return SetNetworkLevel();
-            case "--cpu":
-                return SetCpu();
+            case "--cpu" or "--console-mode":
+                return SetCpuOrConsole(option);
             default:
                 return ApplyCacheAndStorage(option);
         }
@@ -1804,9 +1804,14 @@ internal sealed class CommandLineParser
         return true;
     }
 
-    /// <summary>--cpu host | intel.</summary>
-    private bool SetCpu()
+    /// <summary>--cpu host | intel, or --console-mode.</summary>
+    private bool SetCpuOrConsole(string option)
     {
+        if (option == "--console-mode")
+        {
+            return SetConsoleMode();
+        }
+
         string value = Next();
 
         _options.AssumeIntelCpu = value switch
@@ -1814,6 +1819,21 @@ internal sealed class CommandLineParser
             "host" => false,
             "intel" => true,
             _ => throw new CommandLineException($"--cpu {value}: expected host or intel"),
+        };
+
+        return true;
+    }
+
+    /// <summary>--console-mode series-s | series-x: the OEM ConsoleMode value (<see cref="Shims.ConsoleModeShims"/>).</summary>
+    private bool SetConsoleMode()
+    {
+        string value = Next();
+
+        _options.ConsoleMode = value switch
+        {
+            "series-s" => Shims.ConsoleModeShims.SeriesS,
+            "series-x" => Shims.ConsoleModeShims.SeriesX,
+            _ => throw new CommandLineException($"--console-mode {value}: expected series-s or series-x"),
         };
 
         return true;

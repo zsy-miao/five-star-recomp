@@ -675,6 +675,9 @@ internal sealed record HostOptions
     /// <summary>The connectivity level reported instead of the mode's own (<c>--network-level</c>).</summary>
     public ConnectivityLevel? NetworkLevel { get; set; }
 
+    /// <summary>The console the game reads from the registry (<c>--console-mode series-s|series-x</c>); null leaves the PC's registry.</summary>
+    public uint? ConsoleMode { get; set; }
+
     public bool Verbose { get; set; }
 
     public bool ListSafeCalls { get; set; }

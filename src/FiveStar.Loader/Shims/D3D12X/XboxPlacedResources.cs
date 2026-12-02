@@ -116,7 +116,7 @@ internal sealed unsafe class XboxPlacedResources
     private int CreateTexture(nint device, ulong address, ResourceDescription* description, int initialLayout, void* clear, nint* resource)
     {
         int hr = _textures.CreatePlaced(device, address, description, initialLayout, clear, out nint inner, out int state);
-        _log.Detail($"  [d3d12_xs] ID3D12Device.X::Slot133 texture at 0x{address:x}: dimension {description->Dimension}, {description->Width}x{description->Height}, format {description->Format}, layout {initialLayout} -> {HResult.Format(hr)}");
+        _log.Detail($"  [d3d12_xs] ID3D12Device.X::Slot133 texture at 0x{address:x}: dimension {description->Dimension}, {description->Width}x{description->Height}, format {description->Format}, flags 0x{description->Flags:x}, layout {initialLayout} -> {HResult.Format(hr)}");
 
         if (HResult.Failed(hr))
         {

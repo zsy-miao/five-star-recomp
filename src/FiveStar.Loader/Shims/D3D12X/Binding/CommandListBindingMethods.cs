@@ -358,6 +358,11 @@ internal static unsafe class CommandListBindingMethods
             NanScan.Before(self, compute);
         }
 
+        if (CopyReads.Enabled)
+        {
+            CopyReads.Work((nint)self, !compute, 0, 0, QueueProgress.PipelineName(ListActivity.Of(self)->Pipeline));
+        }
+
         if (ViewTrace.Enabled)
         {
             ViewTrace.Before(self, compute);

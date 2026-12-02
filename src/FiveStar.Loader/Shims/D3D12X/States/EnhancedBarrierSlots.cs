@@ -70,6 +70,11 @@ internal static unsafe class EnhancedBarrierSlots
                 return;
             }
 
+            if (DebugLayer.CopyReads.Enabled)
+            {
+                DebugLayer.CopyReads.Barrier((nint)self);
+            }
+
             GpuBreadcrumbs.Before(self, RecordedCommand.EnhancedBarrier);
 
             var d3d12x = D3D12X;

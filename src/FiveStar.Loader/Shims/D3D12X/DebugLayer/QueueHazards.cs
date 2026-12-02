@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using FiveStar.Loader.Diagnostics;
+using FiveStar.Loader.Native;
 
 namespace FiveStar.Loader.Shims.D3D12X.DebugLayer;
 
@@ -29,9 +30,16 @@ internal static class QueueHazards
     private const int ResourceGroup = 1;
     private const int QueueGroup = 2;
 
+    /// <summary>ID3D12Resource::GetDesc, GetGPUVirtualAddress and GetHeapProperties; D3D12_HEAP_PROPERTIES in ints (d3d12.h).</summary>
+    private const int GetDescSlot = 10;
+    private const int GetGpuVirtualAddressSlot = 11;
+    private const int GetHeapPropertiesSlot = 14;
+    private const int HeapPropertiesInts = 5;
+
     private static readonly Regex Pattern = new(@"Resource \(0x([0-9A-Fa-f]+):.*?another Command Queue \(0x([0-9A-Fa-f]+):", RegexOptions.Compiled);
     private static readonly ConcurrentDictionary<nint, AddressRange> Ranges = new();
     private static readonly ConcurrentDictionary<Hazard, long> Rows = new();
+    private static readonly ConcurrentDictionary<nint, string> Described = new();
 
     private static long _messages;
 
@@ -99,6 +107,14 @@ internal static class QueueHazards
         }
 
         nint resource = Pointer(match.Groups[ResourceGroup].Value);
+
+        // The resource is in use by the submission being made, so it is alive to describe (with the debug layer's
+        // callback on; a message given here otherwise names no real resource).
+        if (Enabled && !Ranges.ContainsKey(resource))
+        {
+            Described.GetOrAdd(resource, Describe);
+        }
+
         int inFlight = MemoryWaits.QueueNumber(Pointer(match.Groups[QueueGroup].Value));
         var order = WaitOrder.None;
 
@@ -137,7 +153,7 @@ internal static class QueueHazards
 
     private static string Line(Hazard hazard, long count)
     {
-        string buffer = string.Create(CultureInfo.InvariantCulture, $"buffer 0x{hazard.Resource:x} (not over title memory)");
+        string buffer = string.Create(CultureInfo.InvariantCulture, $"buffer 0x{hazard.Resource:x} (not over title memory; {Described.GetValueOrDefault(hazard.Resource, "not described")})");
 
         if (Ranges.TryGetValue(hazard.Resource, out var range))
         {
@@ -152,6 +168,29 @@ internal static class QueueHazards
         }
 
         return string.Create(CultureInfo.InvariantCulture, $"x{count} {buffer}: writes in flight on queue #{hazard.InFlight}, started on queue #{hazard.Queue} by {by}: {hazard.Order}");
+    }
+
+    /// <summary>
+    /// A buffer not over title memory as the runtime describes it: its size, flags, heap type and GPU address, to tell
+    /// which of the loader's own buffers it is (their sizes are their constants).
+    /// </summary>
+    private static unsafe string Describe(nint resource)
+    {
+        ResourceDescription description;
+        ((delegate* unmanaged<nint, ResourceDescription*, ResourceDescription*>)ComObject.Slot(resource, GetDescSlot))(resource, &description);
+        ulong address = ((delegate* unmanaged<nint, ulong>)ComObject.Slot(resource, GetGpuVirtualAddressSlot))(resource);
+
+        int* heap = stackalloc int[HeapPropertiesInts];
+        int heapFlags = 0;
+        int hr = ((delegate* unmanaged<nint, int*, int*, int>)ComObject.Slot(resource, GetHeapPropertiesSlot))(resource, heap, &heapFlags);
+        string type = "a reserved resource";
+
+        if (hr >= 0)
+        {
+            type = string.Create(CultureInfo.InvariantCulture, $"heap type {heap[0]}, heap flags 0x{heapFlags:x}");
+        }
+
+        return string.Create(CultureInfo.InvariantCulture, $"0x{description.Width:x} bytes, flags 0x{description.Flags:x}, {type}, GPU 0x{address:x}");
     }
 
     private static nint Pointer(string hex)

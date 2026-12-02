@@ -57,7 +57,7 @@ internal sealed unsafe class PresentScaler : IDisposable
     private const int PixelShaderResourceState = 0x80;
 
     private const string Source = """
-        #define RS "RootConstants(num32BitConstants=4, b0), DescriptorTable(SRV(t0)), StaticSampler(s0, filter=FILTER_MIN_MAG_MIP_LINEAR, addressU=TEXTURE_ADDRESS_CLAMP, addressV=TEXTURE_ADDRESS_CLAMP, addressW=TEXTURE_ADDRESS_CLAMP)"
+        #define RS "RootConstants(num32BitConstants=4, b0), DescriptorTable(SRV(t0), visibility=SHADER_VISIBILITY_PIXEL), StaticSampler(s0, filter=FILTER_MIN_MAG_MIP_LINEAR, addressU=TEXTURE_ADDRESS_CLAMP, addressV=TEXTURE_ADDRESS_CLAMP, addressW=TEXTURE_ADDRESS_CLAMP)"
         cbuffer Source : register(b0) { float2 origin; float2 extent; };
         Texture2D<float4> plane : register(t0);
         SamplerState linearClamp : register(s0);

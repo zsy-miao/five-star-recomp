@@ -114,6 +114,22 @@ internal sealed class LoaderHost
             }
         }
 
+        // The registry shims only answer --console-mode.
+        uint? mode = _options.ConsoleMode;
+
+        if (mode.HasValue)
+        {
+            ConsoleModeShims.Value = mode.Value;
+            _log.Info($"  [registry] the game reads ConsoleMode 0x{mode.Value:x} (--console-mode)");
+        }
+        else
+        {
+            foreach (string shim in ConsoleModeShims.Names)
+            {
+                _runtime.Shims.Disable(shim);
+            }
+        }
+
         foreach (string spec in _options.DisabledShims)
         {
             if (!_runtime.Shims.Disable(spec))
