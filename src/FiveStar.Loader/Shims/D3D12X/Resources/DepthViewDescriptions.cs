@@ -17,6 +17,10 @@ internal static unsafe class DepthViewDescriptions
 {
     /// <summary>Bytes of D3D12_CLEAR_VALUE, D3D12_DEPTH_STENCIL_VIEW_DESC and D3D12_SHADER_RESOURCE_VIEW_DESC (d3d12.h).</summary>
     public const int ClearValueSize = 20;
+
+    /// <summary>DXGI_FORMAT_R9G9B9E5_SHAREDEXP and R32_UINT.</summary>
+    private const int SharedExponentFormat = 67;
+    private const int R32Uint = 42;
     public const int DepthStencilViewSize = 24;
     public const int ShaderResourceViewSize = 40;
 
@@ -60,6 +64,14 @@ internal static unsafe class DepthViewDescriptions
         }
 
         int format = *(int*)clear;
+
+        // An R9G9B9E5 target made in R32_UINT (DesktopResourceDescriptions.SharedExponentTarget) has no clear color of
+        // its format; the clear value is only a hint, so none is given.
+        if (format == SharedExponentFormat && resourceFormat == R32Uint)
+        {
+            return null;
+        }
+
         int desktop = DepthFormats.IsConsoleDepth(format) ? DepthFormats.D32S8 : TargetFormats.View(format, resourceFormat);
 
         return Patched(clear, copy, ClearValueSize, desktop);

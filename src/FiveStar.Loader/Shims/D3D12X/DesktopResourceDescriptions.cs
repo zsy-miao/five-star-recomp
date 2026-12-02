@@ -35,6 +35,10 @@ internal sealed class DesktopResourceDescriptions
     private const byte Supported = 1;
     private const byte Unsupported = 2;
 
+    /// <summary>DXGI_FORMAT_R9G9B9E5_SHAREDEXP and R32_UINT.</summary>
+    private const int SharedExponentFormat = 67;
+    private const int R32Uint = 42;
+
     private readonly byte[] _uavSupport = new byte[FormatCount];
 
     /// <summary>The desktop form of <paramref name="description"/> for <paramref name="device"/>: what resources are created with.</summary>
@@ -48,9 +52,26 @@ internal sealed class DesktopResourceDescriptions
             desktop.Format = Resources.TypelessTargets.SrgbResource(desktop.Format, desktop.Flags);
         }
 
+        desktop.Format = SharedExponentTarget(desktop);
         DropUnsupportedUav(device, ref desktop);
 
         return desktop;
+    }
+
+    /// <summary>
+    /// A texture the GPU writes in R9G9B9E5_SHAREDEXP (a Series S's light targets, ConsoleMode 0x60) as R32_UINT: the
+    /// desktop has no render target or UAV of that format, and its texels are the same 32 bits, which views in R9G9B9E5 read through the
+    /// shared-exponent shadow or decode (<see cref="Resources.SharedExponentAliases"/>, Binding.ImageViewClasses), as for
+    /// the R32_UINT targets a Series X's frame writes the same light into. Any other desc keeps its format.
+    /// </summary>
+    internal static int SharedExponentTarget(in ResourceDescription description)
+    {
+        if (IsTexture(description) && description.Format == SharedExponentFormat && (description.Flags & GpuWrittenColor) != 0)
+        {
+            return R32Uint;
+        }
+
+        return description.Format;
     }
 
     /// <summary>
