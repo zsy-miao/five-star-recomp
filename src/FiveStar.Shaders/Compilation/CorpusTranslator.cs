@@ -482,22 +482,13 @@ public sealed partial class CorpusTranslator
     /// </summary>
     private static string? Paired(ShaderProgram program, TranslationOptions options)
     {
-        var kept = Translation.Waves.UniformWaveOperations.Disabled;
-        Translation.Waves.UniformWaveOperations.Disabled = true;
-
         try
         {
-            var native = HlslTranslator.Translate(program, options with { AnyLaneExchange = false, FastWaves = false }).Hlsl;
-
-            return Translation.Waves.PairedLanes.Rewrite(native).Hlsl;
+            return HlslTranslator.PairedVariant(program, options);
         }
         catch (UnsupportedProgramException)
         {
             return null;
-        }
-        finally
-        {
-            Translation.Waves.UniformWaveOperations.Disabled = kept;
         }
     }
 

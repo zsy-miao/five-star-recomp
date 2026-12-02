@@ -55,6 +55,7 @@ internal sealed partial class PairedLanes
         "    return WaveActiveMax(l < 32u ? (g_pr_l == l ? a : 0u) : (g_pr_l == l - 32u ? b : 0u));",
         "}",
         "bool pr_bit(uint lo, uint hi, uint lane) { return ((lane < 32u ? lo >> lane : hi >> (lane - 32u)) & 1u) != 0u; }",
+        "uint pr_count(bool a, bool b) { return WaveActiveCountBits(a) + WaveActiveCountBits(b); }",
     ];
 
     private static readonly HashSet<string> Shared = ["groupshared uint g_ms_nv, g_ms_np, g_ms_alloc;", "groupshared uint g_ms_live[3];"];
@@ -63,8 +64,6 @@ internal sealed partial class PairedLanes
     private readonly int _start;
     private readonly HashSet<string> _lanes;
     private readonly List<string> _out = [];
-    private readonly Stack<int> _switches = new();
-    private int _depth;
     private string? _reason;
 
     private PairedLanes(string[] lines, int start, HashSet<string> lanes)
@@ -216,15 +215,7 @@ internal sealed partial class PairedLanes
 
         for (var index = 0; index < _lines.Length && _reason is null; index++)
         {
-            var end = Line(index);
-            _depth += Braces(index, end);
-
-            while (_switches.Count > 0 && _depth <= _switches.Peek())
-            {
-                _switches.Pop();
-            }
-
-            index = end;
+            index = Line(index);
         }
 
         if (_reason is not null)
@@ -246,11 +237,6 @@ internal sealed partial class PairedLanes
             Header(index, line);
 
             return index;
-        }
-
-        if (text.StartsWith("switch (pc)", StringComparison.Ordinal))
-        {
-            _switches.Push(_depth);
         }
 
         if (Declaration(line) || Special(line, text))
@@ -356,16 +342,12 @@ internal sealed partial class PairedLanes
         return false;
     }
 
-    /// <summary>A block on a lane's own condition outside the dispatch (the group's own code): once per lane. Inside it, not eligible.</summary>
+    /// <summary>
+    /// A block on a lane's own condition: once per lane, when its body has no wave operation, barrier or jump (so each
+    /// lane's run is its own); else not eligible.
+    /// </summary>
     private int PerLaneBlock(int index, string indent, string text)
     {
-        if (_switches.Count > 0)
-        {
-            _reason = $"branch on a lane's own value: {Cut(text)}";
-
-            return index;
-        }
-
         var end = index;
         var depth = 0;
 
@@ -382,6 +364,14 @@ internal sealed partial class PairedLanes
         }
 
         var block = _lines[index..(end + 1)];
+
+        if (block.Skip(1).Any(ActsForTheWave))
+        {
+            _reason = $"branch on a lane's own value: {Cut(text)}";
+
+            return end;
+        }
+
         _out.AddRange(block.Select(line => Rename(line, upper: false, keepIndex: false)));
         _out.Add($"{indent}{{ uint {Index} = {UpperIndex};");
         _out.AddRange(block.Select(line => Rename(line, upper: true, keepIndex: true)));
@@ -390,9 +380,18 @@ internal sealed partial class PairedLanes
         return end;
     }
 
+    /// <summary>Whether a line of a per-lane block acts for the whole wave: a wave operation, a jump or barrier, a scalar register written.</summary>
+    private static bool ActsForTheWave(string line)
+    {
+        var assignment = AssignmentPattern().Match(line.Trim());
+        var scalar = assignment.Success && ScalarPattern().IsMatch(assignment.Groups["target"].Value);
+
+        return scalar || CrossLanePattern().IsMatch(line) || JumpPattern().IsMatch(line) || OtherLanePattern().IsMatch(line);
+    }
+
     private void Control(string line, string text)
     {
-        if (_switches.Count > 0 && Touches(text))
+        if (Touches(text))
         {
             _reason = $"branch on a lane's own value: {Cut(text)}";
 
@@ -407,7 +406,7 @@ internal sealed partial class PairedLanes
     {
         var guarded = GuardedPattern().Match(text);
 
-        if (guarded.Success && WavePattern().IsMatch(text) && Touches(guarded.Groups["guard"].Value))
+        if (guarded.Success && CrossLanePattern().IsMatch(text) && Touches(guarded.Groups["guard"].Value))
         {
             _reason = $"wave operation under a lane's own condition: {Cut(text)}";
 
@@ -482,7 +481,7 @@ internal sealed partial class PairedLanes
 
     private bool Touches(string text)
     {
-        return text.Contains("lane_bit(", StringComparison.Ordinal)
+        return text.Contains("lane_bit(", StringComparison.Ordinal) || text.Contains("vw_lane(", StringComparison.Ordinal)
             || NamePattern().Matches(WithoutWaves(text)).Any(name => name.Value == Index || _lanes.Contains(name.Value));
     }
 
@@ -514,8 +513,18 @@ internal sealed partial class PairedLanes
             "vw_any" => $"pr_any({lower[0]}, {twins[0]})",
             "vw_ballot" => $"pr_ballot({lower[0]}, {twins[0]})",
             "readfirstlane" => $"pr_first({lower[0]}, {twins[0]}, {lower[1]}, {twins[1]})",
+            "vw_count" => $"pr_count({lower[0]}, {twins[0]})",
+            "vw_lane" => Lane(upper),
             _ => Bit(arguments, upper),
         };
+    }
+
+    /// <summary>The console lane of this copy: the thread's hardware lane, or that plus 32.</summary>
+    private static string Lane(bool upper)
+    {
+        var lane = upper ? "(g_pr_l + 32u)" : "g_pr_l";
+
+        return lane;
     }
 
     private string Bit(List<string> arguments, bool upper)
@@ -552,7 +561,7 @@ internal sealed partial class PairedLanes
         for (var call = WavePattern().Match(text); call.Success; call = WavePattern().Match(text, at))
         {
             var end = Close(text, call.Index + call.Length - 1);
-            var stand = call.Groups["name"].Value == "lane_bit" ? TwinInputs : "0";
+            var stand = call.Groups["name"].Value is "lane_bit" or "vw_lane" ? TwinInputs : "0";
             result.Append(text[at..call.Index]).Append(stand);
             at = end;
         }
@@ -644,7 +653,7 @@ internal sealed partial class PairedLanes
     [GeneratedRegex(@"\[numthreads\((?<n>\d+), 1, 1\)\]")]
     private static partial Regex ThreadsPattern();
 
-    [GeneratedRegex(@"\b(?:vw_(?!any\b|ballot\b)\w+|Wave\w+|Quad\w+|quad_perm|readlane)\b")]
+    [GeneratedRegex(@"\b(?:vw_(?!any\b|ballot\b|count\b|lane\b)\w+|Wave\w+|Quad\w+|quad_perm|readlane)\b")]
     private static partial Regex OtherLanePattern();
 
     [GeneratedRegex(@"(?:^|[;{]\s*)return\b")]
@@ -662,8 +671,12 @@ internal sealed partial class PairedLanes
     [GeneratedRegex(@"^(?:if \((?<guard>.*?)\) )?(?:(?:uint|int|float|bool|uint2|uint3|uint4|float2|float3|float4)\s+)?(?<target>[A-Za-z_]\w*)(?:\.\w+|\[[^\]]*\])?\s*[-+*/|&^]?=(?!=)\s*(?<value>.*?);\s*\}?\s*$")]
     private static partial Regex AssignmentPattern();
 
-    [GeneratedRegex(@"\b(?<name>vw_any|vw_ballot|readfirstlane|lane_bit)\(")]
+    [GeneratedRegex(@"\b(?<name>vw_any|vw_ballot|vw_count|readfirstlane|lane_bit|vw_lane)\(")]
     private static partial Regex WavePattern();
+
+    // The operations that read other lanes of the console wave (lane_bit and vw_lane are a lane's own).
+    [GeneratedRegex(@"\b(?:vw_any|vw_ballot|vw_count|readfirstlane)\(")]
+    private static partial Regex CrossLanePattern();
 
     [GeneratedRegex(@"^(?<indent>\s*)(?:\} else )?if \((?<condition>.*)\) \{$")]
     private static partial Regex BlockPattern();
@@ -682,6 +695,9 @@ internal sealed partial class PairedLanes
 
     [GeneratedRegex(@"^\s*(?:RW)?(?:Texture\w*|Buffer|ByteAddressBuffer|StructuredBuffer|SamplerState|SamplerComparisonState|RaytracingAccelerationStructure)\b")]
     private static partial Regex ResourcePattern();
+
+    [GeneratedRegex(@"\b(?:break|continue|return|GroupMemoryBarrier\w*|AllMemoryBarrier\w*)\b|\bpc(?:_resume)? = ")]
+    private static partial Regex JumpPattern();
 
     [GeneratedRegex(@"\b(?:verts|tris|prims)\[in_gi\]")]
     private static partial Regex OutputPattern();

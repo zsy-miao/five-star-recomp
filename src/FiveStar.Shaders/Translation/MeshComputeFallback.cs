@@ -57,7 +57,7 @@ public static partial class MeshComputeFallback
 
     private static (string Compute, string Vertex) Rewrite(string meshHlsl, ReplaySlots? replay)
     {
-        var paired = meshHlsl.StartsWith(TranslationOptions.PairedLanesComment, StringComparison.Ordinal);
+        var paired = meshHlsl.StartsWith(TranslationOptions.PairedLanesComment, StringComparison.Ordinal) || meshHlsl.Contains("\n" + TranslationOptions.PairedLanesComment, StringComparison.Ordinal);
 
         if (paired)
         {

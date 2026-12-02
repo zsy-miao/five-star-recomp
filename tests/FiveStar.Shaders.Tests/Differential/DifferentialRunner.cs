@@ -214,6 +214,61 @@ public sealed class DifferentialRunner
     }
 
     /// <summary>
+    /// A mesh program's paired form (Waves.PairedLanes, as the loader's --paired-lanes makes it) against its superstep
+    /// form (console results), both through the compute fallback; the paired form needs 32-lane hardware waves, so this
+    /// runs on a GPU (FIVESTAR_TEST_ADAPTER=hardware).
+    /// </summary>
+    public DifferentialOutcome RunPaired(string path, int maxSource)
+    {
+        var name = Path.GetFileNameWithoutExtension(path);
+        var program = new ProgramLoader(new RdnaDecoder()).Load(path, null).Program;
+
+        if (program is null || program.Stage != ShaderStage.Mesh)
+        {
+            return new DifferentialOutcome(name, "ms", DifferentialVerdict.Skipped, "not a mesh program");
+        }
+
+        try
+        {
+            var options = FiveStar.Shaders.Compilation.CorpusOptions.DefaultTranslation;
+            var paired = HlslTranslator.PairedVariant(program, options);
+            var superstep = HlslTranslator.SuperstepVariant(program, options);
+
+            if (Math.Max(paired.Length, superstep.Length) > maxSource)
+            {
+                return new DifferentialOutcome(name, "ms", DifferentialVerdict.Skipped, $"large: {paired.Length} and {superstep.Length} characters");
+            }
+
+            var reference = Prepare(name + ".superstep", ShaderStage.Mesh, superstep, string.Empty);
+            var outcome = Against(name, reference, name + ".paired", paired);
+
+            if (outcome.Verdict != DifferentialVerdict.Mismatch)
+            {
+                return outcome;
+            }
+
+            // Synthetic inputs can run a loop to a cap, which ends the two forms at different points: both again with
+            // sixteen times the mesh caps.
+            const int Wider = 16;
+            var caps = FiveStar.Shaders.Translation.Core.LoopCaps.Default;
+            var wide = options with { Loops = caps with { Geometry = caps.Geometry * Wider } };
+            var wideReference = Prepare(name + ".superstep16", ShaderStage.Mesh, HlslTranslator.SuperstepVariant(program, wide), string.Empty);
+            var again = Against(name, wideReference, name + ".paired16", HlslTranslator.PairedVariant(program, wide));
+
+            if (again.Verdict == DifferentialVerdict.Agree)
+            {
+                return again with { Detail = Cut($"superstep form at its caps with the default ones ({outcome.Detail}); with 16x mesh caps {again.Detail}") };
+            }
+
+            return outcome with { Detail = Cut($"{outcome.Detail} | with 16x mesh caps: {again.Verdict} {again.Detail}") };
+        }
+        catch (UnsupportedProgramException exception)
+        {
+            return new DifferentialOutcome(name, "ms", DifferentialVerdict.Skipped, Cut("unsupported: " + exception.Message));
+        }
+    }
+
+    /// <summary>
     /// A mesh program in the form it takes on narrower hardware waves now (its native form when the window analysis
     /// passes, else its superstep form) against the form it took before the active-lane facts (Waves.ActiveLaneFacts):
     /// that analysis's native form, or its superstep form where that analysis held it back. The same text agrees.

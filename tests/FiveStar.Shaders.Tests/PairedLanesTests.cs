@@ -41,6 +41,8 @@ public sealed class PairedLanesTests
               m_s0 = active && (v0 < 0x8u);
               uint _t1 = vw_ballot(m_s0).x;
               s4 = _t1;
+              s5 = vw_count(m_s0);
+              if (vw_lane() == 0x25u) v1 = s0;
               active = lane_bit(s4, s5);
               if (vw_any(active)) {
                 s_m0 = s0 | (s0 << 12);
@@ -71,6 +73,9 @@ public sealed class PairedLanesTests
         Assert.Contains("s0 = pr_first(v1, v1_h, active, active_h);", paired, StringComparison.Ordinal);
         Assert.Contains("uint _t1 = pr_ballot(m_s0, m_s0_h).x;", paired, StringComparison.Ordinal);
         Assert.Contains("active_h = pr_bit(s4, s5, g_pr_l + 32u);", paired, StringComparison.Ordinal);
+
+        Assert.Contains("s5 = pr_count(m_s0, m_s0_h);", paired, StringComparison.Ordinal);
+        Assert.Contains("if ((g_pr_l + 32u) == 0x25u) v1_h = s0;", paired, StringComparison.Ordinal);
         Assert.Contains("if (pr_any(active, active_h)) {", paired, StringComparison.Ordinal);
         Assert.Contains("{ uint in_gi = gi_h; if (active_h) { float4 _e = float4(asfloat(v1_h), 0, 0, 1); verts[in_gi].pos0 = _e; } }", paired, StringComparison.Ordinal);
 
