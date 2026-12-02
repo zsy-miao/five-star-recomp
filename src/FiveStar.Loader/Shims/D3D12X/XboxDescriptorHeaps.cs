@@ -299,7 +299,7 @@ internal sealed unsafe class XboxDescriptorHeaps
     public long TableTicks => Volatile.Read(ref _tableTicks);
 
     /// <summary>Table binds so far and the time their mirroring took (<see cref="ShaderVisibleHeap.Table"/>).</summary>
-    public string TableSummary => $"{Volatile.Read(ref _tableBinds)} table binds mirrored in {Stopwatch.GetElapsedTime(0, Volatile.Read(ref _tableTicks)).TotalMilliseconds:F0} ms, {Volatile.Read(ref _reachMirrors)} tables mirrored further at draws for programs' reach{Binding.TableRewrites.Summary}";
+    public string TableSummary => $"{Volatile.Read(ref _tableBinds)} table binds mirrored in {Stopwatch.GetElapsedTime(0, Volatile.Read(ref _tableTicks)).TotalMilliseconds:F0} ms, {Volatile.Read(ref _reachMirrors)} tables mirrored further at draws for programs' reach; {ShaderVisibleHeap.BindSummary}{Binding.TableRewrites.Summary}";
 
     /// <summary>The desktop sink for views no desktop descriptor is left for (warned once).</summary>
     [HotPath]
