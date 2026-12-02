@@ -125,6 +125,31 @@ internal sealed unsafe class TextureViewHandles
         return [.. Views(texture).Select(view => (view.Handle, view.View.Dimension))];
     }
 
+    /// <summary>
+    /// Whether a handle holding a view of <paramref name="texture"/> now lies at a desktop index from
+    /// <paramref name="start"/> (in steps of <paramref name="increment"/>) that <paramref name="records"/> name; without
+    /// a list of the handles, as every submission asks it of every texture (<see cref="GpuTextures"/>).
+    /// </summary>
+    public bool AnyReferenced(GpuTexture texture, nint start, uint increment, Binding.WindowRecordIndices records)
+    {
+        if (!_byTexture.TryGetValue(texture, out var handles))
+        {
+            return false;
+        }
+
+        foreach (var pair in handles)
+        {
+            nint handle = pair.Key;
+
+            if (handle >= start && _byHandle.TryGetValue(handle, out var held) && held.Texture == texture && records.Referenced((uint)((ulong)(handle - start) / increment)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>The handles holding a view of <paramref name="texture"/> now, with the views.</summary>
     public List<(nint Handle, HeldTextureView View)> Views(GpuTexture texture)
     {
